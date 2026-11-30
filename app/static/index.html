@@ -38,6 +38,14 @@ button{background:var(--accent);color:var(--accent-ink);border:0;border-radius:6
 button:disabled{opacity:.5;cursor:default}
 button.ghost{background:transparent;color:var(--accent);border:1px solid var(--line)}
 button.small{padding:3px 8px;font-size:13px}
+#msWrap{position:relative;display:inline-block}
+#msBtn{display:flex;align-items:center;gap:14px;min-width:340px;max-width:100%;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:6px 8px;text-align:left;cursor:pointer}
+#msList{position:absolute;z-index:50;top:calc(100% + 4px);left:0;min-width:100%;max-height:60vh;overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.25);padding:4px}
+#msList.hidden{display:none}
+.msi{display:flex;gap:24px;padding:6px 10px;border-radius:5px;cursor:pointer;white-space:nowrap}.msi:hover{background:var(--sel)}.msi.on{background:var(--accent);color:var(--accent-ink)}
+.msn{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.msd{font-variant-numeric:tabular-nums;color:var(--muted);text-align:right}.msi.on .msd{color:inherit}
+.msc{color:var(--muted);margin-left:-6px}
+@media (max-width:600px){#msBtn{min-width:0;width:100%}#msWrap{display:block;width:100%}}
 input,select{background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 8px;max-width:100%}
 label{display:inline-flex;gap:6px;align-items:center}
 .muted{color:var(--muted)}
@@ -563,15 +571,17 @@ async function loadMeets(select) {
   else seasonSelFill();   // settings may have been loaded elsewhere (Setup) before the Season box was filled
   const all = await api("/api/meets");
   if (select) { const m = all.find(x => x.id === select); if (m && m.season !== SET.season) { SET = await api("/api/settings", J("PUT", {season: m.season})); await loadSeasons(); } }
-  // newest meet first (no date sorts last)
-  const meets = all.filter(m => m.season === SET.season).sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")) || String(a.name).localeCompare(String(b.name)));
+  // by date, oldest first (no date sorts last); with nothing remembered, open the next meet coming up
+  const meets = all.filter(m => m.season === SET.season).sort((a, b) => (!a.date - !b.date) || String(a.date || "").localeCompare(String(b.date || "")) || String(a.name).localeCompare(String(b.name)));
   $("#meetSel").innerHTML = meets.length
-    ? meets.map(m => `<option value="${m.id}">${esc(m.name)}${m.date ? " — " + m.date : ""}</option>`).join("")
+    ? meets.map(m => `<option value="${m.id}" data-name="${esc(m.name)}" data-date="${esc(m.date || "")}">${esc(m.name)}${m.date ? " — " + m.date : ""}</option>`).join("")
     : `<option value="">No meets in ${esc(SET.season)}</option>`;
-  const want = select || recall("meet") || (meets[0] && meets[0].id);
-  if (want && meets.some(m => m.id === want)) { $("#meetSel").value = want; await open(want); }
-  else if (meets.length) { $("#meetSel").value = meets[0].id; await open(meets[0].id); }
-  else { $("#newBox").classList.remove("hidden"); $("#meet").classList.add("hidden"); }
+  const today = new Date().toISOString().slice(0, 10);
+  const next = meets.find(m => m.date && m.date >= today) || meets.filter(m => m.date).slice(-1)[0] || meets[0];
+  const want = select || recall("meet") || (next && next.id);
+  if (want && meets.some(m => m.id === want)) { $("#meetSel").value = want; msRender(); await open(want); }
+  else if (meets.length) { $("#meetSel").value = next.id; msRender(); await open(next.id); }
+  else { msRender(); $("#newBox").classList.remove("hidden"); $("#meet").classList.add("hidden"); }
 }
 async function open(id) { store("meet", id); M = await api(`/api/meets/${id}`); render(); undoRefresh(); if (!$("#sendView").classList.contains("hidden")) sendRender(); }
 async function save(patch) { M = await api(`/api/meets/${M.id}/state`, J("PUT", patch)); render(); undoRefresh(); }
@@ -1849,7 +1859,7 @@ document.addEventListener("change", e => { const k = e.target.dataset && e.targe
   const v = e.target.value.trim();
   if (f === "name" && !v) { e.target.value = M.name; return; }
   try { await save({[f]: v}); } catch (x) { e.target.value = M[f] || ""; return alert(x.message); }
-  const o = [...$("#meetSel").options].find(o => o.value === M.id); if (o) o.textContent = M.name + (M.date ? " — " + M.date : "");
+  const o = [...$("#meetSel").options].find(o => o.value === M.id); if (o) { o.textContent = M.name + (M.date ? " — " + M.date : ""); o.dataset.name = M.name; o.dataset.date = M.date || ""; msRender(); }
   if (f === "date" && M.season !== SET.season) { await loadSeasons(); loadMeets(M.id); }
   $("#mSaved").textContent = "Saved"; setTimeout(() => $("#mSaved").textContent = "", 1500);
 }));
@@ -1863,6 +1873,26 @@ document.addEventListener("change", ev => {
 $("#recTeamSel").onchange = e => save({record_team: e.target.value === "__auto" ? null : e.target.value});
 $("#seasonSel").onchange = async e => { SET = await api("/api/settings", J("PUT", {season: e.target.value})); store("meet"); $("#newBox").classList.add("hidden"); loadMeets(); };
 $("#meetSel").onchange = e => e.target.value && open(e.target.value);
+// ---- meet picker: a styled list over the hidden #meetSel, name left, date right ----
+function msRender() {
+  const sel = $("#meetSel"), btn = $("#msBtn"), list = $("#msList"); if (!btn) return;
+  const o = sel.options[sel.selectedIndex];
+  const row = o => `<span class="msn">${esc(o.dataset.name || o.textContent)}</span><span class="msd">${esc(o.dataset.date || "")}</span>`;
+  btn.innerHTML = (o ? row(o) : "") + `<span class="msc">▾</span>`;
+  list.innerHTML = [...sel.options].map((o, i) => `<div class="msi${i === sel.selectedIndex ? " on" : ""}" data-i="${i}">${row(o)}</div>`).join("");
+}
+(function () {
+  const sel = $("#meetSel"); sel.style.display = "none";
+  sel.insertAdjacentHTML("afterend", `<span id="msWrap"><button type="button" id="msBtn"></button><div id="msList" class="hidden"></div></span>`);
+  const list = $("#msList");
+  $("#msBtn").onclick = e => { e.stopPropagation(); list.classList.toggle("hidden"); const on = list.querySelector(".on"); if (on) on.scrollIntoView({block: "nearest"}); };
+  list.onclick = e => { const it = e.target.closest(".msi"); if (!it) return; list.classList.add("hidden");
+    const o = sel.options[+it.dataset.i]; if (!o || o.value === sel.value) return;
+    sel.value = o.value; msRender(); sel.dispatchEvent(new Event("change")); };
+  document.addEventListener("click", () => list.classList.add("hidden"));
+  document.addEventListener("keydown", e => { if (e.key === "Escape") list.classList.add("hidden"); });
+})();
+
 $("#newBtn").onclick = () => { $("#newBox").classList.toggle("hidden"); $("#newName").focus(); };
 $("#createBtn").onclick = async () => {
   store("host", $("#newHost").value);

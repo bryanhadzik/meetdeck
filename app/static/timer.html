@@ -238,20 +238,31 @@ $("#save").onclick = async () => {
   }
 };
 $("#cam").onclick = () => $("#camIn").click();
+let reading = false;      // a photo is being read: don't let the auto-refresh move to another heat meanwhile
 $("#camIn").onchange = async e => {
   const f = e.target.files[0]; e.target.value = ""; const r = D && D.rows[idx]; if (!f || !r) return;
+  reading = true;
   const url = URL.createObjectURL(f); $("#shot").src = url; $("#shot").classList.remove("hidden");
   $("#msg").className = "msg photo"; $("#msg").textContent = "Reading the photo…";
   const fd = new FormData(); fd.append("key", r.key); fd.append("slot", C.slot); fd.append("lane", C.lane); fd.append("file", f);
   try {
     const res = await fetch(U.photo(), {method: "POST", body: fd}), j = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(j.detail || "Couldn't send the photo");
-    if (j.read) { digits = j.read.replace(/\D/g, ""); $("#msg").className = "msg photo";
+    { const i = D.rows.findIndex(x => x.key === r.key); if (i >= 0) idx = i; }   // stay on the heat the photo is for
+    const rr = D.rows[idx], canSave = rr && !rr.empty && rr.stat !== "R" && !D.locked;
+    if (j.read && !j.note && canSave) {          // clear reading: enter it straight away; the timer can still type over it
+      digits = j.read.replace(/\D/g, ""); show();
+      await $("#save").onclick();
+      if ($("#msg").classList.contains("ok")) { $("#msg").className = "msg photo";
+        $("#msg").innerHTML = `Saved <span style="font-size:24px">${esc(j.read)}</span> from the photo ✓<div style="font-weight:400;font-size:15px;margin-top:4px">If your watch says something else, type the right time and Save.</div>`; }
+    }
+    else if (j.read) { digits = j.read.replace(/\D/g, ""); $("#msg").className = "msg photo";
       $("#msg").innerHTML = `Read <span style="font-size:24px">${esc(j.read)}</span> from the photo` + (j.note ? ` (${esc(j.note)})` : "") + ` - check it matches your watch`
         + `<button id="saveTop" class="pri" data-d="${esc(digits)}" style="display:block;width:100%;margin-top:10px;font-size:20px;padding:14px">Save ${esc(j.read)}</button>`;
       $("#saveTop").onclick = () => $("#save").click(); }
     else { $("#msg").className = "msg photo"; $("#msg").textContent = "Photo saved, but the time couldn't be read" + (j.note && j.note !== "no Claude key" ? ` (${j.note})` : "") + ". Type it from your watch, then Save."; }
   } catch (err) { $("#msg").className = "msg err"; $("#msg").textContent = err.message; }
+  reading = false;
   show();
 };
 const go = i => { if (i < 0 || !D || i >= D.rows.length) return; idx = i; digits = ""; justSaved = ""; $("#shot").classList.add("hidden"); userMoved = true; $("#msg").textContent = ""; show();
@@ -259,7 +270,7 @@ const go = i => { if (i < 0 || !D || i >= D.rows.length) return; idx = i; digits
 $("#prev").onclick = () => go(idx - 1);
 $("#next").onclick = () => go(idx + 1);
 $("#list").onclick = e => { const d = e.target.closest("[data-i]"); if (d) { go(+d.dataset.i); window.scrollTo({top: 0, behavior: "smooth"}); } };
-setInterval(async () => { if ($("#main").classList.contains("hidden") || digits) return; try { await load(); show(); } catch (e) {} }, 5000);
+setInterval(async () => { if ($("#main").classList.contains("hidden") || digits || reading) return; try { await load(); show(); } catch (e) {} }, 5000);
 // start
 (async () => {
   const q = new URLSearchParams(location.search), ql = +q.get("lane");

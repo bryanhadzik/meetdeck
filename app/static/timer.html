@@ -239,13 +239,14 @@ $("#cam").onclick = () => $("#camIn").click();
 $("#camIn").onchange = async e => {
   const f = e.target.files[0]; e.target.value = ""; const r = D && D.rows[idx]; if (!f || !r) return;
   const url = URL.createObjectURL(f); $("#shot").src = url; $("#shot").classList.remove("hidden");
-  $("#msg").className = "msg"; $("#msg").textContent = "Sending the photo…";
+  $("#msg").className = "msg"; $("#msg").textContent = "Reading the photo…";
   const fd = new FormData(); fd.append("key", r.key); fd.append("slot", C.slot); fd.append("lane", C.lane); fd.append("file", f);
   try {
     const res = await fetch(U.photo(), {method: "POST", body: fd}), j = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(j.detail || "Couldn't send the photo");
-    if (j.read) { digits = j.read.replace(/\D/g, ""); $("#msg").className = "msg ok"; $("#msg").textContent = "Read from the photo - check it matches your watch, then Save."; }
-    else { $("#msg").className = "msg warn"; $("#msg").textContent = "Photo saved. Type the time from it, then Save."; }
+    if (j.read) { digits = j.read.replace(/\D/g, ""); $("#msg").className = j.note ? "msg warn" : "msg ok";
+      $("#msg").textContent = `Read ${j.read} from the photo` + (j.note ? ` (${j.note})` : "") + " - check it matches your watch, then Save."; }
+    else { $("#msg").className = "msg warn"; $("#msg").textContent = "Photo saved, but the time couldn't be read" + (j.note && j.note !== "no Claude key" ? ` (${j.note})` : "") + ". Type it from your watch, then Save."; }
   } catch (err) { $("#msg").className = "msg err"; $("#msg").textContent = err.message; }
   show();
 };

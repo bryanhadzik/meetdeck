@@ -4949,7 +4949,8 @@ def timer_time(mid: str, body: dict):
         raise HTTPException(409, f"Another phone already saved Timer {slot}'s time for this swim ({meetdb.fmt_time(old['t'])}). "
                                  f"If you're a different timer, tap Timer {slot} at the top to switch, then save. "
                                  f"Tap Save again to replace it anyway.")
-    pw[str(slot)] = {"t": t, "at": time.strftime("%Y-%m-%d %H:%M:%S"), "lane": body.get("lane"), "dev": dev}
+    pw[str(slot)] = {"t": t, "at": time.strftime("%Y-%m-%d %H:%M:%S"), "lane": body.get("lane"), "dev": dev,
+                     **{k: old[k] for k in ("photos", "reads", "photo_at") if k in old}}     # keep the watch photos
     _save(d, meta)
     field = {1: "watch", 2: "watch2", 3: "watch3"}[slot]
     have = float(e.get(field) or 0)
@@ -5007,10 +5008,44 @@ def timer_noshow(mid: str, body: dict):
     return {"ok": True, "status": "saved"}
 
 
+WATCH_TOOL = {"name": "watch_time", "description": "The time shown on the stopwatch in the photo.",
+              "input_schema": {"type": "object", "properties": {
+                  "time": {"type": ["string", "null"], "description": "The main time on the display as m:ss.hh or ss.hh, exactly the digits shown; null if no stopwatch time can be read"},
+                  "sure": {"type": "boolean", "description": "true only if every digit is clearly legible"},
+                  "note": {"type": "string", "description": "Short reason when unsure or null (glare, blurry, cut off, lap/split showing)"}},
+                  "required": ["time", "sure"]}}
+WATCH_SYSTEM = ("You read swim-meet stopwatches from phone photos. Report the main stopped time on the display "
+                "(the big digits), not the time of day, a lap counter or memory number. Digital watches show "
+                "minutes:seconds.hundredths, often with a colon and an apostrophe or small dot; 1'02\"34 means 1:02.34. "
+                "If a split/lap line and a total are both shown, give the larger total. Read only what is shown; never guess "
+                "a hidden digit - if any digit is unreadable, return null. Answer with the watch_time tool.")
+
+
 def _read_watch(img):
-    """Read the time off a photo of a stopwatch. Not trained on the pool's stopwatches yet: returns None (the timer
-    types the time; the photo is kept as the record)."""
-    return None
+    """Read the time off a photo of a stopwatch with Claude (if a Claude API key is set up). Returns
+    (seconds or None, note). The timer always checks it on the phone before saving."""
+    import base64
+    import claude_api
+    key = _settings().get("claude_key") or ""
+    if not key:
+        return None, "no Claude key"
+    im = img.copy(); im.thumbnail((1280, 1280))
+    buf = io.BytesIO(); im.save(buf, "JPEG", quality=85)
+    content = [{"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
+                                            "data": base64.b64encode(buf.getvalue()).decode()}},
+               {"type": "text", "text": "What time does this stopwatch show?"}]
+    r = claude_api.call(key, content, max_tokens=300, system=WATCH_SYSTEM, timeout=25, tool=WATCH_TOOL)
+    d = r.get("data") or {}
+    t = d.get("time")
+    if not t:
+        return None, d.get("note") or "couldn't read it"
+    try:
+        sec = meetdb.parse_time(str(t).replace("'", ":").replace('"', "."))
+    except ValueError:
+        return None, f"read '{t}'"
+    if not (5 <= sec < 3600):
+        return None, f"read '{t}' - doesn't look like a swim time"
+    return sec, ("" if d.get("sure") else (d.get("note") or "not sure of every digit"))
 
 
 @app.post("/api/timer/{mid}/photo")
@@ -5039,11 +5074,17 @@ async def timer_photo(mid: str, pin: str = Form(""), key: str = Form(""), slot: 
     pw.setdefault("photos", []).append(name)
     pw["photo_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
     _save(d, meta)
+    import asyncio
     try:
-        read = _read_watch(img)
-    except Exception:
-        read = None
-    return {"ok": True, "photo": name, "read": meetdb.fmt_time(read) if read else None}
+        read, note = await asyncio.to_thread(_read_watch, img)
+    except Exception as e:
+        read, note = None, str(e)[:120]
+    if read:
+        meta = _meta(d)
+        pw = meta.setdefault("phone_watches", {}).setdefault(key, {}).setdefault(str(slot), {})
+        pw.setdefault("reads", {})[name] = {"read": round(read, 2), "note": note}
+        _save(d, meta)
+    return {"ok": True, "photo": name, "read": meetdb.fmt_time(read) if read else None, "note": note}
 
 
 @app.get("/api/meets/{mid}/timer_photo/{name}")

@@ -1945,8 +1945,8 @@ async function getTimes(h, saved) {
       <td class="ln">${l.lane}</td><td>${e ? nameCell(e) : `<span style="color:var(--err)">no entry in this lane</span>`}</td><td>${e ? esc(fmt(e.time)) : ""}</td>
       <td data-cpad="${h}-${l.lane}"><b>${esc(fmt(l.final)) || '<span class="badge dq">NO PAD</span>'}</b></td>
       <td data-cback="${h}-${l.lane}">${esc(fmt(l.backup)) || '<span class="muted">none</span>'}</td>
-      <td style="white-space:nowrap"><input class="t" data-watch="${h}-${l.lane}" placeholder="watch 1" inputmode="numeric" style="width:68px" value="${e && e.watch ? esc(fmt(e.watch)) : ""}" title="Timers' watch time - only needed when the pad or buttons had a problem. Digits are fine: 21753 = 2:17.53">
-        <input class="t" data-watch2="${h}-${l.lane}" placeholder="watch 2" inputmode="numeric" style="width:68px" value="${e && e.watch2 ? esc(fmt(e.watch2)) : ""}" title="Second timer's watch, if there is one - the two are averaged (thousandths dropped)"></td>
+      <td style="white-space:nowrap"><input class="t" data-watch="${h}-${l.lane}" data-pk="${e ? esc(e.key) : ""}" data-pn="1" placeholder="watch 1" inputmode="numeric" style="width:68px" value="${e && e.watch ? esc(fmt(e.watch)) : ""}" title="Timers' watch time - only needed when the pad or buttons had a problem. Digits are fine: 21753 = 2:17.53">
+        <input class="t" data-watch2="${h}-${l.lane}" data-pk="${e ? esc(e.key) : ""}" data-pn="2" placeholder="watch 2" inputmode="numeric" style="width:68px" value="${e && e.watch2 ? esc(fmt(e.watch2)) : ""}" title="Second timer's watch, if there is one - the two are averaged (thousandths dropped)"></td>
       <td><select data-use="${h}-${l.lane}" tabindex="-1" style="font-family:ui-monospace,Consolas,monospace;font-size:13px;min-width:215px"><option value="pad">Pad</option><option value="backup">Backup button</option><option value="watch">Timers</option></select></td>
       <td>${pl(l.place)}</td><td class="legs" data-cnote="${h}-${l.lane}" style="max-width:280px">${l.splits.length ? "Splits " + l.splits.map(fmt).join(" · ") : ""}</td></tr>`).join("")}</table>
     <div id="tpNote-${h}" class="muted" style="font-size:12.5px;margin-top:4px"></div>
@@ -2685,6 +2685,38 @@ fetch("/api/version").then(r => r.json()).then(v => { const t = document.getElem
     if (h) document.documentElement.style.setProperty("--hdh", h.offsetHeight + "px");
     document.documentElement.style.setProperty("--evh", (ev ? ev.offsetHeight : 0) + "px"); };
   addEventListener("resize", fit); addEventListener("load", fit); setInterval(fit, 1000); fit();
+})();
+
+// ---- timer phone watch photos: hover a watch time to see the photo the timer took ----
+function watchPhoto(key, slot) {
+  const s = ((S && S.phone_watches) || {})[key], p = s && s[String(slot)];
+  if (!p || !p.photos || !p.photos.length) return null;
+  const name = p.photos[p.photos.length - 1];
+  return {name, n: p.photos.length, read: ((p.reads || {})[name] || {}), saved: p.t, at: p.photo_at};
+}
+(function () {
+  const pop = document.createElement("div");
+  pop.id = "wPhoto";
+  pop.style.cssText = "position:fixed;z-index:200;display:none;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:6px;box-shadow:0 10px 30px rgba(0,0,0,.35);pointer-events:none;max-width:340px";
+  document.body.appendChild(pop);
+  let cur = null;
+  const where = el => el.dataset.wk ? [el.dataset.wk, el.dataset.wn] : el.dataset.pk ? [el.dataset.pk, el.dataset.pn] : null;
+  document.addEventListener("mouseover", ev => {
+    const el = ev.target.closest && ev.target.closest("[data-wk],[data-pk]");
+    if (el === cur) return;
+    cur = el;
+    const w = el && where(el), ph = w && w[0] && watchPhoto(w[0], w[1]);
+    if (!ph) { pop.style.display = "none"; return; }
+    const info = [ph.read.read ? `Read ${fmt(ph.read.read)}${ph.read.note ? " (" + esc(ph.read.note) + ")" : ""}` : "Not read",
+                  ph.saved ? `timer saved ${fmt(ph.saved)}` : "", ph.n > 1 ? `${ph.n} photos, newest shown` : ""].filter(Boolean).join(" · ");
+    pop.innerHTML = `<img src="/api/meets/${encodeURIComponent(MID)}/timer_photo/${encodeURIComponent(ph.name)}" style="display:block;width:320px;max-height:320px;object-fit:contain;border-radius:6px;background:#000">
+      <div class="muted" style="font-size:12px;margin-top:4px">Timer ${w[1]}'s photo${ph.at ? " · " + esc(ph.at.slice(11, 16)) : ""}<br>${info}</div>`;
+    const r = el.getBoundingClientRect(), H = 380;
+    pop.style.left = Math.max(8, Math.min(innerWidth - 348, r.left)) + "px";
+    pop.style.top = (r.bottom + H + 8 < innerHeight ? r.bottom + 6 : Math.max(8, r.top - H - 6)) + "px";
+    pop.style.display = "block";
+  });
+  addEventListener("scroll", () => { pop.style.display = "none"; cur = null; }, true);
 })();
 </script>
 </body>

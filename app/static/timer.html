@@ -33,6 +33,7 @@
   .row2 { display:flex; gap:8px; margin-top:10px; }
   .row2 button { flex:1; padding:14px; font-size:17px; }
   .msg { min-height:22px; margin-top:8px; text-align:center; font-size:15px; }
+  .msg.photo { color:#fff; background:#c62828; border-radius:10px; padding:10px 12px; font-size:17px; font-weight:700; }
   .ok { color:var(--acc); } .warn { color:var(--warn); } .err { color:var(--err); }
   .list { margin-top:12px; }
   .list div { display:flex; gap:8px; padding:9px 4px; border-bottom:1px solid var(--line); font-size:14.5px; }
@@ -239,14 +240,14 @@ $("#cam").onclick = () => $("#camIn").click();
 $("#camIn").onchange = async e => {
   const f = e.target.files[0]; e.target.value = ""; const r = D && D.rows[idx]; if (!f || !r) return;
   const url = URL.createObjectURL(f); $("#shot").src = url; $("#shot").classList.remove("hidden");
-  $("#msg").className = "msg"; $("#msg").textContent = "Reading the photo…";
+  $("#msg").className = "msg photo"; $("#msg").textContent = "Reading the photo…";
   const fd = new FormData(); fd.append("key", r.key); fd.append("slot", C.slot); fd.append("lane", C.lane); fd.append("file", f);
   try {
     const res = await fetch(U.photo(), {method: "POST", body: fd}), j = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(j.detail || "Couldn't send the photo");
-    if (j.read) { digits = j.read.replace(/\D/g, ""); $("#msg").className = j.note ? "msg warn" : "msg ok";
+    if (j.read) { digits = j.read.replace(/\D/g, ""); $("#msg").className = "msg photo";
       $("#msg").textContent = `Read ${j.read} from the photo` + (j.note ? ` (${j.note})` : "") + " - check it matches your watch, then Save."; }
-    else { $("#msg").className = "msg warn"; $("#msg").textContent = "Photo saved, but the time couldn't be read" + (j.note && j.note !== "no Claude key" ? ` (${j.note})` : "") + ". Type it from your watch, then Save."; }
+    else { $("#msg").className = "msg photo"; $("#msg").textContent = "Photo saved, but the time couldn't be read" + (j.note && j.note !== "no Claude key" ? ` (${j.note})` : "") + ". Type it from your watch, then Save."; }
   } catch (err) { $("#msg").className = "msg err"; $("#msg").textContent = err.message; }
   show();
 };

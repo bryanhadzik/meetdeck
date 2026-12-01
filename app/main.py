@@ -5008,17 +5008,15 @@ def timer_noshow(mid: str, body: dict):
     return {"ok": True, "status": "saved"}
 
 
-WATCH_TOOL = {"name": "watch_time", "description": "The time shown on the stopwatch in the photo.",
-              "input_schema": {"type": "object", "properties": {
-                  "time": {"type": ["string", "null"], "description": "The main time on the display as m:ss.hh or ss.hh, exactly the digits shown; null if no stopwatch time can be read"},
-                  "sure": {"type": "boolean", "description": "true only if every digit is clearly legible"},
-                  "note": {"type": "string", "description": "Short reason when unsure or null (glare, blurry, cut off, lap/split showing)"}},
-                  "required": ["time", "sure"]}}
 WATCH_SYSTEM = ("You read swim-meet stopwatches from phone photos. Report the main stopped time on the display "
-                "(the big digits), not the time of day, a lap counter or memory number. Digital watches show "
-                "minutes:seconds.hundredths, often with a colon and an apostrophe or small dot; 1'02\"34 means 1:02.34. "
-                "If a split/lap line and a total are both shown, give the larger total. Read only what is shown; never guess "
-                "a hidden digit - if any digit is unreadable, return null. Answer with the watch_time tool.")
+                "(the big digits), not the time of day, a date, a lap counter or memory number. Stopwatches show "
+                "minutes:seconds.hundredths; the hundredths are often smaller digits at the right, and the colon or "
+                "apostrophe may be faint (1'02\"34 means 1:02.34; 0 02 81 means 0:02.81). If a split and a total are "
+                "both shown, give the total. Never guess a digit you can't see.\n"
+                "Answer with exactly one line and nothing else:\n"
+                "TIME m:ss.hh            (when every digit is clear)\n"
+                "TIME m:ss.hh UNSURE why (when you can read it but a digit is doubtful)\n"
+                "NONE why                (when there is no readable stopwatch time)")
 
 
 def _read_watch(img):
@@ -5034,18 +5032,32 @@ def _read_watch(img):
     content = [{"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
                                             "data": base64.b64encode(buf.getvalue()).decode()}},
                {"type": "text", "text": "What time does this stopwatch show?"}]
-    r = claude_api.call(key, content, max_tokens=300, system=WATCH_SYSTEM, timeout=25, tool=WATCH_TOOL)
-    d = r.get("data") or {}
-    t = d.get("time")
-    if not t:
-        return None, d.get("note") or "couldn't read it"
+    r = claude_api.call(key, content, max_tokens=200, system=WATCH_SYSTEM, timeout=25)
+    text = (r.get("text") or "").strip()
     try:
-        sec = meetdb.parse_time(str(t).replace("'", ":").replace('"', "."))
+        with open(DATA_ROOT / "watch_reads.log", "a", encoding="utf-8") as f:
+            f.write(time.strftime("%Y-%m-%d %H:%M:%S") + " " + text.replace("\n", " | ")[:300] + "\n")
+    except OSError:
+        pass
+    m = re.search(r"TIME\s+((?:\d{1,2}\s*[:'’]\s*)?\d{1,2}\s*[.\"”]\s*\d{2})(?:\s+UNSURE\s*(.*))?", text, re.I)
+    if not m:      # answered in a sentence: take a clear m:ss.hh out of it, but flag it for checking
+        m3 = re.search(r"\b(\d{1,2}:\d{2}\.\d{2})\b", text)
+        if m3 and not re.search(r"\bNONE\b", text):
+            try:
+                return meetdb.parse_time(m3.group(1)), "check every digit"
+            except ValueError:
+                pass
+        m2 = re.search(r"NONE\s*(.*)", text, re.I)
+        return None, (m2.group(1).strip(" -:") if m2 else "couldn't read it")[:100] or "couldn't read it"
+    raw = re.sub(r"\s", "", m.group(1)).replace("'", ":").replace("’", ":").replace('"', ".").replace("”", ".")
+    try:
+        sec = meetdb.parse_time(raw)
     except ValueError:
-        return None, f"read '{t}'"
-    if not (5 <= sec < 3600):
-        return None, f"read '{t}' - doesn't look like a swim time"
-    return sec, ("" if d.get("sure") else (d.get("note") or "not sure of every digit"))
+        return None, f"read '{raw}'"
+    if not (1 <= sec < 3600):
+        return None, f"read '{raw}' - doesn't look like a swim time"
+    unsure = m.group(2) is not None
+    return sec, ((m.group(2) or "").strip(" -:")[:100] or "not sure of every digit") if unsure else ""
 
 
 @app.post("/api/timer/{mid}/photo")

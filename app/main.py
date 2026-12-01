@@ -5033,11 +5033,12 @@ def _read_watch(img):
     content = [{"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
                                             "data": base64.b64encode(buf.getvalue()).decode()}},
                {"type": "text", "text": "What time does this stopwatch show?"}]
-    r = claude_api.call(key, content, max_tokens=200, system=WATCH_SYSTEM, timeout=25)
+    r = claude_api.call(key, content, max_tokens=2000, system=WATCH_SYSTEM, timeout=40)   # room for the model to think on a hard photo
     text = (r.get("text") or "").strip()
     try:
         with open(DATA_ROOT / "watch_reads.log", "a", encoding="utf-8") as f:
-            f.write(time.strftime("%Y-%m-%d %H:%M:%S") + " " + text.replace("\n", " | ")[:300] + "\n")
+            f.write(time.strftime("%Y-%m-%d %H:%M:%S") + " " + (text.replace("\n", " | ")[:300] or "(empty)")
+                    + f"  [{r.get('model')} out={(r.get('usage') or {}).get('output_tokens')} {r.get('ms')}ms]\n")
     except OSError:
         pass
     # TIME <digits however they're separated: 1:02.34, 1'02"34, 0 06 76, 0:06 76> [UNSURE why]

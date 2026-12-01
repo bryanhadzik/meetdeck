@@ -182,6 +182,7 @@ function show() {
   $("#tNote").textContent = digits ? "not saved yet" : keep ? "" : mine(r) ? `saved ${fmt(mine(r))}` : "";
   $("#prev").disabled = idx <= 0; $("#next").disabled = idx >= D.rows.length - 1;
   $("#save").disabled = !digits || off; $("#save").textContent = "Save time";
+  { const st = $("#saveTop"); if (st && st.dataset.d !== digits) st.remove(); }   // typed over the photo's reading
   renderList();
 }
 function renderList() {
@@ -246,7 +247,9 @@ $("#camIn").onchange = async e => {
     const res = await fetch(U.photo(), {method: "POST", body: fd}), j = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(j.detail || "Couldn't send the photo");
     if (j.read) { digits = j.read.replace(/\D/g, ""); $("#msg").className = "msg photo";
-      $("#msg").textContent = `Read ${j.read} from the photo` + (j.note ? ` (${j.note})` : "") + " - check it matches your watch, then Save."; }
+      $("#msg").innerHTML = `Read <span style="font-size:24px">${esc(j.read)}</span> from the photo` + (j.note ? ` (${esc(j.note)})` : "") + ` - check it matches your watch`
+        + `<button id="saveTop" class="pri" data-d="${esc(digits)}" style="display:block;width:100%;margin-top:10px;font-size:20px;padding:14px">Save ${esc(j.read)}</button>`;
+      $("#saveTop").onclick = () => $("#save").click(); }
     else { $("#msg").className = "msg photo"; $("#msg").textContent = "Photo saved, but the time couldn't be read" + (j.note && j.note !== "no Claude key" ? ` (${j.note})` : "") + ". Type it from your watch, then Save."; }
   } catch (err) { $("#msg").className = "msg err"; $("#msg").textContent = err.message; }
   show();

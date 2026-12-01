@@ -463,7 +463,7 @@ setInterval(async () => {
   try {
     const j = await api(`/api/meets/${MID}/phone-stamp`);
     if (phStamp !== null && j.stamp !== phStamp && !(document.activeElement && document.activeElement.matches("input,select,textarea"))) {
-      S = await api(API); show(); toast("A timer's phone sent a time");
+      S = await api(API); show(); toast("A timer's phone sent a time or a watch photo");
     }
     phStamp = j.stamp;
   } catch (e) {}
@@ -2700,9 +2700,10 @@ function watchPhoto(key, slot) {
   pop.style.cssText = "position:fixed;z-index:200;display:none;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:6px;box-shadow:0 10px 30px rgba(0,0,0,.35);pointer-events:none;max-width:340px";
   document.body.appendChild(pop);
   let cur = null;
-  const where = el => el.dataset.wk ? [el.dataset.wk, el.dataset.wn] : el.dataset.pk ? [el.dataset.pk, el.dataset.pn] : null;
+  const where = el => el.dataset.wk ? [el.dataset.wk, el.dataset.wn] : el.dataset.pk ? [el.dataset.pk, el.dataset.pn]
+                    : el.dataset.wt && el.dataset.key ? [el.dataset.key, el.dataset.wt] : null;
   document.addEventListener("mouseover", ev => {
-    const el = ev.target.closest && ev.target.closest("[data-wk],[data-pk]");
+    const el = ev.target.closest && ev.target.closest("[data-wk],[data-pk],input[data-wt][data-key]");
     if (el === cur) return;
     cur = el;
     const w = el && where(el), ph = w && w[0] && watchPhoto(w[0], w[1]);
@@ -2711,9 +2712,10 @@ function watchPhoto(key, slot) {
                   ph.saved ? `timer saved ${fmt(ph.saved)}` : "", ph.n > 1 ? `${ph.n} photos, newest shown` : ""].filter(Boolean).join(" · ");
     pop.innerHTML = `<img src="/api/meets/${encodeURIComponent(MID)}/timer_photo/${encodeURIComponent(ph.name)}" style="display:block;width:320px;max-height:320px;object-fit:contain;border-radius:6px;background:#000">
       <div class="muted" style="font-size:12px;margin-top:4px">Timer ${w[1]}'s photo${ph.at ? " · " + esc(ph.at.slice(11, 16)) : ""}<br>${info}</div>`;
-    const r = el.getBoundingClientRect(), H = 380;
-    pop.style.left = Math.max(8, Math.min(innerWidth - 348, r.left)) + "px";
-    pop.style.top = (r.bottom + H + 8 < innerHeight ? r.bottom + 6 : Math.max(8, r.top - H - 6)) + "px";
+    const r = el.getBoundingClientRect(), H = 380, W = 340;
+    // beside the box (right, else left) so it doesn't cover the row or the time's own tooltip
+    pop.style.left = (r.right + W + 12 < innerWidth ? r.right + 10 : Math.max(8, r.left - W - 10)) + "px";
+    pop.style.top = Math.max(8, Math.min(innerHeight - H - 8, r.top - 40)) + "px";
     pop.style.display = "block";
   });
   addEventListener("scroll", () => { pop.style.display = "none"; cur = null; }, true);

@@ -4916,8 +4916,9 @@ def timer_lane(mid: str, lane: int, pin: str = "", device: str = "", slot: int =
 def phone_stamp(mid: str):
     """Changes whenever a timer's phone sends a time - the run page checks this to refresh."""
     pw = _meta(_dir(mid)).get("phone_watches") or {}
-    last = max((v.get("at", "") for x in pw.values() for v in x.values() if isinstance(v, dict)), default="")
-    return {"stamp": f"{sum(len(x) for x in pw.values())}|{last}"}
+    vs = [v for x in pw.values() for v in x.values() if isinstance(v, dict)]
+    last = max((max(v.get("at", ""), v.get("photo_at", "")) for v in vs), default="")
+    return {"stamp": f"{sum(len(x) for x in pw.values())}|{sum(len(v.get('photos') or []) for v in vs)}|{last}"}
 
 
 @app.post("/api/timer/{mid}/time")

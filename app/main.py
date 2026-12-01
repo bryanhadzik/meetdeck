@@ -5015,7 +5015,7 @@ WATCH_SYSTEM = ("You read swim-meet stopwatches from phone photos. Report the ma
                 "apostrophe may be faint (1'02\"34 means 1:02.34; 0 02 81 means 0:02.81). If a split and a total are "
                 "both shown, give the total. Never guess a digit you can't see.\n"
                 "Answer with exactly one line and nothing else:\n"
-                "TIME m:ss.hh            (when every digit is clear)\n"
+                "TIME m:ss.hh            (when every digit is clear; write it with : and . like 1:02.34)\n"
                 "TIME m:ss.hh UNSURE why (when you can read it but a digit is doubtful)\n"
                 "NONE why                (when there is no readable stopwatch time)")
 
@@ -5040,7 +5040,8 @@ def _read_watch(img):
             f.write(time.strftime("%Y-%m-%d %H:%M:%S") + " " + text.replace("\n", " | ")[:300] + "\n")
     except OSError:
         pass
-    m = re.search(r"TIME\s+((?:\d{1,2}\s*[:'’]\s*)?\d{1,2}\s*[.\"”]\s*\d{2})(?:\s+UNSURE\s*(.*))?", text, re.I)
+    # TIME <digits however they're separated: 1:02.34, 1'02"34, 0 06 76, 0:06 76> [UNSURE why]
+    m = re.search(r"TIME\s*[:=]?\s*([0-9][0-9 :.'’\"”]*[0-9])(?:\s+UNSURE\s*(.*))?", text, re.I)
     if not m:      # answered in a sentence: take a clear m:ss.hh out of it, but flag it for checking
         m3 = re.search(r"\b(\d{1,2}:\d{2}\.\d{2})\b", text)
         if m3 and not re.search(r"\bNONE\b", text):
@@ -5050,15 +5051,28 @@ def _read_watch(img):
                 pass
         m2 = re.search(r"NONE\s*(.*)", text, re.I)
         return None, (m2.group(1).strip(" -:") if m2 else "couldn't read it")[:100] or "couldn't read it"
-    raw = re.sub(r"\s", "", m.group(1)).replace("'", ":").replace("’", ":").replace('"', ".").replace("”", ".")
+    digits = re.sub(r"\D", "", m.group(1))
+    if not 3 <= len(digits) <= 6:
+        return None, f"read '{m.group(1).strip()}'"
+    raw = digits          # last two are hundredths, two before seconds, the rest minutes
     try:
         sec = meetdb.parse_time(raw)
     except ValueError:
-        return None, f"read '{raw}'"
+        return None, f"read '{m.group(1).strip()}'"
     if not (1 <= sec < 3600):
-        return None, f"read '{raw}' - doesn't look like a swim time"
+        return None, f"read '{m.group(1).strip()}' - doesn't look like a swim time"
     unsure = m.group(2) is not None
     return sec, ((m.group(2) or "").strip(" -:")[:100] or "not sure of every digit") if unsure else ""
+
+
+@app.get("/api/watch-reads")
+def watch_reads(n: int = 30):
+    """The last few raw answers from reading watch photos (for checking a misread)."""
+    try:
+        lines = (DATA_ROOT / "watch_reads.log").read_text(encoding="utf-8").splitlines()
+    except OSError:
+        lines = []
+    return {"lines": lines[-max(1, min(n, 200)):]}
 
 
 @app.post("/api/timer/{mid}/photo")

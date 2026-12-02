@@ -1416,7 +1416,7 @@ function render() {
       : `With ${nT} teams the meet is seeded by time (NFHS 5-3-2, p. 45: multi-team meets with more than five teams are seeded, and Table 5-1 has no team lanes for this many teams in ${M.lanes.count || 8} lanes)`;
     $("#order").innerHTML = laneChoice + `<span class="muted" style="font-size:13px">${why} &mdash; the fastest heat swims last, with the fastest swimmers in the middle lanes (Table 5-2: lanes 4, 5, 3, 6, 2, 7, 1, 8).</span>`;
     $("#lanePlan").innerHTML = "";
-  } else { const o = M.lanes.order, tn = t => esc(M.teams[t]?.name || t);
+  } else { const o = M.lanes.order, tn = t => M.teams[t] ? esc(M.teams[t].name || t) : `${esc(t)} <span class="muted" style="font-size:11px">(entries to come)</span>`;
     const lanesOf = k => M.lane_plan.filter(l => l.team === o[k]).map(l => l.lane).join(", ");
     $("#order").innerHTML = !o.length ? `<span class="muted">Upload entries first.</span>` : o.length === 2 ?
       laneChoice + `<span class="muted" style="font-size:12.5px;flex-basis:100%" data-tip="NFHS 5-3-1 (p. 45): in dual meets the visiting team chooses the odd or the even lanes for all swimming events.">Dual meet: the visiting team picks odd or even (NFHS 5-3-1, p. 45).</span>` +

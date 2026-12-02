@@ -253,7 +253,9 @@ def _state(d: Path) -> dict:
     lanes = meta.get("lanes", {})
     # Teams with no swimmers (e.g. a stray parent-team block) don't get lanes.
     racing = [t for t in teams if any(s["team"] == t for s in swimmers.values())] or list(teams)
-    order = _lane_order(meta, racing)
+    # teams the meet expects but whose entries haven't come in yet still get their lanes (shown by name until then)
+    exp_alias, waiting = _expected_split(meta, teams, racing)
+    order = _lane_order(meta, racing + waiting, exp_alias)
     vrules = _champ_rules(meta, rules, len(order))
     issues = validate(swimmers, entries, removed, vrules, {c: t.get("name", c) for c, t in teams.items()})
     for t in teams:
@@ -2763,13 +2765,34 @@ def _standard_seed_meet(entries, removed, min_heat, skip):
     return lanes, info
 
 
-def _lane_order(meta: dict, codes: list) -> list:
-    """Teams in lane order: the saved order, else the host team first (home team takes the odd lanes)."""
-    saved = list((meta.get("lanes") or {}).get("order") or [])
+def _expected_split(meta: dict, teams: dict, racing: list):
+    """Expected teams (Setup) -> ({expected name: team code} for teams whose entries are in, [names still to come])."""
+    alias, waiting = {}, []
+    for ex in meta.get("expected_teams") or []:
+        x = str(ex).strip()
+        if not x:
+            continue
+        lx = x.lower()
+        hit = next((c for c in racing if lx in (c.lower(), (teams.get(c) or {}).get("name", "").lower())
+                    or lx in (teams.get(c) or {}).get("name", "").lower()), None)
+        if hit:
+            alias[x] = hit
+        elif x not in waiting:
+            waiting.append(x)
+    return alias, waiting
+
+
+def _lane_order(meta: dict, codes: list, alias: dict | None = None) -> list:
+    """Teams in lane order: the saved order, else the host team first (home team takes the odd lanes).
+    alias: an expected team's name (saved in the order before its entries came in) -> its team code now."""
+    saved = [(alias or {}).get(t, t) for t in (meta.get("lanes") or {}).get("order") or []]
+    saved = [t for i, t in enumerate(saved) if t not in saved[:i]]
     order = [t for t in saved if t in codes] + [t for t in codes if t not in saved]
     if not saved:
         h = next((h for h in _hosts() if h["id"] == meta.get("host", "THS")), None) or {}
         hc = set(h.get("team_codes") or [])
+        hn = [n.lower() for n in (h.get("name"), h.get("short")) if n]
+        hc |= {t for t in codes if t.lower() in hn or any(t.lower() in n or n in t.lower() for n in hn)}
         order = [t for t in order if t in hc] + [t for t in order if t not in hc]
     return order
 
@@ -2782,7 +2805,8 @@ def _reseed_ctx(d: Path, m: dict):
     meta = _meta(d)
     m["_exh_last"] = bool(meta.get("seed_exh_last"))        # read by reseed when it orders the swimmers
     codes = [(t or {}).get("abbr") for t in m["teams"].values() if (t or {}).get("abbr")]
-    order = _lane_order(meta, codes)
+    alias, _ = _expected_split(meta, {(t or {}).get("abbr"): {"name": (t or {}).get("name", "")} for t in m["teams"].values()}, codes)
+    order = _lane_order(meta, codes, alias)
     if _team_lanes(meta, order)[0] is None:
         order = reseed.Std(order)
     elif meta.get("strict_lanes"):

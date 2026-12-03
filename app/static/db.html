@@ -2484,6 +2484,7 @@ document.addEventListener("click", async ev => {
     const kind = d.dp, lane = (kind === "timer" || kind === "timerqr") && $("#prLane").value ? +$("#prLane").value : 0;
     const copies = Math.max(1, Math.min(50, +$("#dpCopies").value || 1)), printer = $("#dpPrinter").value;
     $("#printPop").classList.add("hidden");
+    $("#dpCopies").value = 1;          // back to one copy after every print job
     toast(`Printing ${copies > 1 ? copies + " copies" : ""}…`);
     try {
       const r = await api(`${API}/print/${kind}`, J({copies, printer, lane}));

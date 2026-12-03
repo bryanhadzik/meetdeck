@@ -1208,6 +1208,13 @@ async function doAdd(slot) {
   catch (e) { box.querySelector("[data-addmsg]").textContent = e.message; }
 }
 
+// Entries by team: the Exh box marks a swimmer exhibition in all their individual events (or takes it off)
+document.addEventListener("change", async ev => {
+  const b = ev.target; if (!b.dataset || !b.dataset.exhsw || !M) return;
+  b.disabled = true;
+  try { M = await api(`/api/meets/${M.id}/exhibition`, J("POST", {swimmer: b.dataset.exhsw, on: b.checked})); render(); }
+  catch (e) { b.checked = !b.checked; b.disabled = false; alert(e.message); }
+});
 // Entries by team start collapsed; teams you open stay open while you work
 const TEAM_OPEN = new Set();
 document.addEventListener("toggle", ev => {
@@ -1371,15 +1378,19 @@ function render() {
     const sws = Object.values(M.swimmers).filter(s => s.team === t.code).sort((a, b) => a.last.localeCompare(b.last));
     const rows = sws.map(s => {
       const ents = M.entries.filter(e => e.swimmers.includes(s.key));
-      return `<tr><td>${esc(s.last)}, ${esc(s.pref || s.first)}</td><td>${esc(s.class || s.age || "")}</td><td>${ents.map(e =>
+      const ind = ents.filter(e => e.kind === "ind" && !e.removed), nx = ind.filter(e => e.exhibition).length;
+      const exhBox = `<td style="text-align:center"><input type="checkbox" data-exhsw="${esc(s.key)}" ${ind.length && nx === ind.length ? "checked" : ""} ${nx && nx < ind.length ? 'data-mixed="1"' : ""} ${ind.length ? "" : "disabled"}
+        title="${nx && nx < ind.length ? `Exhibition in ${nx} of ${ind.length} events - click to make all exhibition` : "Exhibition: swims but doesn't score (all their individual events)"}"></td>`;
+      return `<tr><td>${esc(s.last)}, ${esc(s.pref || s.first)}</td><td>${esc(s.class || s.age || "")}</td>${exhBox}<td>${ents.map(e =>
         chip(e)).join("") || `<span class="muted">none</span>`} <a class="chip addc" data-addfor="${esc(s.key)}" title="Enter this swimmer in another event">+ Add</a><div class="addslot" data-slot="${esc(s.key)}"></div></td></tr>`;
     }).join("");
     const relays = M.entries.filter(e => e.team === t.code && e.kind === "relay");
-    const rrows = relays.map(e => `<tr class="${e.removed ? "removed" : ""}"><td colspan="2">${esc(entLabel(e))}</td><td>${e.swimmers.length ? esc(e.swimmers.map(swName).join(", ")) : `<span class="muted">swimmers not declared</span>`}
+    const rrows = relays.map(e => `<tr class="${e.removed ? "removed" : ""}"><td colspan="3">${esc(entLabel(e))}</td><td>${e.swimmers.length ? esc(e.swimmers.map(swName).join(", ")) : `<span class="muted">swimmers not declared</span>`}
       ${e.added ? `<button class="ghost small" data-rmadd="${esc(e.id)}" title="Added here - delete it">Remove</button> <span class="muted" style="font-size:12px">added here</span>` : `<button class="ghost small" data-${e.removed ? "rs" : "rm"}="${esc(e.id)}">${e.removed ? "Restore" : "Remove"}</button>`}</td></tr>`).join("");
     return `<details data-teamopen="${esc(t.code)}" ${TEAM_OPEN.has(t.code) ? "open" : ""}><summary>${esc(t.name)} (${esc(t.code)}) — ${sws.length} swimmers, ${M.entries.filter(e => e.team === t.code && !e.removed).length} entries</summary>
-      <table><tr><th>Swimmer</th><th>Yr</th><th>Events</th></tr>${rows}<tr><th colspan="3">Relays <a class="chip addc" style="font-weight:400" data-addrelay="${esc(t.code)}">+ Add relay</a><div class="addslot" data-slot="relay:${esc(t.code)}"></div></th></tr>${rrows}</table></details>`;
+      <table><tr><th>Swimmer</th><th>Yr</th><th title="Exhibition: swims but doesn't score">Exh</th><th>Events</th></tr>${rows}<tr><th colspan="4">Relays <a class="chip addc" style="font-weight:400" data-addrelay="${esc(t.code)}">+ Add relay</a><div class="addslot" data-slot="relay:${esc(t.code)}"></div></th></tr>${rrows}</table></details>`;
   }).join("") || `<div class="muted">No entries yet.</div>`;
+  document.querySelectorAll("#teams [data-exhsw][data-mixed]").forEach(b => { b.indeterminate = true; });
   const mmSeeded = MM_SEEDED();
   $("#seedBtn").classList.toggle("hidden", !!M.preseed || mmSeeded || !!M.started);
   $("#unseedBtn").classList.toggle("hidden", !M.preseed || mmSeeded);

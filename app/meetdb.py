@@ -531,6 +531,12 @@ def op_heat_results(m, ptr, heat, lanes, overwrite=True):
         if use != "pad" and final:
             used.append(f"lane {e['lane']} {'backup button' if use == 'backup' else 'timers'}")
         stat = "Q" if int(ln.get("place") or 0) == -1 else ""
+        # a DQ or declared false start marked by hand stays when the console's times come in afterwards
+        kept = (e.get("stat") or "").strip()
+        if kept in ("Q", "F", "D") and (e.get("dq") or "").strip():
+            stat = kept
+            if kept == "F":             # DFS: no official time, but keep what the pads and buttons caught
+                final = 0
         # keep every time the console and the timers gave, so the official time can be changed later:
         # each button in Fin_back1-3 (the console's backup when it sent no buttons), both watches
         btns = [float(b) for b in (ln.get("buttons") or []) if b][:3] or ([backup] if backup else [])
@@ -547,7 +553,7 @@ def op_heat_results(m, ptr, heat, lanes, overwrite=True):
                 row.update({"Ath_no": e["ath"]} if e["kind"] == "I" else {"Relay_no": e["relay"], "Team_ltr": e["ltr"]})
                 ops.append({"op": "insert", "table": "Split", "row": row})
         done += 1
-        (dq if stat == "Q" else ns if not final else []).append(e["lane"])
+        (dq if stat in ("Q", "D") else [] if stat == "F" else ns if not final else []).append(e["lane"])
     if not done:
         raise ValueError("No entered lanes in that heat matched the console's lanes" + (" (all already have results)" if skipped else ""))
     ops += places_ops(m, ptr, override)

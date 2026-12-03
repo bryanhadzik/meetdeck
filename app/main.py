@@ -3631,8 +3631,8 @@ def _mm_publish(mid: str, base: bool = False, events=None, only_changed: bool = 
         try:
             if base or not mm.get("meet_id") or mm.get("base_sig") != sig:
                 lic = _mm_license(d)
-                meetmobile.check_agency(token, lic)
-                mid_active = meetmobile.upload_meet(token, mm.get("meet_id") or "", files["meet"])
+                agency = meetmobile.check_agency(token, lic).get("agency")
+                mid_active = meetmobile.upload_meet(token, mm.get("meet_id") or "", files["meet"], agency)
                 if not mid_active or not str(mid_active).strip().isdigit():
                     raise RuntimeError("Meet Mobile didn't give the meet a number")
                 mm["meet_id"] = str(mid_active).strip()

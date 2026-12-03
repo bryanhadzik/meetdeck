@@ -261,8 +261,16 @@ def check_agency(token: str, license_name: str) -> dict:
 SVC = "/sports-swimming-management-service"
 
 
-def upload_meet(token, meet_id, meet_text) -> str:
-    ret = _soap(SVC, "uploadMeetManagerData", token, [("intPoint", "ResultsMeet"), ("activeMeetId", meet_id or ""), ("meetData", _b64(meet_text))])
+def upload_meet(token, meet_id, meet_text, agency=None) -> str:
+    """activeMeetId and activeAgencyId are xs:long and optional: an empty one is an illegal argument (Active
+    answers ERROR_ILLEGAL_ARGUMENT), so a new meet leaves activeMeetId out and names the agency instead."""
+    fields = [("intPoint", "ResultsMeet")]
+    if str(agency or "").strip().isdigit():
+        fields.append(("activeAgencyId", str(agency).strip()))
+    if str(meet_id or "").strip().isdigit():
+        fields.append(("activeMeetId", str(meet_id).strip()))
+    fields.append(("meetData", _b64(meet_text)))
+    ret = _soap(SVC, "uploadMeetManagerData", token, fields)
     return ret.strip() or str(meet_id or "")
 
 

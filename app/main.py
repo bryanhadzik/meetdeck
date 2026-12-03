@@ -3092,6 +3092,35 @@ def db_watch_sheet_clear(mid: str):
     return {"printed": "", "keys": []}
 
 
+def _empty_heats(m) -> dict:
+    """{event ptr: set of empty heat numbers below that event's last used heat}"""
+    used = {}
+    for e in m["entries"]:
+        if e["heat"] and not e["scr"]:
+            used.setdefault(e["event"], set()).add(e["heat"])
+    return {p: set(range(1, max(h) + 1)) - h for p, h in used.items() if set(range(1, max(h) + 1)) - h}
+
+
+def _close_new_empty_heats(d: Path, db: Path, before):
+    """Taking the last swimmer out of a heat removes that heat: later unswum heats move up a number.
+    Only heats this change emptied - an empty heat opened on purpose (Add heat) stays."""
+    try:
+        old = _empty_heats(before)
+        m = meetdb.load(db)
+        for ptr, gaps in _empty_heats(m).items():
+            if not gaps - old.get(ptr, set()):
+                continue
+            try:
+                ops, msg = meetdb.op_close_heats(m, ptr)
+            except ValueError:          # a later heat has been swum - leave it
+                continue
+            if ops:
+                meetdb.apply(db, ops)
+                _dblog(d, msg)
+    except Exception as x:
+        print("close empty heats:", x)
+
+
 @app.post("/api/meets/{mid}/db/op")
 def db_op(mid: str, body: dict):
     d = _dir(mid)
@@ -3119,6 +3148,8 @@ def db_op(mid: str, body: dict):
                                      "server. Open the meet in the MeetDeck Windows app to change it (or save it in Meet Manager 8 format).")
         raise HTTPException(500, f"Database change failed: {e}")
     _dblog(d, msg)
+    if body.get("op") in ("scratch", "scratch_athlete", "delete", "move", "dfs"):
+        _close_new_empty_heats(d, db, m)
     if raw and body.get("op") == "heat_results":
         try:
             cdir = _dbdir(d) / "console"

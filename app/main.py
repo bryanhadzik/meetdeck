@@ -5693,8 +5693,38 @@ def _tunnel_on():
     TUNNEL["thread"].start()
 
 
+def _tunnel_strays():
+    """Tunnels left running by an earlier MeetDeck (a restart or update ends MeetDeck without stopping its child):
+    end every cloudflared started from MeetDeck's own copy, so they don't pile up."""
+    if os.name != "nt":
+        return
+    import subprocess
+    exe = str(DATA_ROOT / "bin" / "cloudflared.exe").replace("'", "''")
+    try:
+        subprocess.run(["powershell", "-NoProfile", "-Command",
+                        f"Get-CimInstance Win32_Process -Filter \"Name='cloudflared.exe'\" | "
+                        f"Where-Object {{ $_.ExecutablePath -eq '{exe}' }} | "
+                        "ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"],
+                       capture_output=True, timeout=30, creationflags=0x08000000)
+    except Exception as e:
+        print("tunnel cleanup:", e)
+
+
+def _tunnel_stop():
+    p = TUNNEL.get("proc")
+    if p:
+        try:
+            p.kill()
+        except Exception:
+            pass
+
+
+updater.BEFORE_EXIT.append(_tunnel_stop)
+
+
 @app.on_event("startup")
 def _timer_link_start():
+    _tunnel_strays()
     threading.Thread(target=_pub_server, daemon=True).start()
     if _settings().get("timer_public"):
         _tunnel_on()

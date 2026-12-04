@@ -19,6 +19,7 @@ import meetdb
 EXTS = {".pdf": "application/pdf", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png",
         ".tif": "image/tiff", ".tiff": "image/tiff"}
 _LOCK = threading.Lock()
+ON_READ = None          # set by the app: called (meet dir, scan id) after a scan is read and renamed
 
 
 # ---------------- storage ----------------
@@ -334,6 +335,11 @@ def read(d: Path, sid: str, key: str, model: str = ""):
             tidy(d, sid)
         except Exception as x:
             print("scan tidy:", x)
+        if ON_READ:
+            try:
+                ON_READ(d, sid)
+            except Exception as x:
+                print("scan after read:", x)
     except Exception as e:
         mark(status="error", error=str(e))
 

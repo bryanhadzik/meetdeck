@@ -4358,6 +4358,9 @@ def db_report(mid: str, kind: str, download: int = 0, lane: int = 0):
     elif kind == "timeline":
         gap = _meta(d).get("session_break")
         pdf, label = heatsheet.timeline_pdf(m, licensee, gap_min=gap if isinstance(gap, int) else None), "timeline"
+    elif kind == "timeline-big":
+        gap = _meta(d).get("session_break")
+        pdf, label = heatsheet.timeline_big_pdf(m, licensee, gap_min=gap if isinstance(gap, int) else None), "timeline (big)"
     elif kind == "softtouch":
         pdf, label = heatsheet.softtouch_pdf(m, licensee), "soft touch backup times"
     elif kind == "watches":

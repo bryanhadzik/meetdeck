@@ -1414,6 +1414,135 @@ def timeline_pdf(m, licensee="", printed=None, gap_min=None) -> bytes:
     return sh.buf.getvalue()
 
 
+# ---- timeline, big: landscape, one session a page, sized to fill the page --------------------------
+def timeline_big_pdf(m, licensee="", printed=None, gap_min=None) -> bytes:
+    """The Session Report's timeline in large type for posting at the table or on the wall: landscape letter,
+    each session's events filling the whole page (the type grows to fit; a long session goes on to more pages)."""
+    from reportlab.lib.pagesizes import landscape
+    if printed is None:
+        try:
+            from zoneinfo import ZoneInfo
+            printed = dt.datetime.now(ZoneInfo("America/Denver"))
+        except Exception:
+            printed = dt.datetime.now()
+    W, H = landscape(letter)
+    reg, bold = _fonts()
+    buf = io.BytesIO()
+    c = canvas.Canvas(buf, pagesize=(W, H))
+    mt = m["meet"]
+    c.setTitle(f"{mt['name']} - Timeline")
+    try:
+        d = dt.date.fromisoformat(mt["start"])
+        when = f"{d.month}/{d.day}/{d.year}"
+    except Exception:
+        when = mt.get("start") or ""
+    sessions = timeline(m, gap_min) or []
+    M, TOP, BOT = 24.0, 74.0, 22.0             # margins; the table starts under the title block
+    page = [0]
+
+    def txt(x, top, t, size, b_=False, align="l", gray=0.0, w=None):
+        f = bold if b_ else reg
+        t = str(t)
+        if w:
+            while t and pdfmetrics.stringWidth(t, f, size) > w:
+                t = t[:-1]
+        c.setFillGray(gray)
+        c.setFont(f, size)
+        y = H - top - size * 0.8
+        if align == "r":
+            c.drawRightString(x, y, t)
+        elif align == "c":
+            c.drawCentredString(x, y, t)
+        else:
+            c.drawString(x, y, t)
+        c.setFillGray(0)
+
+    def head(s, cont):
+        if page[0]:
+            c.showPage()
+        page[0] += 1
+        stamp = f"MeetDeck - {printed.strftime('%I:%M %p').lstrip('0')}  {printed.month}/{printed.day}/{printed.year}  Page {page[0]}"
+        txt(M, 12.0, licensee, 9.0, gray=0.35)
+        txt(W - M, 12.0, stamp, 9.0, align="r", gray=0.35)
+        txt(W / 2, 12.0, (f"{mt['name']} - {when}" if when else mt["name"]), 12.0, True, "c", w=W - 2 * M - 260)
+        sess = f"Session {s['no']}{s['ltr'] or ''}" + (f" - {s['name']}" if s.get("name") and str(s["name"]) != str(s["no"]) else "")
+        sess += "  (continued)" if cont else ""
+        txt(M, 32.0, sess, 20.0, True, w=W / 2)
+        info = f"Starts {_clock(s['start'])}  ·  ends about {_clock(s['finish'])}  ·  {s['heats']} heats  ·  {s['swimmers']} swimmers"
+        room = W - 2 * M - min(W / 2, pdfmetrics.stringWidth(sess, bold, 20.0)) - 20.0
+        isz = 13.0
+        while isz > 8.0 and pdfmetrics.stringWidth(info, reg, isz) > room:
+            isz -= 0.5
+        txt(W - M, 36.0, info, isz, align="r", w=room)
+        c.setLineWidth(1.2)
+        c.line(M, H - 62.0, W - M, H - 62.0)
+
+    for s in sessions:
+        lines = []
+        for r in s["rows"]:
+            if r["break"]:
+                lines.append(("break", r))
+            lines.append(("ev", r))
+        lines.append(("end", None))
+        avail = H - TOP - BOT
+        n = len(lines) + 1                      # + the column header
+        rh = max(17.0, min(64.0, avail / n))    # row height: the rows fill the page (a long session: more pages)
+        per = int(avail / rh + 1e-6) - 1        # rows a page (one for the column header)
+        fs = min(36.0, rh * 0.6)
+        # columns from the right, sized by the type: actual (write-in), starts at, heats, entries; the event gets the rest
+        tw = pdfmetrics.stringWidth("12:00 PM", bold, fs)
+        X_ACT = W - M
+        AW = max(80.0, fs * 3.2)                # the write-in line for the actual start
+        X_ST = X_ACT - AW - fs * 0.7
+        X_HT = X_ST - tw - fs * 0.8
+        X_ENT = X_HT - fs * 2.3
+        X_NO, X_EV = M + 4.0 + fs * 1.6, M + fs * 2.4
+        ev_w = X_ENT - fs * 1.9 - X_EV
+        # one size for every event name in the session: as big as the longest one allows
+        names = [r["title"] + ("" if r["round"] == "Finals" else f"  ({r['round']})") for r in s["rows"]]
+        tf = fs
+        while tf > 9.0 and any(pdfmetrics.stringWidth(t, reg, tf) > ev_w for t in names):
+            tf -= 0.5
+        for i0 in range(0, len(lines), max(1, per)):
+            head(s, i0 > 0)
+            y = TOP
+            hs = max(9.0, fs * 0.55)
+            for x, lab, al in ((X_NO, "#", "r"), (X_EV, "Event", "l"), (X_ENT, "Entries", "r"), (X_HT, "Heats", "r"),
+                               (X_ST, "Starts at", "r"), (X_ACT, "Actual", "r")):
+                txt(x, y + rh - hs - 4.0, lab, hs, True, al, gray=0.3)
+            y += rh
+            for j, (kind, r) in enumerate(lines[i0:i0 + per]):
+                if kind == "ev" and (i0 + j) % 2 == 0:
+                    c.setFillGray(0.93)
+                    c.rect(M, H - y - rh, W - 2 * M, rh, stroke=0, fill=1)
+                    c.setFillGray(0)
+                ty = y + (rh - fs) / 2
+                if kind == "break":
+                    txt(X_EV, y + (rh - fs * 0.8) / 2, r["break"], fs * 0.8, True, gray=0.25)
+                elif kind == "ev":
+                    txt(X_NO, ty, f"{r['no']}{r['ltr']}", fs, True, "r")
+                    title = r["title"] + ("" if r["round"] == "Finals" else f"  ({r['round']})")
+                    txt(X_EV, y + (rh - tf) / 2, title, tf, w=ev_w)
+                    txt(X_ENT, ty, str(r["entries"]), fs, align="r")
+                    txt(X_HT, ty, f"{r['heats']}{'u' if r['projected'] else ''}", fs, align="r")
+                    txt(X_ST, ty, _clock(r["start"]).lstrip("0"), fs, True, "r")
+                    c.setLineWidth(0.8)
+                    c.line(X_ACT - AW, H - (y + rh - 5.0), X_ACT, H - (y + rh - 5.0))   # write the real start time
+                else:
+                    c.setLineWidth(1.0)
+                    c.line(M, H - y - 2.0, W - M, H - y - 2.0)
+                    txt(X_EV, ty, "Finish", fs, True)
+                    txt(X_ENT, ty, str(s["entries"]), fs, align="r")
+                    txt(X_HT, ty, str(s["heats"]), fs, align="r")
+                    txt(X_ST, ty, _clock(s["finish"]).lstrip("0"), fs, True, "r")
+                y += rh
+    if not page[0]:
+        txt(W / 2, H / 2, "No sessions set up", 20.0, True, "c")
+    c.showPage()
+    c.save()
+    return buf.getvalue()
+
+
 # ---- soft-touch backup slips --------------------------------------------------------------
 def softtouch_pdf(m, licensee="", printed=None) -> bytes:
     """Blank log for lanes where the pad didn't register (soft touch): write the event, heat and

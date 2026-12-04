@@ -903,18 +903,14 @@ function scHeatAll(hn, reads) {
     const q = d.q, all = d.items.join(","), settled = q.already || q.state === "applied" || q.state === "dismissed";
     const code = q.code ? `<b>${esc(q.code)}</b>${q.code_ok ? ` <span class="muted">${esc(q.desc || "")}</span>` : ` <span style="color:var(--err)">(not a DQ code)</span>`}` : `<span style="color:var(--warn)">no code written</span>`;
     const code2 = q.code2 ? ` + <b>${esc(q.code2)}</b>` : "";
-    const where = n > 1 ? `<span class="muted" style="font-size:12px">on ${d.items.length} of ${n} sheets</span>` : "";
     let act;
     if (q.problem) act = `<span style="color:var(--warn)">${esc(q.problem)}</span>`;
-    else if (q.already) act = `<span style="color:var(--ok)">&#10003; already in the meet</span>`;
+    else if (q.already) act = "";
     else if (q.state === "applied") act = `<span style="color:var(--ok)">&#10003; DQ applied</span>`;
     else if (q.state === "dismissed") act = `<span class="muted">dismissed</span> <button class="ghost small" data-scmark="${all}" data-st="">Undo</button>`;
-    else act = `${q.meet_dq ? `<span style="color:var(--warn)">meet has DQ ${esc(q.meet_dq)}</span> ` : ""}
-      ${q.code_ok && q.code2_ok ? `<button class="small danger" data-scdq="${all}">Apply DQ</button>` : `<button class="small" data-scfix="${q.key}">Enter DQ…</button>`}
+    else act = `${q.code_ok && q.code2_ok ? `<button class="small danger" data-scdq="${all}">Apply DQ</button>` : `<button class="small" data-scfix="${q.key}">Enter DQ…</button>`}
       <button class="ghost small" data-scmark="${all}" data-st="dismissed">Dismiss</button>`;
-    out += `<div class="row" style="gap:8px;align-items:center;flex-wrap:wrap;margin:4px 0;font-size:13px;border-radius:6px;padding:4px 8px;${settled || q.problem ? "opacity:.75" : "background:var(--err-bg)"}">
-      <span>DQ lane <b>${q.lane}</b>${q.who ? ` - ${esc(q.who)}` : ""}</span><span>${code}${code2}</span>${q.infraction ? `<span>"${esc(q.infraction)}"</span>` : ""}
-      ${where}${q.unsure && !settled ? `<span class="badge" title="Hard to read - check the scan">check the scan</span>` : ""}<span class="grow"></span>${act}</div>` + scRaceLine(q.key);
+    out += scCompare(q, code + code2, act, settled) + scRaceLine(q.key);
   }
   return out + `</div>`;
 }
@@ -944,6 +940,26 @@ function scPrevShow(a) {
 function scPrevHide() { const box = $("#scPrevBox"); if (box) box.style.display = "none"; }
 document.addEventListener("mouseover", e => { const a = e.target.closest && e.target.closest("[data-scprev]"); if (a) { clearTimeout(scPrevT); scPrevT = setTimeout(() => scPrevShow(a), 150); } });
 document.addEventListener("mouseout", e => { const a = e.target.closest && e.target.closest("[data-scprev]"); if (a) { clearTimeout(scPrevT); scPrevHide(); } });
+// a referee's DQ beside what the results have for that lane: two columns to compare at a glance
+function scCompare(q, codeHtml, act, settled) {
+  const e = q.key && M && M.entries.find(x => x.key === q.key);
+  const st = e ? (e.stat || "").trim() : "";
+  let res, resDq = false;
+  if (!e) res = `<span class="muted">&ndash;</span>`;
+  else if (isDfs(e)) { res = `<span class="badge dq">DFS</span>`; resDq = true; }
+  else if (st === "Q" || st === "F" || st === "D") { res = `<span class="badge dq">DQ ${esc(e.dq || "?")}${e.dq2 ? " + " + esc(e.dq2) : ""}</span> <span class="muted">${esc(dqDesc(e.dq, e) || "")}</span>`; resDq = true; }
+  else if (st === "R") { res = `<span class="badge">No show</span>`; resDq = true; }
+  else res = e.time ? `<b style="color:var(--ok)">Swam</b> <span class="mono">${esc(fmt(e.time))}</span>${e.place ? ` &middot; ${e.place}${["th","st","nd","rd"][e.place % 10 > 3 || [11,12,13].includes(e.place % 100) ? 0 : e.place % 10]}` : ""}` : `<span class="muted">no result yet</span>`;
+  const same = resDq && (!q.code || (e && (e.dq || "").toUpperCase() === q.code));
+  const mark = q.problem ? "" : same ? `<span style="color:var(--ok);font-weight:700" title="The results agree with the referee">&#10003; match</span>`
+    : settled ? `<span class="muted">&ne;</span>` : `<span style="color:var(--err);font-weight:700" title="The referee marked a DQ the results don't have">&ne; differs</span>`;
+  const bg = same || settled ? "" : "background:var(--err-bg);";
+  const ref = `<span class="badge dq">DQ</span> ${codeHtml}${q.infraction ? ` <span>"${esc(q.infraction)}"</span>` : ""}${q.unsure && !settled ? ` <span class="badge" title="Hard to read - check the scan">check the scan</span>` : ""}`;
+  return `<table style="width:100%;font-size:13px;margin:4px 0 2px;border-collapse:separate;border-spacing:0;${bg}border-radius:6px">
+    <tr class="muted" style="font-size:11.5px"><td style="padding:3px 8px;width:24%">Lane ${q.lane}</td><td style="padding:3px 8px;width:30%">Referee marked</td><td style="padding:3px 8px;width:6%"></td><td style="padding:3px 8px;width:26%">Results have</td><td></td></tr>
+    <tr><td style="padding:2px 8px 5px"><b>${esc(q.who || "")}</b></td><td style="padding:2px 8px 5px">${ref}</td><td style="padding:2px 8px 5px;white-space:nowrap">${mark}</td>
+      <td style="padding:2px 8px 5px">${res}</td><td style="padding:2px 8px 5px;text-align:right;white-space:nowrap">${act}</td></tr></table>`;
+}
 // the lane's line from the Events page under a referee's DQ: times, place, status, and DQ / No show / DFS
 function scRaceLine(key) {
   const e = key && M && M.entries.find(x => x.key === key);

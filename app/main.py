@@ -3635,9 +3635,13 @@ def _mm_put(d: Path, mm: dict):
     (_dbdir(d) / "info.json").write_text(json.dumps(info))
 
 
+MM_LICENSE = "Tooele High School"    # the Meet Manager license Meet Mobile knows - every meet goes out under it for now
+
+
 def _mm_license(d: Path) -> str:
-    st = _settings()
-    return (st.get("meetmobile_license") or _report_header(d) or "").strip()
+    """Always the Tooele license (whoever hosts): Meet Mobile only accepts a license it has, and the app token is
+    Tooele's. The host school's name is not used here."""
+    return MM_LICENSE
 
 
 def _mm_build(d: Path):

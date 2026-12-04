@@ -70,7 +70,7 @@ td.seedc,th.seedc{padding-right:22px!important;border-right:2px solid var(--line
 .resPart{border-top:1px solid var(--line);margin-top:10px;padding-top:10px}
 .resPart > .row > b{font-size:13.5px}
 #resSum .badge{font-size:11.5px}
-body.topShut #resBox, body.topShut #mbBox, body.topShut #pubBox, body.topShut #mmBox, body.topShut #timing, body.topShut #missingTeams, body.topShut #lastMin, body.topShut #problems{display:none!important}
+body.topShut #scBox, body.topShut #resBox, body.topShut #mbBox, body.topShut #pubBox, body.topShut #mmBox, body.topShut #timing, body.topShut #missingTeams, body.topShut #lastMin, body.topShut #problems{display:none!important}
 /* debug tools: shown only when Setup > Troubleshooting tools is on */
 body:not(.dbgOn) .dbg{display:none!important}
 h2{font-size:15px;margin:0 0 8px}
@@ -168,7 +168,7 @@ tr.relaybad td{background:rgba(248,81,73,.10)} tr.relaybad td:first-child{box-sh
 .pill.stale{background:var(--err-bg);color:var(--err)}
 .legend{font-size:11.5px;color:var(--muted);display:flex;gap:8px;flex-wrap:wrap;padding:2px 6px 8px;border-bottom:1px solid var(--line);margin-bottom:6px}
 a{color:var(--accent)}a:visited{color:var(--accent)}mark{background:#ffe066;color:#111;border-radius:2px;padding:0 1px}
-body:not(.meetPanels) #mbBox, body:not(.meetPanels) #pubBox, body:not(.meetPanels) #timing, body:not(.meetPanels) #lastMin { display:none !important; }
+body:not(.meetPanels) #scBox, body:not(.meetPanels) #mbBox, body:not(.meetPanels) #pubBox, body:not(.meetPanels) #timing, body:not(.meetPanels) #lastMin { display:none !important; }
 .lmEv{padding:2px 0}.lmEv a{font-size:12px;margin-left:6px}
 </style>
 <script src="/static/ao.js"></script>
@@ -184,7 +184,7 @@ body:not(.meetPanels) #mbBox, body:not(.meetPanels) #pubBox, body:not(.meetPanel
   <span class="muted" id="src" style="font-size:12.5px"></span>
   <span class="muted" id="verTag" style="font-size:11.5px;white-space:nowrap" title="MeetDeck version"></span>
   <span class="grow"></span>
-  <nav id="tabs" class="hidden"><button data-tab="events" class="on">Events</button><button data-tab="swimmers">Swimmers</button><button data-tab="scores">Scores</button><button data-tab="scans">Scans<span id="scanBadge" class="badge hidden" style="margin-left:4px"></span></button>
+  <nav id="tabs" class="hidden"><button data-tab="events" class="on">Events</button><button data-tab="swimmers">Swimmers</button><button data-tab="scores">Scores</button>
     <div class="menu" id="moreMenu"><button type="button" id="moreBtn">More &#9662;</button>
       <div class="pop hidden" id="morePop" style="min-width:170px;left:0;right:auto"><button data-tab="teams">Teams</button><button data-tab="rules">Rules</button><button data-tab="changes">Changes</button></div></div></nav>
   <a class="hidden" id="finishBtn" href="#" style="text-decoration:none;background:var(--accent);color:var(--accent-ink);border-radius:6px;padding:5px 11px;font-size:13px;white-space:nowrap" title="Send results: emails, files, Meet Manager backup">Finish the meet &rarr;</a>
@@ -260,6 +260,22 @@ body:not(.meetPanels) #mbBox, body:not(.meetPanels) #pubBox, body:not(.meetPanel
       <div class="muted" style="font-size:12px;margin-top:4px">The token comes from Meet Manager's own Meet Mobile upload and stays on this PC only.</div></div>
     <div id="mmMsg" class="muted" style="font-size:12.5px;margin-top:4px"></div>
     <div id="mmEvents" class="mmev" style="margin-top:6px"></div></div></section>
+  <section id="scBox" class="hidden" style="margin-bottom:14px"><div class="row"><b>Scanned sheets</b><span id="scanBadge" class="badge hidden" title="Referee DQs or finish orders still to check - they show on each event"></span>
+      <span class="muted" id="scSub" style="font-size:12.5px"></span></div>
+    <div style="margin-top:8px"><div>
+        <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center">
+          <label style="font-size:13px">Scanner folder <input id="scFolder" placeholder="C:\Users\…\Documents\Scans" style="width:320px" autocomplete="off"></label>
+          <button class="small" id="scFolderSave">Save</button>
+          <span id="scFolderMsg" class="muted" style="font-size:12.5px"></span>
+        </div>
+        <div class="row" style="gap:16px;flex-wrap:wrap;margin-top:6px;font-size:13px">
+          <label><input type="checkbox" id="scRecv"> New scans come to this meet</label>
+          <label><input type="checkbox" id="scAuto"> Read them with Claude right away</label>
+          <label class="ghost small" style="cursor:pointer;text-decoration:underline">Add a scan by hand<input type="file" id="scUp" accept=".pdf,.jpg,.jpeg,.png,.tif,.tiff" class="hidden"></label>
+        </div>
+        <div id="scWarn" style="font-size:12.5px;margin-top:6px"></div>
+      </div></div>
+    <div id="scList" style="margin-top:6px"></div></section>
   <section id="timing" style="margin-bottom:14px"><div class="row"><b>Timing console</b><span id="tmState" class="badge">not connected</span><span class="grow"></span>
           <button class="ghost small" id="tmToggle">Hide</button></div>
           <div id="tmBody" style="margin-top:8px">
@@ -357,22 +373,7 @@ body:not(.meetPanels) #mbBox, body:not(.meetPanels) #pubBox, body:not(.meetPanel
       <h2 style="margin-top:18px">Utah rules (UHSAA) on top of NFHS</h2><div id="utahRules"></div>
     </section>
 
-    <section id="tab-scans" class="hidden">
-      <div class="card" style="padding:10px 12px;margin-bottom:12px">
-        <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center">
-          <label style="font-size:13px">Scanner folder <input id="scFolder" placeholder="C:\Users\…\Documents\Scans" style="width:320px" autocomplete="off"></label>
-          <button class="small" id="scFolderSave">Save</button>
-          <span id="scFolderMsg" class="muted" style="font-size:12.5px"></span>
-        </div>
-        <div class="row" style="gap:16px;flex-wrap:wrap;margin-top:6px;font-size:13px">
-          <label><input type="checkbox" id="scRecv"> New scans come to this meet</label>
-          <label><input type="checkbox" id="scAuto"> Read them with Claude right away</label>
-          <label class="ghost small" style="cursor:pointer;text-decoration:underline">Add a scan by hand<input type="file" id="scUp" accept=".pdf,.jpg,.jpeg,.png,.tif,.tiff" class="hidden"></label>
-        </div>
-        <div id="scWarn" style="font-size:12.5px;margin-top:6px"></div>
-      </div>
-      <div id="scList"></div>
-    </section>
+    <section id="tab-scans" class="hidden"></section>
 
     <section id="tab-changes" class="hidden">
       <h2>Meet changes <button class="small undoAny" style="margin-left:8px">Undo last change</button></h2>
@@ -812,6 +813,7 @@ function change(op, args) {
   return CHQ;
 }
 function render() {
+  if (TAB === "scans") TAB = "events";                    // scans now show on each event
   document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === TAB));
   $("#moreBtn").classList.toggle("on", ["teams", "meet", "rules", "changes"].includes(TAB));
   $("#moreBtn").innerHTML = ({teams: "Teams", meet: "Meet info", rules: "Rules", changes: "Changes"}[TAB] || "More") + " &#9662;";
@@ -825,24 +827,34 @@ function render() {
   if (TAB === "rules") setTimeout(() => $("#rq").focus(), 0);
   if (TAB === "scores") renderScores();
   if (TAB === "changes") renderChanges();
-  if (TAB === "scans") renderScans();
 }
 
 // ---------------- scans: the scanner's folder, read by Claude, checked against the meet ----------------
-let SC = null;
+let SC = null, SC_EV = {}, SC_SIG = "";
 async function scLoad() { try { SC = await api(`/api/meets/${MID}/scans`); } catch (e) { SC = null; } scBadge(); return SC; }
 function scBadge() {
   const todo = new Set();                 // the same DQ on two referees' sheets counts once
+  SC_EV = {};
   if (SC) for (const s of SC.scans) for (const p of s.pages) for (const h of p.heats) {
-    for (const q of h.dqs || []) if (!q.state && !q.already && q.key) todo.add(`${h.event}|${h.heat}|${q.lane}|${q.code}`);
-    if (h.finish && h.finish.verdict === "differs" && !h.finish.state) todo.add(`${s.id}|${h.event}|${h.heat}|order`);
+    const add = k => { if (!todo.has(k)) { todo.add(k); SC_EV[h.event] = (SC_EV[h.event] || 0) + 1; } };
+    for (const q of h.dqs || []) if (!q.state && !q.already && q.key) add(`${h.event}|${h.heat}|${q.lane}|${q.code}`);
+    if (h.finish && h.finish.verdict === "differs" && !h.finish.state) add(`${s.id}|${h.event}|${h.heat}|order`);
   }
   const n = todo.size;
   $("#scanBadge").textContent = n; $("#scanBadge").classList.toggle("hidden", !n);
 }
 async function renderScans() {
   await scLoad();
-  if (TAB !== "scans" || !SC) return;
+  if (!SC) return;
+  $("#scBox").classList.toggle("hidden", !S || !S.exists);
+  const sig = JSON.stringify(SC.scans.map(x => [x.id, x.status, x.pages.map(p => p.heats.map(h => [h.event, h.heat, h.finish && [h.finish.verdict, h.finish.state],
+    (h.dqs || []).map(q => [q.lane, q.code, q.state, q.already, q.problem])]))]));
+  if (sig !== SC_SIG) {
+    SC_SIG = sig;
+    if (TAB === "events" && M && !document.querySelector("#evDetail #dqEditor") && !MOVING) { renderEvents(); }
+  }
+  const pend = SC.scans.filter(x => x.status === "new" || x.status === "reading").length;
+  $("#scSub").textContent = `${SC.scans.length} sheet${SC.scans.length === 1 ? "" : "s"}${pend ? ` · ${pend} being read` : ""}${SC.receiving ? "" : " · not receiving new scans"}`;
   if (document.activeElement !== $("#scFolder")) $("#scFolder").value = SC.folder;
   $("#scRecv").checked = SC.receiving; $("#scAuto").checked = SC.auto_read !== false;
   const w = [];
@@ -854,7 +866,8 @@ async function renderScans() {
   const pv = $("#scPrevBox");
   if (pv && pv.style.display === "block") return;          // don't redraw under an open preview
   if ($("#scList").querySelector("#dqEditor")) return;      // or while a DQ is being entered
-  $("#scList").innerHTML = SC.scans.length ? scByEvent() + scFiles() : `<div class="muted">No scans yet.</div>`;
+  const un = scUnmatched();
+  $("#scList").innerHTML = SC.scans.length ? un + scFiles() : `<div class="muted">No scans yet.</div>`;
 }
 const scTime = t => t ? fmt(t) : "";
 // Every referee sheet's reading, put together by event and heat: two referees' sheets for the same heat show as one.
@@ -893,6 +906,98 @@ function scByEvent() {
   }).filter(Boolean);
   if (!out.length) return `<div class="muted">Nothing to check yet.</div>`;
   return `<div class="row" style="gap:6px;margin-bottom:6px"><button class="ghost small" data-scshut="all">Collapse all</button><button class="ghost small" data-scshut="none">Expand all</button></div>` + out.join("");
+}
+// ---- scans on the Events page: each heat shows its sheets and finish-order check; each lane its referee's DQ ----
+function scReads(evNo, heat) {
+  const out = [];
+  if (!SC) return out;
+  for (const s of [...SC.scans].reverse()) for (const p of s.pages) for (const h of p.heats)
+    if (String(h.event) === String(evNo) && +h.heat === +heat)
+      out.push({sheet: scSheetName(s), sid: s.id, name: s.name, ext: s.ext, page: p.page, kind: p.kind, h});
+  return out;
+}
+function scLink(r) {
+  return `<a class="scprev" data-scprev="${r.sid}" data-ext="${esc(r.ext || "")}" data-page="${r.page || 1}" href="/api/meets/${MID}/scans/${r.sid}/file"
+      target="_blank" rel="noopener" title="${esc(r.name)} (hover to preview)" style="font-size:12px;margin-right:6px">Sheet ${esc(r.sheet)}</a>`;
+}
+// under the heat's title: the sheets for it (Referee / Timer) and whether the referee's finish order matches the times
+function scHeatStrip(evNo, hn) {
+  const reads = scReads(evNo, hn); if (!reads.length) return "";
+  const seen = new Set(), uniq = reads.filter(r => { const k = r.sid + ":" + r.page; if (seen.has(k)) return false; seen.add(k); return true; });
+  const grp = (lab, rs) => rs.length ? `<span class="muted" style="font-size:11.5px;margin-right:4px">${lab}</span>${rs.map(scLink).join("")}` : "";
+  const ref = uniq.filter(r => r.kind === "referee"), tim = uniq.filter(r => r.kind === "timer"), oth = uniq.filter(r => r.kind !== "referee" && r.kind !== "timer");
+  let fin = "";
+  const live = reads.filter(r => r.h.found && !(r.h.problem && !r.h.finish));
+  const fins = live.filter(r => r.h.finish && r.h.finish.verdict !== "none");
+  const agree = fins.filter(r => r.h.finish.verdict === "agree");
+  if (fins.length && agree.length === fins.length)
+    fin = `<span style="color:var(--ok);font-size:12.5px">&#10003; finish order matches the times</span>`;
+  const rows = [];
+  if (!(fins.length && agree.length === fins.length)) for (const r of fins) {
+    if (r.h.finish.verdict === "agree") rows.push(`<span style="color:var(--ok)">&#10003; Sheet ${esc(r.sheet)}: finish order matches</span>`);
+    else if (r.h.finish.verdict === "no_times") rows.push(`<span class="muted">Sheet ${esc(r.sheet)}: finish order lanes ${r.h.finish.ref.map(x => x.lane).join(", ")} (no times yet)</span>`);
+    else if (r.h.finish.state === "dismissed") rows.push(`<span class="muted">Sheet ${esc(r.sheet)}: finish order doesn't match - dismissed</span> <button class="ghost small" data-scmark="${esc(r.h.finish.item)}" data-st="">Undo</button>`);
+    else rows.push(`<div class="row" style="align-items:flex-start;gap:8px;background:var(--err-bg);border-radius:6px;padding:4px 8px"><div class="grow">Sheet ${esc(r.sheet)}: ${scFinishDiff(r.h.finish)}</div>
+      <button class="ghost small" data-scmark="${esc(r.h.finish.item)}" data-st="dismissed" title="The finish order on this sheet is wrong - ignore it">Dismiss</button></div>`);
+  }
+  // DQs on the sheet for a lane nobody is in (or that couldn't be matched to a swimmer)
+  for (const d of scLaneDqs(reads).values()) if (!d.q.key) rows.push(`<span style="color:var(--warn)">Lane ${d.q.lane}: referee marked DQ ${esc(d.q.code || "")}${d.q.problem ? " - " + esc(d.q.problem) : ""}</span>`);
+  return `<div class="scstrip" style="font-size:12.5px;margin:2px 0 6px;display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline">
+    <span>&#128196; ${[grp("Referee", ref), grp("Timer", tim), grp("Other", oth)].filter(Boolean).join(" &nbsp; ")}</span>${fin}</div>${rows.map(x => `<div style="font-size:12.5px;margin:2px 0 6px">${x}</div>`).join("")}`;
+}
+function scLaneDqs(reads) {                 // the same lane and code on several sheets is one DQ
+  const dqs = new Map();
+  for (const r of reads) if (r.h.found) for (const q of r.h.dqs || []) {
+    const k = `${q.lane}|${q.code}|${q.code2}`;
+    if (!dqs.has(k)) dqs.set(k, {q, items: [], sheets: [], reads: []});
+    const d = dqs.get(k); d.items.push(q.item); d.sheets.push(r.sheet); d.reads.push(r);
+    if (q.state === "applied" || (q.state && !d.q.state)) d.q = q;
+  }
+  return dqs;
+}
+// SC_ROW: entry key -> referee DQ recommendations, built per event before its rows are drawn
+let SC_ROW = {};
+function scPrepEvent(v) {
+  SC_ROW = {};
+  if (!SC) return;
+  const heats = new Set(evEntries(v.ptr).filter(e => e.heat).map(e => e.heat));
+  for (const h of heats) for (const d of scLaneDqs(scReads(v.no, h)).values()) if (d.q.key) (SC_ROW[d.q.key] = SC_ROW[d.q.key] || []).push(d);
+}
+// the referee's DQ for this swimmer, right under their row: what was marked, whether the results agree, and what to do
+function scEntryRec(e) {
+  const ds = SC_ROW[e.key]; if (!ds || !ds.length) return "";
+  const st = (e.stat || "").trim(), isDq = isDfs(e) || st === "Q" || st === "F" || st === "D";
+  return ds.map(d => {
+    const q = d.q, all = d.items.join(","), settled = q.already || q.state === "applied" || q.state === "dismissed";
+    const same = isDq && (!q.code || (e.dq || "").toUpperCase() === q.code);
+    const code = q.code ? `<b>${esc(q.code)}</b>${q.code_ok ? ` <span class="muted">${esc(q.desc || "")}</span>` : ` <span style="color:var(--err)">(not a DQ code)</span>`}` : `<span style="color:var(--warn)">no code written</span>`;
+    const code2 = q.code2 ? ` + <b>${esc(q.code2)}</b>` : "";
+    let act, rec;
+    if (q.problem) { act = ""; rec = `<span style="color:var(--warn)">${esc(q.problem)}</span>`; }
+    else if (same) { act = ""; rec = `<span style="color:var(--ok)">&#10003; results agree</span>`; }
+    else if (q.state === "dismissed") { rec = `<span class="muted">dismissed</span>`; act = `<button class="ghost small" data-scmark="${all}" data-st="">Undo</button>`; }
+    else if (q.state === "applied" || q.already) { rec = `<span class="badge" title="Dealt with, but the results don't show this DQ code">results differ</span>`; act = ""; }
+    else {
+      rec = isDq ? `<b style="color:var(--err)">Results have DQ ${esc(e.dq || "?")} - referee wrote ${esc(q.code || "?")}</b>`
+          : st === "R" ? `<b style="color:var(--err)">Marked no-show here - referee DQ'd this lane</b>`
+          : `<b style="color:var(--err)">Recommend: DQ</b>`;
+      act = `${q.code_ok && q.code2_ok ? `<button class="small danger" data-scdq="${all}">Apply DQ ${esc(q.code)}</button>` : `<button class="small" data-dqedit="${e.key}">Enter DQ…</button>`}
+        <button class="ghost small" data-scmark="${all}" data-st="dismissed" title="The referee's mark is wrong for this lane - ignore it">Dismiss</button>`;
+    }
+    const bg = q.problem ? "background:var(--warn-bg)" : same || settled ? "" : "background:var(--err-bg)";
+    return `<tr class="screc"><td></td><td colspan="40" style="padding:2px 8px 6px;${bg}">
+      <div class="row" style="gap:8px;align-items:center;font-size:12.5px;flex-wrap:wrap">&#128196; <span class="muted">Referee ${d.reads.map(scLink).join("")}</span>
+        <span class="badge dq">DQ</span> ${code}${code2}${q.infraction ? ` <span>"${esc(q.infraction)}"</span>` : ""}${q.unsure && !settled ? ` <span class="badge" title="Hard to read - check the scan">check the scan</span>` : ""}
+        <span>&rarr; ${rec}</span><span class="grow"></span>${act}</div></td></tr>`;
+  }).join("");
+}
+// sheets whose heats couldn't be matched to this meet: listed in the Scanned sheets box
+function scUnmatched() {
+  const bad = [];
+  for (const s of SC.scans) for (const p of s.pages) for (const h of p.heats)
+    if (!h.found && ((h.dqs || []).length || (h.finish && h.finish.verdict !== "none")))
+      bad.push(`Sheet ${esc(scSheetName(s))}: event ${esc(String(h.event))} heat ${esc(String(h.heat))} isn't in this meet${h.problem ? " - " + esc(h.problem) : ""}`);
+  return bad.length ? `<div class="issue" style="font-size:12.5px;margin:4px 0">${bad.join("<br>")}</div>` : "";
 }
 function scHeatAll(hn, reads) {
   const live = reads.filter(r => r.h.found && !(r.h.problem && !r.h.finish));
@@ -1079,7 +1184,8 @@ $("#scUp").onchange = async e => {
   catch (err) { toast(err.message); }
 };
 let SCN = 0;
-setInterval(() => { if (TAB === "scans") renderScans(); else if (++SCN % 4 === 0) scLoad(); }, 5000);
+setInterval(() => { if (++SCN % 2 === 0) renderScans(); }, 5000);
+setTimeout(renderScans, 1500);
 
 // ---------------- events ----------------
 function evEntries(ptr) { return M.entries.filter(e => e.event === ptr); }
@@ -1116,7 +1222,7 @@ function renderEvents() {
       <span><span class="pill none">${tally("none")}</span> not started</span>${tally("unseeded") ? `<span><span class="pill unseeded">${tally("unseeded")}</span> not seeded</span>` : ""}${tally("stale") ? `<span><span class="pill stale">${tally("stale")}</span> changed since scoring</span>` : ""}</div>` +
     M.events.map((v, i) => {
       const st = states[i];
-      const extra = [st.bad ? `<b style="color:var(--err)" title="A relay has a scratched swimmer or an open leg">&#9888; relay</b>` : "", st.dq ? `${st.dq} DQ` : "", st.ns ? `${st.ns} NS` : ""].filter(Boolean).join(" · ");
+      const extra = [SC_EV[v.no] ? `<b style="color:var(--warn)" title="Referee sheet: DQs or finish order to check">&#128196; ${SC_EV[v.no]}</b>` : "", st.bad ? `<b style="color:var(--err)" title="A relay has a scratched swimmer or an open leg">&#9888; relay</b>` : "", st.dq ? `${st.dq} DQ` : "", st.ns ? `${st.ns} NS` : ""].filter(Boolean).join(" · ");
       return `<button data-ev="${v.ptr}" class="${v.ptr === EV ? "on" : ""}" title="${esc(st.label)}${st.status === "timed" ? " - places set; points come from Meet Manager's scoring" : ""}">
         <b>${v.no}</b> ${esc(v.label)}
         ${st.heats.length ? `<span class="hrow">${st.heats.map(x => `<i class="${x.cls}" data-goheat="${x.h}" title="Heat ${x.h}: ${x.r} of ${x.n} done - click to go to it"></i>`).join("")}</span>` : ""}
@@ -1495,6 +1601,7 @@ function timerCells(e) {
 function renderEvent() {
   const v = evOf(EV); if (!v) { $("#evDetail").innerHTML = "No events."; return; }
   try { sessionStorage.setItem("db-ev-" + MID, EV); } catch (e) {}
+  scPrepEvent(v);
   const ents = evEntries(v.ptr), act = ents.filter(e => !e.scr), scr = ents.filter(e => e.scr);
   const heats = [...new Set(act.map(e => e.heat))].sort((a, b) => a - b);
   const maxHeat = Math.max(1, ...heats) + 1, lanes = M.meet.lanes || 8;
@@ -1514,7 +1621,7 @@ function renderEvent() {
         ${(e.stat === "Q" || e.stat === "F" || e.stat === "D") && e.dq ? `<div class="legs" style="color:var(--err)">${esc(dqText(e))}</div>` : ""}</td>
       <td class="act" style="white-space:nowrap">${e.kind === "R" && !e.scr ? `<button class="ghost small" data-legs="${e.key}" title="Change the relay's swimmers">Legs</button> ` : ""}${e.scr ? `<button class="ghost small" data-scr="${e.key}" data-on="0" data-tip="${TIP.putback}">Put back</button>`
         : S.started ? ""
-        : `<button class="ghost small" data-scr="${e.key}" data-on="1" data-tip="${TIP.drop}">Drop</button>`}</td></tr>`;
+        : `<button class="ghost small" data-scr="${e.key}" data-on="1" data-tip="${TIP.drop}">Drop</button>`}</td></tr>${e.scr ? "" : scEntryRec(e)}`;
   const head = `<tr><th></th><th>${v.ind_rel === "R" ? "Relay" : "Swimmer"}</th><th>Team</th><th class="seedc">Seed</th>${MOVING ? "<th>Heat · lane</th>" : ""}<th>Pad</th><th>Button</th><th>Timer 1</th><th>Timer 2</th>${T3() ? "<th>Timer 3</th>" : ""}${hasVid() ? '<th title="Touch time read off the pool camera - a reference only, it never changes a time">Video</th>' : ""}<th>Official time</th><th>Source</th><th class="plc">Place</th><th>Status</th><th></th></tr>`;
   const unseeded = act.filter(e => !e.heat || !e.lane);
   let html = `<div class="row" style="justify-content:flex-end;margin-bottom:6px;font-size:13px"><label>Timers per lane <select id="timersSel" title="How many timers work each lane at this meet"><option value="1" ${TIMERS() === 1 ? "selected" : ""}>1 timer</option><option value="2" ${TIMERS() === 2 ? "selected" : ""}>2 timers</option></select></label></div>
@@ -1541,7 +1648,7 @@ function renderEvent() {
     }
     const hs = heatState(act.filter(e => e.heat === h));
     const hpill = hs.cls === "done" ? `<span class="pill timed">Timed</span>` : hs.cls === "part" ? `<span class="pill prog">${hs.r} of ${hs.n} lanes</span>` : `<span class="pill none">Waiting</span>`;
-    html += `<div class="heat" id="heat-${h}"><h3>Heat ${h} of ${topHeat} ${hpill} ${raceBox(v, h)} <span class="cc" data-cc="${v.ptr}:${h}">${ccChip(v.ptr, h)}</span> <button class="ghost small" data-gettimes="${h}" title="Pull this heat's times from the timing console">Get times</button>${ins}</h3>${gotBar(v, h)}<div id="tp-${h}"></div><table>${head}${Array.from({length: lanes}, (_, i) => row(inHeat.find(e => e.lane === i + 1), i + 1, h)).join("")}
+    html += `<div class="heat" id="heat-${h}"><h3>Heat ${h} of ${topHeat} ${hpill} ${raceBox(v, h)} <span class="cc" data-cc="${v.ptr}:${h}">${ccChip(v.ptr, h)}</span> <button class="ghost small" data-gettimes="${h}" title="Pull this heat's times from the timing console">Get times</button>${ins}</h3>${gotBar(v, h)}${scHeatStrip(v.no, h)}<div id="tp-${h}"></div><table>${head}${Array.from({length: lanes}, (_, i) => row(inHeat.find(e => e.lane === i + 1), i + 1, h)).join("")}
       ${inHeat.filter(e => !e.lane || e.lane > lanes).map(e => row(e)).join("")}</table>${finishOrder(inHeat)}</div>`;
   }
   if (MOVING) {   // an empty heat to drag swimmers into
@@ -2775,6 +2882,7 @@ fetch("/api/version").then(r => r.json()).then(v => { const t = document.getElem
       const st = [pOn ? `page ${ps}` : "", mOn ? `Meet Mobile ${ms}` : ""].filter(Boolean).join(" · ");
       out.push(chip("Results", st, lvl, [pOn ? (stale ? txt("#pubStale") : txt("#pubMsg")) : "", mOn ? (txt("#mmSub") || txt("#mmMsg")) : ""].filter(Boolean).join("\n")));
     }
+    { const n = +(txt("#scanBadge") || 0); if (SC && SC.scans && SC.scans.length) out.push(chip("Scans", n ? `${n} to check` : "checked", n ? "warn" : "ok", txt("#scSub"))); }
     const tm = txt("#tmState");
     out.push(chip("Timing console", tm, /not/i.test(tm) ? "bad" : "ok", txt("#tmMsg")));
     if (app && !app.classList.contains("hidden")) {
@@ -2796,7 +2904,7 @@ fetch("/api/version").then(r => r.json()).then(v => { const t = document.getElem
     if (e.target.closest("[data-recon]")) { e.stopPropagation(); const b = document.getElementById("tmRecon"); if (b) b.click(); return; }
     set(!get()); draw();
   });
-  ["mbBox", "resBox", "timing", "app", "missingTeams", "lastMin", "problems"].forEach(id => {
+  ["mbBox", "resBox", "scBox", "timing", "app", "missingTeams", "lastMin", "problems"].forEach(id => {
     const el = document.getElementById(id);
     if (el) new MutationObserver(later).observe(el, {childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["class"]});
   });
@@ -2820,7 +2928,7 @@ fetch("/api/version").then(r => r.json()).then(v => { const t = document.getElem
 })();
 /* shrink / expand the boxes at the top of Run the meet; remembered on this computer */
 (function () {
-  const BOXES = [["#mbBox", "mb"], ["#exBox", "ex"], ["#resBox", "res"], ["#timing", "tm"], ["#wtBox", "wt"], ["#lastMin > div", "lm"]];
+  const BOXES = [["#mbBox", "mb"], ["#exBox", "ex"], ["#resBox", "res"], ["#scBox", "sc"], ["#timing", "tm"], ["#wtBox", "wt"], ["#lastMin > div", "lm"]];
   const DEF = {wt: true, ex: true};       // Enter watch times starts shrunk (amber while lanes are still waiting)
   const get = k => { try { const v = localStorage.getItem("shr-" + k); return v === null ? !!DEF[k] : v === "1"; } catch (e) { return !!DEF[k]; } };
   const set = (k, v) => { try { localStorage.setItem("shr-" + k, v ? "1" : "0"); } catch (e) {} };

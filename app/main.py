@@ -3891,20 +3891,25 @@ def _replays(st: dict, meet: dict) -> dict:
         day = _dt.datetime.fromtimestamp(r["t"]).date()
         if not d0 <= day <= d1:
             continue
-        s = next((x for x in log.get("streams") or [] if x["start"] - 5 <= r["t"] <= x.get("end", x["start"]) + 5), None)
-        if not s:
-            continue
-        # the recordings Cloudflare made of that broadcast. Usually one; a dropped connection that lasts longer than
-        # the live input's reconnect window starts a new one mid-broadcast, so a race goes with the newest recording
-        # that had started by then. The first one starts with the broadcast; a later one is timed from when it was
-        # first seen (polled every 10 s, so its replays start a few seconds early rather than late).
-        mine = sorted((x for x in vids if s["start"] - 120 <= x["first"] <= s.get("end", s["start"]) + 60), key=lambda x: x["first"])
+        streams = log.get("streams") or []
+        if not any(x["start"] - 5 <= r["t"] <= x.get("end", x["start"]) + 5 for x in streams):
+            continue                                 # not streamed (before OBS went live, or after it stopped)
+        # the Cloudflare recordings that were going while this race swam. Usually one per broadcast. A dropped
+        # connection that lasts longer than the live input's reconnect window starts a new one mid-broadcast, so a
+        # race goes with the newest recording that had started by then; a short drop (OBS reconnecting in a few
+        # seconds) keeps recording into the same one even though OBS counts it as a new stream.
+        mine = sorted((x for x in vids if x["first"] - 120 <= r["t"] <= x.get("last", x["first"]) + 60),
+                      key=lambda x: x["first"])
         if not mine:
             continue
-        first = min(mine, key=lambda x: abs(x["first"] - s["start"]))
-        later = [x for x in mine if x["first"] > first["first"] and x["first"] <= r["t"] + 5]
-        v = later[-1] if later else first
-        start = s["start"] if v is first else v["first"] - 10
+        before = [x for x in mine if x["first"] <= r["t"] + 5]
+        v = before[-1] if before else mine[0]
+        # a recording that began with a broadcast is timed from the broadcast's start (the video id is only polled
+        # every 10 s); one that began mid-broadcast from when it was first seen, so its replays start a few seconds
+        # early rather than late
+        s0 = min((x for x in streams if abs(x["start"] - v["first"]) <= 120), key=lambda x: abs(x["start"] - v["first"]),
+                 default=None)
+        start = s0["start"] if s0 else v["first"] - 10
         try:
             heat = int(r["heat"])
         except (TypeError, ValueError):

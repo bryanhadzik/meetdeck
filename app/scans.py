@@ -286,6 +286,9 @@ def _event(m, no):
     return None
 
 
+FINISH_TOL = 0.50          # seconds: closer finishes than this can be in either order on the referee's sheet
+
+
 def check(m: dict, idx: dict, d: Path | None = None) -> list:
     """Each scan with what it read, checked against the meet: per heat, the finish order next to the order of the
     times, and each DQ next to the swimmer and what the meet already has."""
@@ -341,7 +344,16 @@ def check(m: dict, idx: dict, d: Path | None = None) -> list:
                 elif not ref_t:
                     fin["verdict"] = "no_times"
                 else:
-                    fin["diffs"] = [i for i in range(len(ref_t)) if ref_t[i] != tl_f[i]]
+                    # a referee can't split touches a few tenths apart: only an order the times contradict by more than
+                    # FINISH_TOL counts as a mismatch
+                    tt = {e["lane"]: e["time"] for e in timed}
+                    bad = set()
+                    for i in range(len(ref_t)):
+                        for j in range(i + 1, len(ref_t)):
+                            if tt[ref_t[i]] > tt[ref_t[j]] + FINISH_TOL:
+                                bad.update((i, j))
+                    fin["diffs"] = sorted(bad)
+                    fin["swapped_close"] = bool(not bad and ref_t != tl_f)
                     fin["ref"] = [r for r in fin["ref"] if r["lane"] in tl] + [r for r in fin["ref"] if r["lane"] not in tl]
                     fin["verdict"] = "agree" if not fin["diffs"] and not fin["empty_lanes"] else "differs"
                     ts = fin["times"]   # close finishes the pads may have split differently
@@ -369,7 +381,7 @@ def check(m: dict, idx: dict, d: Path | None = None) -> list:
                         st = (e.get("stat") or "").strip()
                         dd.update(key=e["key"], who=meetdb.who(m, e), time=e.get("time") or 0,
                                   meet_dq=(e.get("dq") or "").upper() if st in ("Q", "F", "D") else "", meet_ns=st == "R")
-                        if dd["meet_dq"] and dd["meet_dq"] == code:
+                        if dd["meet_dq"] and (dd["meet_dq"] == code or not code):   # the meet already has this DQ
                             dd["already"] = True
                     dqs.append(dd)
                 hh["dqs"] = dqs

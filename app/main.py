@@ -5315,6 +5315,40 @@ def scans_mark(mid: str, body: dict):
     return scans_list(mid)
 
 
+def _scan_to_drive(d: Path, sid: str):
+    """Back a scan up to the meet's Google Drive folder, in a Scans subfolder (once, under the name it was given)."""
+    st = _settings()
+    if not (st.get("drive_folder") and st.get("drive_url")) or _meta(d).get("no_drive"):
+        return
+    rec = next((x for x in scans.load(d)["scans"] if x["id"] == sid), None)
+    if not rec or rec.get("drive_at") or rec.get("status") != "done":
+        return
+    data = scans.path_of(d, rec).read_bytes()
+    path = _meet_drive_path(_meta(d)) + ["Scans"]
+    try:
+        drive_mod.upload(st["drive_url"], st["drive_token"], path, rec["name"], data,
+                         mime=scans.EXTS.get(rec["ext"], "application/octet-stream"))
+        scans.update(d, lambda idx: [x.update(drive_at=time.strftime("%Y-%m-%d %H:%M"), drive_err="") for x in idx["scans"] if x["id"] == sid])
+    except Exception as e:
+        scans.update(d, lambda idx: [x.update(drive_err=str(e)[:200]) for x in idx["scans"] if x["id"] == sid])
+        print("scan to drive:", e)
+
+
+scans.ON_READ = lambda d, sid: threading.Thread(target=_scan_to_drive, args=(d, sid), daemon=True).start()
+
+
+def _scan_drive_backfill():
+    """Scans read before Drive backup existed: send each once."""
+    for md in DATA.iterdir():
+        try:
+            if (md / "scans" / "index.json").exists():
+                for rec in scans.load(md)["scans"]:
+                    if rec.get("status") == "done" and not rec.get("drive_at") and not rec.get("drive_err"):
+                        _scan_to_drive(md, rec["id"])
+        except Exception as x:
+            print("scan drive backfill:", md, x)
+
+
 def _scan_tidy_old(folder: str):
     """Scans brought in before files were tidied: move them from the scanner's root folder into their meet's
     subfolder and rename them to what they are (once, at start-up)."""
@@ -5351,9 +5385,11 @@ def _scan_watch():
         try:
             st = _settings()
             folder, mid = st.get("scan_folder"), st.get("scan_meet")
-            if folder and Path(folder).is_dir() and not tidied:
+            if not tidied:
                 tidied = True
-                _scan_tidy_old(folder)
+                if folder and Path(folder).is_dir():
+                    _scan_tidy_old(folder)
+                threading.Thread(target=_scan_drive_backfill, daemon=True).start()
             if not folder or not Path(folder).is_dir():
                 continue
             try:

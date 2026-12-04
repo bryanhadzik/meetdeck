@@ -67,7 +67,10 @@ td.seedc,th.seedc{padding-right:22px!important;border-right:2px solid var(--line
 .topstrip .ch.ok i{background:var(--ok)} .topstrip .ch.bad i{background:var(--err)} .topstrip .ch.warn i{background:#d4a017}
 .topstrip .ch.bad{color:var(--err)}
 .topstrip button.small{margin-left:auto}
-body.topShut #mbBox, body.topShut #pubBox, body.topShut #mmBox, body.topShut #timing, body.topShut #missingTeams, body.topShut #lastMin, body.topShut #problems{display:none!important}
+.resPart{border-top:1px solid var(--line);margin-top:10px;padding-top:10px}
+.resPart > .row > b{font-size:13.5px}
+#resSum .badge{font-size:11.5px}
+body.topShut #resBox, body.topShut #mbBox, body.topShut #pubBox, body.topShut #mmBox, body.topShut #timing, body.topShut #missingTeams, body.topShut #lastMin, body.topShut #problems{display:none!important}
 /* debug tools: shown only when Setup > Troubleshooting tools is on */
 body:not(.dbgOn) .dbg{display:none!important}
 h2{font-size:15px;margin:0 0 8px}
@@ -234,14 +237,16 @@ body:not(.meetPanels) #mbBox, body:not(.meetPanels) #pubBox, body:not(.meetPanel
       <button class="small" id="mbSend">Send start lists</button></div>
     <div id="mbStale" class="stalemsg hidden" style="font-size:13px;margin-top:4px"></div>
     <div id="mbMsg" class="muted" style="font-size:12.5px;margin-top:4px"></div></section>
-  <section id="pubBox" class="hidden" style="margin-bottom:14px"><div class="row"><b>Phone results</b><span id="pubState" class="badge"></span>
+  <section id="resBox" class="hidden" style="margin-bottom:14px"><div class="row"><b>Results for phones</b>
+      <span class="muted" style="font-size:12.5px">our results page and Meet Mobile</span><span id="resSum" class="row" style="gap:6px"></span></div>
+  <div id="pubBox" class="hidden resPart"><div class="row"><b>Our results page</b><span id="pubState" class="badge"></span>
       <a id="pubUrl" target="_blank" rel="noopener" style="font-size:12.5px"></a><span class="grow"></span>
       <a class="ghost small" id="pubPrev" target="_blank" rel="noopener" style="font-size:12.5px">Preview</a>
       <button class="small" id="pubSend">Publish now</button></div>
     <div id="pubStale" class="stalemsg hidden" style="font-size:13px;margin-top:4px"></div>
     <div id="pubMsg" class="muted" style="font-size:12.5px;margin-top:4px"></div>
-    <div id="pubArch" class="muted" style="font-size:12.5px;margin-top:4px"></div></section>
-  <section id="mmBox" class="hidden" style="margin-bottom:14px"><div class="row"><b>Meet Mobile</b><span id="mmState" class="badge"></span>
+    <div id="pubArch" class="muted" style="font-size:12.5px;margin-top:4px"></div></div>
+  <div id="mmBox" class="hidden resPart"><div class="row"><b>Meet Mobile</b><span id="mmState" class="badge"></span>
       <span class="muted" id="mmSub" style="font-size:12.5px"></span><span class="grow"></span>
       <label style="font-size:12.5px;white-space:nowrap" title="Send each event's results to Meet Mobile as soon as it's scored (and again if it's rescored)"><input type="checkbox" id="mmAuto"> Upload when scored</label>
       <button class="ghost small" id="mmSetup" title="The Meet Manager license name and its Meet Mobile app token">Set up</button>
@@ -254,7 +259,7 @@ body:not(.meetPanels) #mbBox, body:not(.meetPanels) #pubBox, body:not(.meetPanel
       <button class="small" id="mmSave">Save</button></div>
       <div class="muted" style="font-size:12px;margin-top:4px">The token comes from Meet Manager's own Meet Mobile upload and stays on this PC only.</div></div>
     <div id="mmMsg" class="muted" style="font-size:12.5px;margin-top:4px"></div>
-    <div id="mmEvents" class="mmev" style="margin-top:6px"></div></section>
+    <div id="mmEvents" class="mmev" style="margin-top:6px"></div></div></section>
   <section id="timing" style="margin-bottom:14px"><div class="row"><b>Timing console</b><span id="tmState" class="badge">not connected</span><span class="grow"></span>
           <button class="ghost small" id="tmToggle">Hide</button></div>
           <div id="tmBody" style="margin-top:8px">
@@ -2762,14 +2767,13 @@ fetch("/api/version").then(r => r.json()).then(v => { const t = document.getElem
       const st = txt("#mbState"), stale = !document.getElementById("mbStale").classList.contains("hidden");
       out.push(chip("Meet board", st, stale ? "warn" : /fail|error|can't|not/i.test(st) ? "bad" : st ? "ok" : "", stale ? txt("#mbStale") : txt("#mbMsg")));
     }
-    if (pub && !pub.classList.contains("hidden")) {
-      const st = txt("#pubState"), stale = !document.getElementById("pubStale").classList.contains("hidden");
-      out.push(chip("Phone results", st, stale ? "warn" : /fail|error/i.test(st) ? "bad" : "ok", stale ? txt("#pubStale") : txt("#pubMsg")));
-    }
     const mmb = document.getElementById("mmBox");
-    if (mmb && !mmb.classList.contains("hidden")) {
-      const st = txt("#mmState");
-      out.push(chip("Meet Mobile", st, /failed/i.test(st) ? "bad" : /to send|not published|not set up/i.test(st) ? "warn" : "ok", txt("#mmSub") || txt("#mmMsg")));
+    const pOn = pub && !pub.classList.contains("hidden"), mOn = mmb && !mmb.classList.contains("hidden");
+    if (pOn || mOn) {
+      const ps = pOn ? txt("#pubState") : "", stale = pOn && !document.getElementById("pubStale").classList.contains("hidden"), ms = mOn ? txt("#mmState") : "";
+      const lvl = (pOn && /fail|error/i.test(ps)) || (mOn && /failed/i.test(ms)) ? "bad" : stale || (mOn && /to send|not published/i.test(ms)) ? "warn" : "ok";
+      const st = [pOn ? `page ${ps}` : "", mOn ? `Meet Mobile ${ms}` : ""].filter(Boolean).join(" · ");
+      out.push(chip("Results", st, lvl, [pOn ? (stale ? txt("#pubStale") : txt("#pubMsg")) : "", mOn ? (txt("#mmSub") || txt("#mmMsg")) : ""].filter(Boolean).join("\n")));
     }
     const tm = txt("#tmState");
     out.push(chip("Timing console", tm, /not/i.test(tm) ? "bad" : "ok", txt("#tmMsg")));
@@ -2792,15 +2796,31 @@ fetch("/api/version").then(r => r.json()).then(v => { const t = document.getElem
     if (e.target.closest("[data-recon]")) { e.stopPropagation(); const b = document.getElementById("tmRecon"); if (b) b.click(); return; }
     set(!get()); draw();
   });
-  ["mbBox", "pubBox", "mmBox", "timing", "app", "missingTeams", "lastMin", "problems"].forEach(id => {
+  ["mbBox", "resBox", "timing", "app", "missingTeams", "lastMin", "problems"].forEach(id => {
     const el = document.getElementById(id);
     if (el) new MutationObserver(later).observe(el, {childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["class"]});
   });
   draw();
 })();
+/* Results for phones: one box holding our results page and Meet Mobile, with both statuses in its title line */
+(function () {
+  const box = document.getElementById("resBox"), pub = document.getElementById("pubBox"), mm = document.getElementById("mmBox");
+  if (!box) return;
+  const on = el => el && !el.classList.contains("hidden");
+  function upd() {
+    box.classList.toggle("hidden", !on(pub) && !on(mm));
+    const b = (lab, el) => { if (!el) return ""; const t = el.textContent.trim(); return t ? `<span class="badge" style="${el.style.cssText}">${lab}: ${t.replace(/[<>&]/g, "")}</span>` : ""; };
+    const sum = (on(pub) ? b("page", document.getElementById("pubState")) : "") + (on(mm) ? b("Meet Mobile", document.getElementById("mmState")) : "");
+    const el = document.getElementById("resSum"); if (el.innerHTML !== sum) el.innerHTML = sum;
+  }
+  [pub, mm, document.getElementById("pubState"), document.getElementById("mmState")].forEach(el => {
+    if (el) new MutationObserver(upd).observe(el, {childList: true, characterData: true, subtree: el.id.endsWith("State"), attributes: true, attributeFilter: ["class", "style"]});
+  });
+  upd();
+})();
 /* shrink / expand the boxes at the top of Run the meet; remembered on this computer */
 (function () {
-  const BOXES = [["#mbBox", "mb"], ["#exBox", "ex"], ["#pubBox", "pub"], ["#mmBox", "mm"], ["#timing", "tm"], ["#wtBox", "wt"], ["#lastMin > div", "lm"]];
+  const BOXES = [["#mbBox", "mb"], ["#exBox", "ex"], ["#resBox", "res"], ["#timing", "tm"], ["#wtBox", "wt"], ["#lastMin > div", "lm"]];
   const DEF = {wt: true, ex: true};       // Enter watch times starts shrunk (amber while lanes are still waiting)
   const get = k => { try { const v = localStorage.getItem("shr-" + k); return v === null ? !!DEF[k] : v === "1"; } catch (e) { return !!DEF[k]; } };
   const set = (k, v) => { try { localStorage.setItem("shr-" + k, v ? "1" : "0"); } catch (e) {} };

@@ -3555,6 +3555,17 @@ def _public_doc(mid: str, stream: bool = True) -> dict:
     except Exception as x:
         print("replays:", x)
         rp = {}
+    # keep the replay links found so far: meet-board down or restarted (its log missing) mustn't wipe them
+    mt_ = _meta(d)
+    kept = {tuple(k.split("|", 1)[:1] + [int(k.split("|", 1)[1])]): v for k, v in (mt_.get("replays") or {}).items()}
+    if rp:
+        merged = {**kept, **rp}
+        if merged != kept:
+            mt_["replays"] = {f"{k[0]}|{k[1]}": v for k, v in merged.items()}
+            _save(d, mt_)
+        rp = merged
+    else:
+        rp = kept
     for ev in doc["events"]:
         w = {str(h): rp[(str(ev["no"]), h)] for h in sorted({r.get("heat") for r in ev["rows"] if r.get("heat")}) if (str(ev["no"]), h) in rp}
         if w:

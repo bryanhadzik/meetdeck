@@ -1373,6 +1373,8 @@ def table_op(mid: str, body: dict):
     except (KeyError, ValueError) as e:
         raise HTTPException(400, str(e).strip("'"))
     _db_apply(d, ops, msg)
+    if ops:
+        _close_new_empty_heats(d, _dbfile(d), m)      # Set up meet: a scratch that empties a heat removes it
     return _table_view(d)
 
 
@@ -3165,7 +3167,9 @@ def db_op(mid: str, body: dict):
                                      "server. Open the meet in the MeetDeck Windows app to change it (or save it in Meet Manager 8 format).")
         raise HTTPException(500, f"Database change failed: {e}")
     _dblog(d, msg)
-    if body.get("op") in ("scratch", "scratch_athlete", "delete", "move", "dfs"):
+    # on Set up meet (renumber), a heat emptied by a change is removed; on Run meet it stays, so heat numbers
+    # on sheets already printed still match
+    if body.get("renumber") and body.get("op") in ("scratch", "scratch_athlete", "delete", "move", "dfs"):
         _close_new_empty_heats(d, db, m)
     if raw and body.get("op") == "heat_results":
         try:

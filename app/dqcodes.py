@@ -316,6 +316,11 @@ CODES = [
   "group": "Misc"
  },
  {
+  "code": "7G",
+  "desc": "Interfering with another swimmer",
+  "group": "Misc"
+ },
+ {
   "code": "7K",
   "desc": "Pulling on lane line",
   "group": "Misc"

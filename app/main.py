@@ -4313,7 +4313,10 @@ def db_report(mid: str, kind: str, download: int = 0, lane: int = 0):
         gap = _meta(d).get("session_break")
         pdf, label = heatsheet.heat_sheet_pdf(m, licensee, gap_min=gap if isinstance(gap, int) else None), "heat sheet"
     elif kind == "referee":
-        pdf, label = heatsheet.referee_pdf(m, licensee), "referee program"
+        stamp, layout = time.strftime("%y%m%d%H%M%S"), {}
+        pdf = heatsheet.referee_pdf(m, licensee, tag=f"MD1|{d.name}|R|{stamp}", layout=layout)
+        label = "referee program"
+        scans.save_print(d, stamp, {"kind": kind, "pages": layout})
     elif kind == "qrsign":
         st = _settings()
         url = _pub_url(st)

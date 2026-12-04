@@ -1123,6 +1123,13 @@ function renderHeatSheet() {
   $("#seedPick").innerHTML = pick ? `Moving <b>${esc(pick.kind === "relay" ? (M.teams[pick.team]?.name || pick.team) + ' "' + pick.relay + '"' : swName(pick.swimmers[0]))}</b> (#${esc(pick.event_no)}) &mdash; click a lane, or <a href="#" data-seedcancel="1">cancel</a>` : "";
   const q = ($("#hpFind").value || "").trim().toLowerCase(); let hits = 0;
   const tn = c => M.teams[c]?.name || c;
+  // once the meet database is built, relay swimmers and scratches made in it (Changes at the table, Run the meet)
+  // live there and not in the team entries: show the database's relays here so Seeding matches what will swim
+  const dbRel = {}, dbOn = M.has_db && TV && TV.id === M.id && TV.entries;
+  if (dbOn) TV.entries.forEach(x => { if (x.kind === "relay") dbRel[`${x.event_no}|${x.team}|${x.relay}`] = x; });
+  const dbName = k => { const s = TV.swimmers[k]; return s ? `${s.pref || s.first} ${s.last}` : k; };
+  const relNames = e => { const x = dbRel[`${e.event_no}|${e.team}|${e.relay}`]; return x ? x.swimmers.map(dbName) : e.swimmers.map(swName); };
+  const relGone = e => { const x = dbRel[`${e.event_no}|${e.team}|${e.relay}`]; return !!(x && x.removed); };
   box.innerHTML = Object.keys(evs).sort((a, b) => a - b).map(n => {
     const ev = evs[n], hn = Object.keys(ev.heats).map(Number).sort((a, b) => a - b);
     const nh = hn.length, spare = Math.max(...hn) + 1, evMoved = act.some(e => e.event_no === n && moved.has(e.id));
@@ -1133,8 +1140,8 @@ function renderHeatSheet() {
         const e = (ev.heats[h] || {})[l];
         const target = pick && pick.event_no === n && !(e && e.id === pick.id) ? ` data-seedto="${esc(pick.id)}|${h}|${l}" style="cursor:pointer" title="Move here${e ? " (swap)" : ""}"` : "";
         if (!e) return `<tr class="empty"${target}><td class="ln">${l}</td><td colspan="3">${target ? '<span class="muted">move here</span>' : "&mdash;"}</td></tr>`;
-        const who = e.kind === "relay" ? `${esc(tn(e.team))} "${esc(e.relay)}"<div class="legs">${esc(e.swimmers.map(swName).join(", ") || "swimmers not declared")}</div>` : esc(swName(e.swimmers[0]));
-        const txt = (e.swimmers.map(swName).join(" ") + " " + tn(e.team) + " " + e.team).toLowerCase();
+        const who = e.kind === "relay" ? `${esc(tn(e.team))} "${esc(e.relay)}"${relGone(e) ? ' <span class="muted">(scratched in the meet database)</span>' : ""}<div class="legs">${esc(relNames(e).join(", ") || "swimmers not declared")}</div>` : esc(swName(e.swimmers[0]));
+        const txt = ((e.kind === "relay" ? relNames(e) : e.swimmers.map(swName)).join(" ") + " " + tn(e.team) + " " + e.team).toLowerCase();
         const hit = q && txt.includes(q); if (hit) hits++;
         const picked = pick && e.id === pick.id;
         const attrs = target || (!pick ? ` data-seedpick="${esc(e.id)}" style="cursor:pointer" title="Click to move"` : (picked ? ` data-seedcancel="1" style="cursor:pointer" title="Click again to cancel"` : ""));
@@ -1482,11 +1489,11 @@ async function tvLoad() {
   if (!M || !M.has_db) { TV = null; return; }
   const id = M.id; TV_LOADING = true;
   const sig = tvSig();
-  try { const t = await api(`/api/meets/${id}/table`); if (M && M.id === id) { TV = t; TV._msig = sig; if (t.synced) TB.note = t.synced; renderTable(); } } catch (e) { TV = null; }
+  try { const t = await api(`/api/meets/${id}/table`); if (M && M.id === id) { TV = t; TV._msig = sig; if (t.synced) TB.note = t.synced; renderTable(); renderHeatSheet(); } } catch (e) { TV = null; }
   TV_LOADING = false;
 }
 async function tbDb(op, args, flash) {
-  try { TV = await api(`/api/meets/${M.id}/table/op`, J("POST", {op, ...args})); TB.flash = flash || null; renderTable();
+  try { TV = await api(`/api/meets/${M.id}/table/op`, J("POST", {op, ...args})); TB.flash = flash || null; renderTable(); renderHeatSheet();
     if (typeof DBH !== "undefined") { DBH = null; renderHeatSheet(); } }
   catch (x) { alert(x.message); }
 }

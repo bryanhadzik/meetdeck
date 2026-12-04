@@ -829,7 +829,7 @@ function scBadge() {
   const todo = new Set();                 // the same DQ on two referees' sheets counts once
   if (SC) for (const s of SC.scans) for (const p of s.pages) for (const h of p.heats) {
     for (const q of h.dqs || []) if (!q.state && !q.already && q.key) todo.add(`${h.event}|${h.heat}|${q.lane}|${q.code}`);
-    if (h.finish && h.finish.verdict === "differs") todo.add(`${s.id}|${h.event}|${h.heat}|order`);
+    if (h.finish && h.finish.verdict === "differs" && !h.finish.state) todo.add(`${s.id}|${h.event}|${h.heat}|order`);
   }
   const n = todo.size;
   $("#scanBadge").textContent = n; $("#scanBadge").classList.toggle("hidden", !n);
@@ -889,7 +889,10 @@ function scHeatAll(hn, reads) {
   else for (const r of fins) {
     if (r.h.finish.verdict === "agree") out += `<div class="okbox" style="margin:4px 0;font-size:12.5px;padding:3px 8px">&#10003; Sheet ${esc(r.sheet)}: finish order matches the times</div>`;
     else if (r.h.finish.verdict === "no_times") out += row(`Sheet ${esc(r.sheet)}: finish order lanes ${r.h.finish.ref.map(x => x.lane).join(", ")} <span class="muted">(no times yet)</span>`);
-    else out += row(`Sheet ${esc(r.sheet)}: ${scFinishDiff(r.h.finish)}`, true);
+    else if (r.h.finish.state === "dismissed") out += row(`Sheet ${esc(r.sheet)}: <span class="muted">finish order doesn't match the times - dismissed</span>
+      <button class="ghost small" data-scmark="${esc(r.h.finish.item)}" data-st="">Undo</button>`);
+    else out += row(`<div class="row" style="align-items:flex-start;gap:8px"><div class="grow">Sheet ${esc(r.sheet)}: ${scFinishDiff(r.h.finish)}</div>
+      <button class="ghost small" data-scmark="${esc(r.h.finish.item)}" data-st="dismissed" title="The finish order on this sheet is wrong - ignore it">Dismiss</button></div>`, true);
   }
   // DQs: the same lane and code on several sheets is one DQ
   const dqs = new Map();
@@ -958,7 +961,7 @@ function scCompare(q, codeHtml, act, settled) {
   return `<table style="width:100%;font-size:13px;margin:4px 0 2px;border-collapse:separate;border-spacing:0;${bg}border-radius:6px"
     title="${same ? "The results agree with the referee" : "The results don't match the referee's sheet"}">
     <tr><td rowspan="2" style="padding:3px 8px;width:22%;vertical-align:middle"><span class="muted" style="font-size:11.5px">Lane ${q.lane}</span><br><b>${esc(q.who || "")}</b></td>
-      <td ${lbl}>Referee marked</td><td style="padding:3px 8px">${ref}</td>
+      <td ${lbl}>Referee marked</td><td style="padding:3px 8px">${ref}${!q.problem && !same && settled ? ` <span class="badge" style="margin-left:6px" title="These don't agree, but this one has been dealt with">doesn&rsquo;t match</span>` : ""}</td>
       <td rowspan="2" style="padding:3px 8px;text-align:right;white-space:nowrap;vertical-align:middle">${act}</td></tr>
     <tr><td ${lbl}>Results have</td><td style="padding:3px 8px 5px">${res}</td></tr></table>`;
 }
@@ -984,13 +987,25 @@ function scFinishDiff(f) {
   return `<b style="color:var(--warn)">&#9888; finish order doesn't match the times</b>${(f.empty_lanes || []).length ? ` - lane ${f.empty_lanes.join(", ")} has nobody in it` : ""}
     <table class="mini" style="font-size:12.5px;border-collapse:collapse;margin-top:3px"><tr class="muted"><td>Place</td><td>Referee</td><td>By the times</td><td></td></tr>${rows.join("")}</table>`;
 }
+// a timer sheet's watch times: how many went into the Timer boxes, and the ones that didn't (for fixing by hand)
+function scWatchFill(s) {
+  const w = s.watch_fill || []; if (!w.length) return "";
+  const n = k => w.filter(x => x.status === k).length;
+  const why = {differs: "a different time is already in", far: "too far from the pad / button - probably misread", unreadable: "couldn't read it",
+               "no swimmer": "nobody in that lane", "no show": "marked no show", locked: "meet is locked"};
+  const bad = w.filter(x => why[x.status]);
+  const tm = t => t ? esc(fmt(t)) : "";
+  return `<div style="font-size:12.5px;margin:0 0 4px 18px"><span style="color:var(--ok)">${n("entered")} watch time${n("entered") === 1 ? "" : "s"} entered</span>${n("same") ? ` <span class="muted">&middot; ${n("same")} already in</span>` : ""}${bad.length ? ` &middot; <b style="color:var(--warn)">${bad.length} not entered</b>` : ""}
+    ${bad.length ? `<table class="mini" style="font-size:12px;border-collapse:collapse;margin-top:2px">${bad.map(x => `<tr><td>Ev ${x.event} H${x.heat} L${x.lane}</td><td>Timer ${x.slot}</td>
+      <td class="mono">${esc(x.raw)}</td><td class="muted">${why[x.status]}${x.status === "differs" ? ` (${tm(x.have)})` : ""}${x.unsure ? " &middot; hard to read" : ""}</td></tr>`).join("")}</table>` : ""}</div>`;
+}
 function scFiles() {                                       // the scan files themselves, small, at the bottom
   const rows = SC.scans.map(s => {
     const st = {new: "waiting to be read", reading: "reading…", done: "read", error: "couldn't read"}[s.status] || s.status;
     return `<div class="row" style="gap:8px;align-items:center;font-size:12.5px;padding:2px 0"><span>Sheet ${esc(scSheetName(s))}</span><span class="muted">${esc((s.received || "").slice(11, 16))} &middot; ${esc(s.name)}</span>
       <span class="badge">${st}</span>${s.drive_at ? `<span class="muted" title="Backed up to Google Drive ${esc(s.drive_at)}">&#10003; Drive</span>` : s.drive_err ? `<span style="color:var(--warn)" title="${esc(s.drive_err)}">Drive backup failed</span>` : ""}${s.error ? `<span style="color:var(--err)">${esc(s.error)}</span>` : ""}<span class="grow"></span>
       <a class="ghost small" href="/api/meets/${MID}/scans/${s.id}/file" target="_blank" rel="noopener">View</a>
-      ${s.status === "reading" ? "" : `<button class="ghost small" data-scread="${s.id}">${s.status === "done" ? "Read again" : "Read"}</button>`}</div>`;
+      ${s.status === "reading" ? "" : `<button class="ghost small" data-scread="${s.id}">${s.status === "done" ? "Read again" : "Read"}</button>`}</div>${scWatchFill(s)}`;
   }).join("");
   const busy = SC.scans.some(s => s.status === "reading" || s.status === "new" || s.status === "error");
   return `<details style="margin-top:6px"${busy ? " open" : ""}><summary class="muted" style="font-size:13px">Scanned sheets (${SC.scans.length})</summary>${rows}</details>`;

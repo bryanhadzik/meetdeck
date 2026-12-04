@@ -5316,7 +5316,8 @@ def scans_mark(mid: str, body: dict):
             idx["marks"].pop(item, None)
     scans.update(d, fn)
     if state:
-        _dblog(d, f"Scanned referee DQ {item.split(':', 2)[2]} {state}", "scan")
+        _dblog(d, (f"Scanned finish order {item.split(':', 2)[2].rsplit(':', 1)[0]} {state}" if item.endswith(":order")
+                   else f"Scanned referee DQ {item.split(':', 2)[2]} {state}"), "scan")
     return scans_list(mid)
 
 
@@ -5339,7 +5340,106 @@ def _scan_to_drive(d: Path, sid: str):
         print("scan to drive:", e)
 
 
-scans.ON_READ = lambda d, sid: threading.Thread(target=_scan_to_drive, args=(d, sid), daemon=True).start()
+WATCH_FAR = 2.0     # a scanned watch time further than this from the pad / button is taken as a misread, not entered
+
+
+def _scan_watches(d: Path, sid: str):
+    """A read timer sheet: put each written watch time into that swim's Timer 1/2/3 box - only boxes that are still
+    empty, never over a time already in (typed, from a phone or an earlier scan). Times far from the pad and button
+    are left out as likely misreads. What happened to each is kept on the scan for the Scans tab."""
+    rec = next((x for x in scans.load(d)["scans"] if x["id"] == sid), None)
+    if not rec or rec.get("status") != "done" or not _dbfile(d).exists():
+        return
+    pages = [p for p in rec.get("pages") or [] if p.get("kind") == "timer"]
+    if not pages:
+        return
+    m = meetdb.load(_dbfile(d))
+    evs = {v["ptr"]: v for v in m["events"]}
+    out, locked = [], bool(_meta(d).get("locked"))
+    for p in pages:
+        t = (rec.get("qr") or {}).get(str(p.get("page"))) or {}
+        lay = (scans.load_print(d, t["stamp"]).get("pages") or {}).get(str(t.get("page"))) if t else None
+        for h in p.get("heats") or []:
+            for w in h.get("watches") or []:
+                lane, key = w.get("lane"), None
+                for x in lay or []:
+                    if x.get("event") == h.get("event") and x.get("heat") == h.get("heat"):
+                        key = (x.get("lanes") or {}).get(str(lane)) or key
+                if not key:
+                    key = next((e["key"] for e in m["entries"] if (evs.get(e["event"]) or {}).get("no") == h.get("event")
+                                and e.get("heat") == h.get("heat") and e.get("lane") == lane and not e.get("scr")), None)
+                base = {"event": h.get("event"), "heat": h.get("heat"), "lane": lane}
+                for slot, raw in enumerate((w.get("times") or [])[:3], 1):
+                    raw = (raw or "").strip()
+                    if not raw:
+                        continue
+                    r = dict(base, slot=slot, raw=raw, unsure=bool(w.get("unsure")))
+                    try:
+                        clean = re.sub(r"[^0-9:.]", "", raw.replace(",", "."))
+                        sec_ok = all(int(x) < 60 for x in re.findall(r":(\d{2})", clean))
+                        tv = meetdb.parse_time(clean) if sec_ok else 0
+                    except ValueError:
+                        tv = 0
+                    if not (5 <= tv < 3600):
+                        out.append(dict(r, status="unreadable")); continue
+                    r["t"] = round(tv, 2)
+                    if not key:
+                        out.append(dict(r, status="no swimmer")); continue
+                    m = meetdb.load(_dbfile(d))
+                    try:
+                        e = meetdb.find(m, key)
+                    except KeyError:
+                        out.append(dict(r, status="no swimmer")); continue
+                    r["key"] = key
+                    field = {1: "watch", 2: "watch2", 3: "watch3"}[slot]
+                    have = float(e.get(field) or 0)
+                    if have:
+                        out.append(dict(r, status="same" if abs(have - tv) < 0.005 else "differs", have=have)); continue
+                    refs = [float(x) for x in (e.get("pad"), e.get("backup")) if x and float(x) > 0]
+                    if not refs:                # no pad or button: check it against the other timers instead
+                        others = []
+                        for k2, r2 in enumerate((w.get("times") or [])[:3], 1):
+                            if k2 != slot and (r2 or "").strip():
+                                try:
+                                    others.append(meetdb.parse_time(re.sub(r"[^0-9:.]", "", r2.replace(",", "."))))
+                                except ValueError:
+                                    pass
+                        refs = [x for x in others + [float(e.get(f) or 0) for f in ("watch", "watch2", "watch3")] if 5 <= x < 3600]
+                    if refs and min(abs(tv - x) for x in refs) > WATCH_FAR:
+                        out.append(dict(r, status="far")); continue
+                    if (e.get("stat") or "").strip() == "R":
+                        out.append(dict(r, status="no show")); continue
+                    if locked:
+                        out.append(dict(r, status="locked")); continue
+                    wv = {1: float(e.get("watch") or 0), 2: float(e.get("watch2") or 0), 3: float(e.get("watch3") or 0)}
+                    wv[slot] = tv
+                    args = {"key": key, "t1_s": meetdb.fmt_time(wv[1]) if wv[1] else "", "t2_s": meetdb.fmt_time(wv[2]) if wv[2] else "",
+                            "t3_s": meetdb.fmt_time(wv[3]) if wv[3] else "", "keep_slots": True,
+                            "tol": float(_settings().get("time_tolerance") or 0.30)}
+                    use = (_meta(d).get("time_ok") or {}).get(key)
+                    if use in ("pad", "backup", "watch"):
+                        args["use"] = use
+                    ops, msg = meetdb.op_watches(m, **args)
+                    _snapshot(d, "before: " + msg)
+                    meetdb.apply(_dbfile(d), ops)
+                    _dblog(d, msg + f" - Timer {slot} from the scanned timer sheet", "scan")
+                    out.append(dict(r, status="entered"))
+    scans.update(d, lambda idx: [x.update(watch_fill=out, watch_at=time.strftime("%Y-%m-%d %H:%M:%S")) for x in idx["scans"] if x["id"] == sid])
+
+
+_SCAN_WATCH_LOCK = threading.Lock()
+
+
+def _scan_after_read(d: Path, sid: str):
+    try:
+        with _SCAN_WATCH_LOCK:          # one sheet at a time into the meet database
+            _scan_watches(d, sid)
+    except Exception as x:
+        print("scan watches:", x)
+    _scan_to_drive(d, sid)
+
+
+scans.ON_READ = lambda d, sid: threading.Thread(target=_scan_after_read, args=(d, sid), daemon=True).start()
 
 
 def _scan_drive_backfill():

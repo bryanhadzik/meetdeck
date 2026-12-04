@@ -233,8 +233,14 @@ referee marked as a DQ (box checked, a code written, an infraction written, or a
 is written, and the order of finish as the lane numbers written in the place boxes (only boxes with something in them,
 in place order). Copy handwriting as written - never invent a DQ or a lane. When a mark, letter or digit is hard to read,
 give your best reading and set unsure. List every heat on the page even when nothing is written (empty dqs and finish),
-so it's clear the page was read. A page that isn't a referee program (a timer sheet, a note, a blank page) gets the
-matching kind and a short note.
+so it's clear the page was read.
+
+Timer sheets (kind "timer") are one lane's page: rows of "Lane N  Heat H  swimmer or relay ... ____ ____ ____  [box]"
+under printed event titles; the three blanks are the lane's timers 1, 2 and 3 (left to right) and the box is "Soft Touch ?".
+For a timer sheet give each event/heat row as a heat with that lane in "watches": the times exactly as written in each of
+the three blanks (m:ss.hh or ss.hh, "" for a blank left empty) and whether the soft-touch box is checked. Copy digits
+as written; set unsure when a digit is hard to read. A row with nothing written still gets listed with empty times.
+Other pages (a note, a blank page) get the matching kind and a short note.
 
 Give your answer only by calling the report_pages tool, once, with every page."""
 
@@ -268,6 +274,14 @@ TOOL = {
                             "type": "object",
                             "properties": {"place": {"type": "integer"}, "lane": {"type": "integer"}, "unsure": {"type": "boolean"}},
                             "required": ["place", "lane"]}},
+                        "watches": {"type": "array", "description": "timer sheets: the times the timers wrote", "items": {
+                            "type": "object",
+                            "properties": {
+                                "lane": {"type": "integer"},
+                                "times": {"type": "array", "items": {"type": "string"}, "description": "timer 1, 2, 3 as written; \"\" if empty"},
+                                "soft_touch": {"type": "boolean"},
+                                "unsure": {"type": "boolean"}},
+                            "required": ["lane", "times"]}},
                         "note": {"type": "string"}},
                     "required": ["event", "heat", "dqs", "finish"]}}},
             "required": ["page", "kind", "heats"]}}},
@@ -431,6 +445,8 @@ def check(m: dict, idx: dict, d: Path | None = None) -> list:
                     fin["verdict"] = "agree" if not fin["diffs"] and not fin["empty_lanes"] else "differs"
                     ts = fin["times"]   # close finishes the pads may have split differently
                     fin["close"] = [i for i in range(len(ts) - 1) if ts[i + 1]["t"] - ts[i]["t"] <= 0.10]
+                fin["item"] = f"{s['id']}:{p.get('page')}:{h.get('event')}:{h.get('heat')}:order"
+                fin["state"] = marks.get(fin["item"], "")
                 hh["finish"] = fin
                 dqs = []
                 for i, q in enumerate(h.get("dqs") or []):
@@ -461,7 +477,7 @@ def check(m: dict, idx: dict, d: Path | None = None) -> list:
                 heats.append(hh)
             pages.append({"page": p.get("page"), "kind": p.get("kind"), "note": p.get("note") or "", "heats": heats,
                           "printed": {"stamp": tag["stamp"], "page": tag["page"]} if tag else None})
-        out.append({**{k: s.get(k) for k in ("id", "name", "ext", "bytes", "source", "received", "status", "error", "model", "read_at", "drive_at", "drive_err")},
+        out.append({**{k: s.get(k) for k in ("id", "name", "ext", "bytes", "source", "received", "status", "error", "model", "read_at", "drive_at", "drive_err", "watch_fill")},
                     "qr_pages": len(qr),
                     "pages": pages})
     return out[::-1]                       # newest first

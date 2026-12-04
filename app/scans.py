@@ -231,7 +231,8 @@ referee writes DQ notes and codes by hand beside the lane.
 Report every page. For each heat printed on a page give the printed event number and heat number, every lane the
 referee marked as a DQ (box checked, a code written, an infraction written, or a handwritten DQ note) with exactly what
 is written, and the order of finish as the lane numbers written in the place boxes (only boxes with something in them,
-in place order). Copy handwriting as written - never invent a DQ or a lane. When a mark, letter or digit is hard to read,
+in place order). Copy handwriting as written - never invent a DQ or a lane. Writing that has been crossed out or
+scribbled over was taken back by the referee: it is not a DQ - leave that lane out (mention it in the heat's note). When a mark, letter or digit is hard to read,
 give your best reading and set unsure. List every heat on the page even when nothing is written (empty dqs and finish),
 so it's clear the page was read.
 

@@ -461,7 +461,7 @@ def check(m: dict, idx: dict, d: Path | None = None) -> list:
                 heats.append(hh)
             pages.append({"page": p.get("page"), "kind": p.get("kind"), "note": p.get("note") or "", "heats": heats,
                           "printed": {"stamp": tag["stamp"], "page": tag["page"]} if tag else None})
-        out.append({**{k: s.get(k) for k in ("id", "name", "ext", "bytes", "source", "received", "status", "error", "model", "read_at")},
+        out.append({**{k: s.get(k) for k in ("id", "name", "ext", "bytes", "source", "received", "status", "error", "model", "read_at", "drive_at", "drive_err")},
                     "qr_pages": len(qr),
                     "pages": pages})
     return out[::-1]                       # newest first

@@ -2233,7 +2233,9 @@ function exInfo(e) {
   const acc = (S.time_ok || {})[e.key];
   // one watch off, but the pad and/or button agree with the other watch: a slow watch - checked by itself
   const ok = t => t && Math.abs(t - base) <= tol;
-  const auto = off && offN.length === 1 && offN[0].startsWith("Watch") && why.length === 1 && (ok(pad) || ok(back)) && (ok(w1) || ok(w2));
+  // pad and button agree with the official time and only the watches are off: a slow / bad watch, not an exception
+  const watchesOnly = off && offN.length && offN.every(n => n.startsWith("Watch")) && why.length === offN.length;
+  const auto = watchesOnly && ((ok(pad) && ok(back)) || (offN.length === 1 && (ok(pad) || ok(back)) && (ok(w1) || ok(w2))));
   const acked = !!acc || auto || (S.exc_ack || {})[e.key] === sig;
   return {e, v, pad, back, w1, w2, off, base, tol, items, why, sig, acked, acc, auto};
 }

@@ -73,10 +73,19 @@ def load_print(d: Path, stamp: str) -> dict:
         return {}
 
 
+def _vendor():
+    """Windows installs carry the QR reader and PDF renderer in app/vendor (app updates don't touch site-packages)."""
+    import sys
+    v = Path(__file__).with_name("vendor")
+    if v.is_dir() and str(v) not in sys.path:
+        sys.path.append(str(v))
+
+
 def _page_images(data: bytes, ext: str, dpi=300):
     """Each page of a scan as a PIL image (PDFs rendered with pdfium)."""
     from PIL import Image
     if ext == ".pdf":
+        _vendor()
         import pypdfium2 as pdfium
         doc = pdfium.PdfDocument(data)
         try:
@@ -94,6 +103,7 @@ def _page_images(data: bytes, ext: str, dpi=300):
 def qr_tags(data: bytes, ext: str) -> dict:
     """{page number (1-based): {meet, kind, stamp, page}} for every page whose MeetDeck QR code can be read."""
     out = {}
+    _vendor()
     try:
         import zxingcpp
     except ImportError:

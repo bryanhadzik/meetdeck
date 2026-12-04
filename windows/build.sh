@@ -40,6 +40,8 @@ cp "windows/launcher-exe/MeetDeck Launcher.exe" "$B/MeetDeck/MeetDeck Launcher.e
 cp "windows/launcher-exe/MeetDeck Launcher.exe" "$B/MeetDeck/app/tools/MeetDeck Launcher.exe"
 cp windows/launcher-exe/MeetDeck.exe "$B/MeetDeck/MeetDeck.exe" && cp windows/launcher-exe/MeetDeck.exe "$B/MeetDeck/app/tools/MeetDeck.exe"
 cp "$SP/certifi/cacert.pem" "$B/MeetDeck/app/cacert.pem"     # CA list for HTTPS (updates); travels with app updates
+# scan QR reading: PC installs made before these packages existed only get app updates, so they travel in app/vendor
+mkdir -p "$B/MeetDeck/app/vendor" && cp -r "$SP"/zxingcpp*.pyd "$SP"/pypdfium2 "$SP"/pypdfium2_raw "$SP"/pypdfium2_cfg "$B/MeetDeck/app/vendor/" 2>/dev/null || true
 cp windows/start.py "$B/MeetDeck/start.py"
 cp windows/start.py "$B/MeetDeck/app/start.py"      # updates carry it; the launcher refreshes the root copy
 # icon: app/static/meetdeck.ico / .png / .svg are committed (made from meetdeck.svg)

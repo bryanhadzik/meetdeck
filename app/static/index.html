@@ -301,7 +301,7 @@ a{color:var(--accent)}a:visited{color:var(--accent)}mark{background:#ffe066;colo
         <span class="grow"></span>
         <button class="ghost small hidden" id="unseedBtn" title="Clear the heats here and seed in Meet Manager instead">Undo seeding</button>
       </div>
-      <div class="row" id="strictRow" style="margin-top:6px;font-size:13.5px"><label id="strictWrap" data-tipw="480"><input type="checkbox" id="strictLanes"> Keep every team in its own lanes in every heat (NFHS 5-3, to the letter)</label>
+      <div class="row" id="strictRow" style="display:none;margin-top:6px;font-size:13.5px"><label id="strictWrap" data-tipw="480"><input type="checkbox" id="strictLanes"> Keep every team in its own lanes in every heat (NFHS 5-3, to the letter)</label>
         <span class="muted" id="strictTip" data-tipw="480" style="cursor:help;border-bottom:1px dotted currentColor;font-size:12.5px">the rule</span><span class="muted" id="strictMsg" style="font-size:13px"></span></div>
       <div class="row" style="margin-top:6px;font-size:13.5px"><label data-tip="Meet Manager's option of the same name. Exhibition swimmers are seeded after every scoring swimmer, so they swim in the slowest heats (and the outside lanes) whatever their seed time. NFHS leaves where exhibition swims go to meet management - settle it at the coaches' meeting."><input type="checkbox" id="seedExhLast"> Seed exhibition swimmers last</label><span class="muted" id="seedExhMsg" style="font-size:13px"></span></div>
       <div class="muted" id="seedHow" style="font-size:13px;margin-top:4px">Same team lanes and fastest-in-the-middle as Meet Manager's dual seeding, but every heat has at least 3 swimmers &mdash; when heat 1 would be short, the slowest swimmers of the next heat move down. Once seeded, the heats update by themselves when entries change, and go into the Meet Manager backup.</div>
@@ -1414,12 +1414,12 @@ function render() {
   if ($("#seedHow")) $("#seedHow").textContent = timeSeeded
     ? (M.championship ? "Championship seeding:" : "Seeded meet:") + " by seed time only, fastest heat last and fastest swimmers in the middle lanes, with at least 3 swimmers in every heat."
     : $("#seedHow").dataset.dual;
-  $("#strictRow").style.display = timeSeeded ? "none" : "";
+  $("#strictRow").style.display = "none";            // strict team lanes option dropped
   $("#strictLanes").checked = !!M.strict_lanes; $("#strictLanes").disabled = !!M.started && !UNLOCK;
   $("#seedExhLast").checked = !!M.seed_exh_last; $("#seedExhLast").disabled = !!M.started && !UNLOCK;
   $("#strictMsg").innerHTML = M.started ? " " + LOCK_HTML() : "";
   $("#strictWrap").dataset.tip = $("#strictTip").dataset.tip = STRICT_TIP;
-  if (!timeSeeded && M.strict_lanes) $("#seedHow").textContent = "Strict NFHS 5-3: every swimmer swims in their own team's lanes in every heat, even a heat with only one team in it. A team with more swimmers than lanes gets an extra heat instead of borrowing the other team's lanes. Every heat still gets at least 3 swimmers where the team's own lanes allow it.";
+  if (false) $("#seedHow").textContent = "Strict NFHS 5-3: every swimmer swims in their own team's lanes in every heat, even a heat with only one team in it. A team with more swimmers than lanes gets an extra heat instead of borrowing the other team's lanes. Every heat still gets at least 3 swimmers where the team's own lanes allow it.";
   const nT = M.lanes.order.length;
   const laneChoice = nT >= 2 && M.seed_why !== "championship" && M.seed_why !== "teams" ? `<div class="row" style="gap:14px;font-size:13.5px;margin:4px 0;flex-basis:100%" data-tip="Seeds every event by seed time (fastest heat last, fastest swimmers in the middle lanes) instead of giving each team its own lanes. NFHS 5-3-2 (p. 45) lets meet management seed a multi-team meet. Championship rules aren't needed for this.">
       <label><input type="checkbox" id="seedByTime" ${M.lane_mode === "seed" ? "checked" : ""} ${M.started && !UNLOCK ? "disabled" : ""}> Seed by time, not team lanes</label>${M.started ? `<span>${LOCK_HTML()}</span>` : ""}</div>` : "";

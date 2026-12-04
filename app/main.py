@@ -342,7 +342,7 @@ def _state(d: Path) -> dict:
     if preseed and order:
         if plan:
             seed_lanes, seed_info = seed_meet(entries, seed_out, plan, min_heat, skip=set(combo_lanes),
-                                              strict=bool(meta.get("strict_lanes")))
+                                              strict=False)
         else:                       # seeded meet (NFHS 5-3): by time only, no team lanes
             seed_lanes, seed_info = _standard_seed_meet(entries, seed_out, min_heat, set(combo_lanes))
     seed_moved = _apply_seed_moves(meta.get("seed_moves", {}), entries, seed_out, seed_lanes, combo_lanes)
@@ -350,7 +350,7 @@ def _state(d: Path) -> dict:
     if plan and order and len(plan) < POOL_LANES:
         try:
             _, by_team = (seed_lanes, seed_info) if (preseed and seed_info) else seed_meet(
-                entries, seed_out, plan, min_heat, skip=set(combo_lanes), strict=bool(meta.get("strict_lanes")))
+                entries, seed_out, plan, min_heat, skip=set(combo_lanes), strict=False)
             _, by_time = _standard_seed_meet(entries, seed_out, min_heat, set(combo_lanes))
             tm = {x["event_no"]: len(x["heats"]) for x in by_time}
             lane_cost = {"open": [n for n in range(1, POOL_LANES + 1) if not any(p["lane"] == n for p in plan)],
@@ -374,7 +374,7 @@ def _state(d: Path) -> dict:
     auto_rt = _record_team({"lanes": st_lanes}, host, {})
     return {"id": d.name, "name": meta["name"], "kind": "invitational" if meta.get("kind") == "championship" else meta.get("kind", "dual"),
             "championship": _is_champ(meta, nt), "test": _is_test(meta), "started": started, "time_seeded": not plan,
-            "strict_lanes": bool(meta.get("strict_lanes")), "seed_why": seed_why, "lane_mode": meta.get("lane_mode", "teams"), "lane_draw": meta.get("lane_draw"),
+            "strict_lanes": False, "seed_why": seed_why, "lane_mode": meta.get("lane_mode", "teams"), "lane_draw": meta.get("lane_draw"),
             "lane_choice": table_has_open(order, POOL_LANES), "changes_done": meta.get("changes_done") or {}, "kinds": MEET_KINDS, "date": meta.get("date", ""), "start_time": meta.get("start_time", ""), "location": meta.get("location", ""), "season": _meet_season(meta), "rules": rules,
             "store": _store(d), "imported_drive": meta.get("imported_drive", []),
             "run": meta.get("run", {}), "ended": meta.get("ended", ""), "locked": meta.get("locked"), "contacts": meta.get("contacts", {}),
@@ -2822,8 +2822,6 @@ def _reseed_ctx(d: Path, m: dict):
     order = _lane_order(meta, codes, alias)
     if _team_lanes(meta, order)[0] is None:
         order = reseed.Std(order)
-    elif meta.get("strict_lanes"):
-        order = reseed.Strict(order)
     lanes = list(range(1, int(m["meet"].get("lanes") or 8) + 1))
     combined = set(meta.get("combine") or [])
     skip = {v["ptr"] for v in m["events"]

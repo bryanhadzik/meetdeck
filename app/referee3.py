@@ -17,7 +17,7 @@ from heatsheet import _blocks, _fonts, _name, event_title
 
 VARIANTS = {
     #     page size        cols  packed  row   relay row  label
-    "A": (landscape(letter), 1, False, 19.0, 27.0, "landscape, one event per page"),
+    "A": (landscape(letter), 1, False, 19.0, 33.0, "landscape, one event per page"),
     "B": (landscape(letter), 2, True, 15.5, 25.0, "landscape, events share pages"),
     "C": (letter, 1, True, 14.0, 23.0, "portrait, compact"),
 }
@@ -111,7 +111,11 @@ class _Ref3:
             when = f"{d.month}/{d.day}/{d.year}"
         except Exception:
             when = mt.get("start") or ""
-        self.text(self.W / 2, 22.0, f"{mt['name']} - {when}" if when else mt["name"], bold=True, size=10.0, align="c")
+        # the title gets the room between the licensee (left) and the printed stamp + QR (right) - never under them
+        side = max(pdfmetrics.stringWidth(self.licensee or "", self.reg, 8.5),
+                   pdfmetrics.stringWidth(stamp, self.reg, 8.5) + (50.0 if self.tag else 0.0)) + 12.0
+        self.text(self.W / 2, 22.0, f"{mt['name']} - {when}" if when else mt["name"], bold=True, size=10.0, align="c",
+                  w=self.W - 2 * M - 2 * side)
         self.text(self.W / 2, 35.0, "Referee Program", bold=True, size=10.0, align="c")
         self.c.setLineWidth(0.8)
         self.c.line(M, self.H - 52.0, self.W - M, self.H - 52.0)
@@ -183,9 +187,11 @@ class _Ref3:
                     self.text(x + self.x_sch, y + 2.5, e.get("ltr") or "", size=9.0)
                     legs = [aths.get(a) for a in (e.get("legs") or [])[:4]] + [None] * 4
                     lw = (self.w_name + self.w_sch) / 2
+                    big = rh >= 30                      # roomier rows (DQ A): bigger legs, spaced to fit inside the row
+                    lsz, l0, lstep = (7.2, 12.5, 9.0) if big else (6.3, 12.0, 6.6)
                     for k in range(4):
                         if legs[k]:
-                            self.text(x + self.x_name + (k % 2) * lw, y + 12.0 + (k // 2) * 6.6, f"{k + 1}) {_name(legs[k])}", size=6.3, w=lw - 3)
+                            self.text(x + self.x_name + (k % 2) * lw, y + l0 + (k // 2) * lstep, f"{k + 1}) {_name(legs[k])}", size=lsz, w=lw - 3)
                 else:
                     a_ = aths.get(e["ath"], {})
                     tm = teams.get(a_.get("team"), {})

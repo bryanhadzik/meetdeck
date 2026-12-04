@@ -3668,6 +3668,47 @@ def _mm_scored(d: Path) -> set:
     return set((_dbinfo(d).get("scoring") or {}).get("events") or [])
 
 
+def _meet_header_fix(d: Path) -> str:
+    """Meet Mobile (and Meet Manager's upload) refuse a meet with an old age-up date or no zip: set the age-up date
+    to the meet's start date, and at a pool we know, fill its address where it's blank. Returns what changed."""
+    db = _dbfile(d)
+    if not db.exists():
+        return ""
+    m = meetdb.load(db)
+    mt = m["meet"]
+    f = {}
+    if mt.get("start") and (mt.get("calc_date") or "") != mt["start"]:
+        f["calc_date"] = mt["start"]
+    pool = POOL_ADDR.get((mt.get("location") or _meta(d).get("location") or "").strip().lower(), {})
+    for k in ("addr1", "city", "state", "zip"):
+        if pool.get(k) and not (mt.get(k) or "").strip():
+            f[k] = pool[k]
+    if not f:
+        return ""
+    ops, msg = meetdb.op_meet(m, f)
+    if ops:
+        _snapshot(d, "before: " + msg)
+        meetdb.apply(db, ops)
+        _dblog(d, msg + " (for Meet Mobile)")
+    return msg
+
+
+def _meet_header_fix_all():
+    """At start-up: today's and upcoming meets get the age-up date / pool address fix."""
+    today = time.strftime("%Y-%m-%d")
+    for d in DATA.iterdir():
+        try:
+            if (d / "meta.json").exists() and (_meta(d).get("date") or "") >= today and _dbfile(d).exists():
+                msg = _meet_header_fix(d)
+                if msg:
+                    print(d.name, msg)
+        except Exception as x:
+            print("meet header fix:", d.name, x)
+
+
+threading.Thread(target=lambda: (time.sleep(20), _meet_header_fix_all()), daemon=True).start()
+
+
 def _mm_publish(mid: str, base: bool = False, events=None, only_changed: bool = True) -> dict:
     """Send the meet to Meet Mobile: the meet, teams, athletes and records (base), then each scored event's
     results. Events whose results didn't change since they were sent are skipped."""
@@ -3677,6 +3718,10 @@ def _mm_publish(mid: str, base: bool = False, events=None, only_changed: bool = 
     if not token:
         raise HTTPException(400, "Set up Meet Mobile first (the app token from Meet Manager)")
     with MM_LOCK:
+        try:
+            _meet_header_fix(d)
+        except Exception as x:
+            print("meet header fix:", x)
         mm = _mm_get(d)
         m, files, hyi = _mm_build(d)
         sig = meetmobile.signature(files["meet"].replace(time.strftime("%m/%d/%Y"), "") + files["ppl"] + files["std"])

@@ -5315,16 +5315,45 @@ def scans_mark(mid: str, body: dict):
     return scans_list(mid)
 
 
+def _scan_tidy_old(folder: str):
+    """Scans brought in before files were tidied: move them from the scanner's root folder into their meet's
+    subfolder and rename them to what they are (once, at start-up)."""
+    for md in DATA.iterdir():
+        try:
+            idx = scans.load(md) if (md / "scans" / "index.json").exists() else None
+        except Exception:
+            idx = None
+        if not idx:
+            continue
+        mm = _meta(md)
+        for rec in idx["scans"]:
+            f = Path(folder) / (rec.get("name") or "")
+            if rec.get("source") != "folder" or rec.get("src_path") or not f.is_file():
+                continue
+            try:
+                sub = Path(folder) / scans.safe_name(f"{mm.get('date', '')} {mm.get('name', '')}".strip(), 80)
+                sub.mkdir(exist_ok=True)
+                dest = sub / f.name
+                shutil.move(str(f), str(dest))
+                scans.update(md, lambda ix, rid=rec["id"], p=str(dest): [x.update(src_path=p) for x in ix["scans"] if x["id"] == rid])
+                scans.tidy(md, rec["id"])
+            except Exception as x:
+                print("scan tidy old:", f, x)
+
+
 def _scan_watch():
     """Every few seconds: new files in the scanner's folder go into the meet set to receive them (copied - the
     scanner's own files are left alone), and are read if the Claude key is set."""
     import time as _t
-    sizes = {}
+    sizes, tidied = {}, False
     while True:
         _t.sleep(4)
         try:
             st = _settings()
             folder, mid = st.get("scan_folder"), st.get("scan_meet")
+            if folder and Path(folder).is_dir() and not tidied:
+                tidied = True
+                _scan_tidy_old(folder)
             if not folder or not Path(folder).is_dir():
                 continue
             try:
@@ -5355,6 +5384,20 @@ def _scan_watch():
                         changed = True
                         continue
                     rec = scans.add(to, data, f.name, "folder")
+                    # out of the scanner's root folder: into a subfolder for its meet (renamed once it's read)
+                    try:
+                        mm = _meta(to)
+                        sub = Path(folder) / scans.safe_name(f"{mm.get('date', '')} {mm.get('name', '')}".strip(), 80)
+                        sub.mkdir(exist_ok=True)
+                        dest = sub / f.name
+                        k = 2
+                        while dest.exists():
+                            dest = sub / f"{f.stem} {k}{f.suffix}"
+                            k += 1
+                        shutil.move(str(f), str(dest))
+                        scans.update(to, lambda idx, rid=rec["id"], p=str(dest): [x.update(src_path=p) for x in idx["scans"] if x["id"] == rid])
+                    except Exception as x:
+                        print("scan move:", f, x)
                     _dblog(to, f"Scan received: {f.name}" + (" (matched to this meet by its QR code)" if to is not d else ""), "scan")
                     d_read = to
                     if st.get("claude_key") and st.get("scan_auto_read", True):

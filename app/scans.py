@@ -153,6 +153,69 @@ def add(d: Path, data: bytes, name: str, source: str) -> dict:
     return rec
 
 
+# ---------------- tidying the scanner's folder ----------------
+_BAD = '<>:"/\\|?*'
+
+
+def safe_name(s: str, n=90) -> str:
+    out = "".join("-" if ch in _BAD or ord(ch) < 32 else ch for ch in (s or "")).strip(" .")
+    return out[:n].strip(" .") or "scan"
+
+
+def describe(rec: dict) -> str:
+    """A file name that says what the scan is: 'Referee - Ev 12 H1-4, Ev 13 H1', 'Timer sheet - ...', 'Blank page'."""
+    kinds, evs = [], {}
+    for p in rec.get("pages") or []:
+        k = p.get("kind") or "other"
+        if k not in kinds:
+            kinds.append(k)
+        for h in p.get("heats") or []:
+            try:
+                evs.setdefault(int(h.get("event")), set()).add(int(h.get("heat")))
+            except (TypeError, ValueError):
+                pass
+    label = {"referee": "Referee", "timer": "Timer sheet", "blank": "Blank page", "other": "Scan"}
+    head = " + ".join(label.get(k, "Scan") for k in kinds if k != "blank" or len(kinds) == 1) or "Scan"
+    if not evs:
+        return head
+    def hs(h):
+        h = sorted(h)
+        return f"H{h[0]}" if len(h) == 1 else (f"H{h[0]}-{h[-1]}" if h == list(range(h[0], h[-1] + 1)) else "H" + ",".join(map(str, h)))
+    parts = [f"Ev {e} {hs(h)}" for e, h in sorted(evs.items())]
+    return f"{head} - " + ", ".join(parts)
+
+
+def tidy(d: Path, sid: str):
+    """After a scan is read: rename it (in MeetDeck and in the scanner's meet subfolder) to what it is."""
+    rec = next((s for s in load(d)["scans"] if s["id"] == sid), None)
+    if not rec or rec.get("status") != "done":
+        return
+    base = safe_name(describe(rec))
+    stamp = (rec.get("received") or "")[11:16].replace(":", "")
+    new = f"{base} ({stamp}){rec['ext']}" if stamp else f"{base}{rec['ext']}"
+    src = rec.get("src_path")
+    if src:
+        try:
+            sp = Path(src)
+            if sp.is_file():
+                dest = sp.with_name(new)
+                i = 2
+                while dest.exists() and dest != sp:
+                    dest = sp.with_name(f"{Path(new).stem} {i}{rec['ext']}")
+                    i += 1
+                if dest != sp:
+                    sp.rename(dest)
+                src, new = str(dest), dest.name
+        except OSError as x:
+            print("scan rename:", x)
+    def fn(idx):
+        for s in idx["scans"]:
+            if s["id"] == sid:
+                s.setdefault("original_name", s.get("name"))
+                s.update(name=new, src_path=src)
+    update(d, fn)
+
+
 def path_of(d: Path, rec: dict) -> Path:
     return d / "scans" / f"{rec['id']}{rec['ext']}"
 
@@ -267,6 +330,10 @@ def read(d: Path, sid: str, key: str, model: str = ""):
         pages = (r.get("data") or {}).get("pages") or []
         mark(status="done", pages=pages, model=r.get("model"), read_at=time.strftime("%Y-%m-%d %H:%M:%S"),
              usage=r.get("usage"), ms=r.get("ms"))
+        try:
+            tidy(d, sid)
+        except Exception as x:
+            print("scan tidy:", x)
     except Exception as e:
         mark(status="error", error=str(e))
 

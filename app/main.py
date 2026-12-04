@@ -4291,18 +4291,27 @@ def db_report(mid: str, kind: str, download: int = 0, lane: int = 0):
     elif kind == "watches":
         tol = float(_settings().get("time_tolerance") or 0.30)
         ask, rec, ok = set(_meta(d).get("watch_ask") or []), set(_record_watch(d, m)), set(_meta(d).get("time_ok") or {})
-        pdf, label = heatsheet.watches_pdf(m, tol, licensee, ask=ask, rec=rec, ok=ok), "watches needed"
+        stamp, layout = time.strftime("%y%m%d%H%M%S"), {}
+        pdf = heatsheet.watches_pdf(m, tol, licensee, ask=ask, rec=rec, ok=ok, tag=f"MD1|{d.name}|W|{stamp}", layout=layout)
+        label = "watches needed"
+        scans.save_print(d, stamp, {"kind": kind, "pages": layout})
         rows = heatsheet.watches_needed(m, tol, ask=ask, rec=rec, ok=ok)
         if rows:                       # the Enter watch times box lists the sheet as printed
             mt = _meta(d)
             mt["watch_sheet"] = {"printed": time.strftime("%I:%M %p").lstrip("0"), "keys": [r["key"] for r in rows]}
             _save(d, mt)
     elif kind == "timer":
-        pdf, label = heatsheet.timer_pdf(m, licensee, lane=lane or None), "timer sheets" + (f" lane {lane}" if lane else "")
+        stamp, layout = time.strftime("%y%m%d%H%M%S"), {}
+        pdf = heatsheet.timer_pdf(m, licensee, lane=lane or None, tag=f"MD1|{d.name}|T|{stamp}", layout=layout)
+        label = "timer sheets" + (f" lane {lane}" if lane else "")
+        scans.save_print(d, stamp, {"kind": kind, "pages": layout})
     elif kind == "timerqr":
         base = _timer_phone_url(d)
         qr = lambda ln: base + ("&" if "?" in base else "?") + f"lane={ln}"
-        pdf, label = heatsheet.timer_pdf(m, licensee, lane=lane or None, qr=qr), "timer sheets with QR" + (f" lane {lane}" if lane else "")
+        stamp, layout = time.strftime("%y%m%d%H%M%S"), {}
+        pdf = heatsheet.timer_pdf(m, licensee, lane=lane or None, qr=qr, tag=f"MD1|{d.name}|T|{stamp}", layout=layout)
+        label = "timer sheets with QR" + (f" lane {lane}" if lane else "")
+        scans.save_print(d, stamp, {"kind": kind, "pages": layout})
     elif kind == "lanes":
         pdf, label = heatsheet.lanes_pdf(_lanes_info(d)), "lane assignments"
     else:

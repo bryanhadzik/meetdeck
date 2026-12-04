@@ -139,6 +139,18 @@ def _height(v, heats, recs=0):
     return last + GAP_AFTER
 
 
+def draw_id_qr(c, text, x, top, page_h, sz=44.0):
+    """MeetDeck's page identifier (meet, printing, page) as a small QR code: scans of the page find their way back."""
+    from reportlab.graphics.barcode.qr import QrCodeWidget
+    from reportlab.graphics.shapes import Drawing
+    from reportlab.graphics import renderPDF
+    w = QrCodeWidget(text, barLevel="M")
+    b = w.getBounds()
+    dr = Drawing(sz, sz, transform=[sz / (b[2] - b[0]), 0, 0, sz / (b[3] - b[1]), 0, 0])
+    dr.add(w)
+    renderPDF.draw(dr, c, x, page_h - top - sz)
+
+
 class _Sheet:
     def __init__(self, m, licensee, printed):
         self.m, self.licensee, self.printed = m, licensee, printed
@@ -651,10 +663,11 @@ def qr_sign_pdf(m, url: str, stream: bool = True, licensee="") -> bytes:
 class _Timer(_Sheet):
     LAST_ROW = 740.0
 
-    def __init__(self, m, licensee, printed, qr=None):
+    def __init__(self, m, licensee, printed, qr=None, tag=None):
         super().__init__(m, licensee, printed)
         self.first_on_page = True
         self.qr, self.lane = qr, None       # qr: lane -> phone link, drawn small in the top corner of each lane's pages
+        self.tag, self.layout = tag, {}     # tag: page identifier QR (top right); layout: page -> heats/lanes printed
 
     def draw_qr(self):
         from reportlab.graphics.barcode.qr import QrCodeWidget
@@ -677,6 +690,8 @@ class _Timer(_Sheet):
         self.first_on_page = True
         if self.qr and self.lane:
             self.draw_qr()
+        if self.tag:
+            draw_id_qr(self.c, f"{self.tag}|{self.page}", PAGE_W - 18.0 - 44.0, 6.0, PAGE_H)
         mt = self.m["meet"]
         try:
             d = dt.date.fromisoformat(mt["start"])
@@ -712,6 +727,8 @@ class _Timer(_Sheet):
         y = T + 19.2
         aths, teams = self.m["athletes"], self.m["teams"]
         for hi, e in enumerate(rows):
+            if e:
+                self.layout.setdefault(self.page, []).append({"event": v["no"], "heat": hi + 1, "lanes": {str(lane): e["key"]}})
             self.text(36.0, y, "Lane", size=HSZ)
             self.text(58.8, y, str(lane), size=HSZ)
             self.text(78.0, y, "Heat", size=HSZ)
@@ -759,9 +776,10 @@ class _Timer(_Sheet):
         return self.buf.getvalue()
 
 
-def timer_pdf(m, licensee="", printed=None, lane=None, qr=None) -> bytes:
-    """Timer sheets, one lane per page set. qr: lane -> the phone link for that lane (a small QR on each page)."""
-    t = _Timer(m, licensee, printed or dt.datetime.now(), qr=qr)
+def timer_pdf(m, licensee="", printed=None, lane=None, qr=None, tag=None, layout=None) -> bytes:
+    """Timer sheets, one lane per page set. qr: lane -> the phone link for that lane (a small QR on each page).
+    tag: page identifier QR prefix; layout: filled with what each page printed."""
+    t = _Timer(m, licensee, printed or dt.datetime.now(), qr=qr, tag=tag)
     t.c.setTitle(f"{m['meet']['name']} - Timer Sheets")
     if lane:
         t.m = {**m, "meet": {**m["meet"]}}
@@ -772,8 +790,13 @@ def timer_pdf(m, licensee="", printed=None, lane=None, qr=None) -> bytes:
             t.lane_event(int(lane), v, heats)
         t.c.showPage()
         t.c.save()
+        if layout is not None:
+            layout.update(t.layout)
         return t.buf.getvalue()
-    return t.render()
+    pdf = t.render()
+    if layout is not None:
+        layout.update(t.layout)
+    return pdf
 
 
 def font_status() -> dict:
@@ -1485,7 +1508,7 @@ def watches_needed(m, tol=0.30, keys=None, ask=(), rec=(), ok=()):
     return out
 
 
-def watches_pdf(m, tol=0.30, licensee="", printed=None, ask=(), rec=(), ok=()) -> bytes:
+def watches_pdf(m, tol=0.30, licensee="", printed=None, ask=(), rec=(), ok=(), tag=None, layout=None) -> bytes:
     """The watch times still to collect, one row per lane, with boxes for both watches."""
     rows_data = watches_needed(m, tol, ask=ask, rec=rec, ok=ok)
     reg, bold = _fonts()
@@ -1508,7 +1531,9 @@ def watches_pdf(m, tol=0.30, licensee="", printed=None, ask=(), rec=(), ok=()) -
         c.setFont(bold, 12.5)
         c.drawString(margin, top - 11, "Watches needed")
         c.setFont(reg, 9.5)
-        c.drawRightString(W - margin, top - 11, f"{meet}  ·  printed {stamp}" + (f"  ·  page {page}" if page > 1 else ""))
+        c.drawRightString(W - margin - (48 if tag else 0), top - 11, f"{meet}  ·  printed {stamp}" + (f"  ·  page {page}" if page > 1 else ""))
+        if tag:
+            draw_id_qr(c, f"{tag}|{page}", W - margin - 40.0, 4.0, H, sz=40.0)
         c.setFont(reg, 8.5)
         c.drawString(margin, top - 24, f"Lanes with no pad touch, or pad and backup button more than {tol:.2f} apart. Get both timers' watches; "
                      "enter them in MeetDeck and the lane drops off this list.")
@@ -1533,6 +1558,8 @@ def watches_pdf(m, tol=0.30, licensee="", printed=None, ask=(), rec=(), ok=()) -
             page += 1
             y = header(page)
         yb = y - row_h
+        if layout is not None and r.get("key"):
+            layout.setdefault(page, []).append({"event": r["event"], "heat": r["heat"], "lanes": {str(r["lane"]): r["key"]}})
         if last_lane is not None and r["lane"] != last_lane:      # a heavier line where the next lane's rows start
             c.setLineWidth(2)
             c.line(margin, y, margin + tw, y)

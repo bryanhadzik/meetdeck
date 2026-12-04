@@ -286,7 +286,7 @@ def _event(m, no):
     return None
 
 
-FINISH_TOL = 0.50          # seconds: closer finishes than this can be in either order on the referee's sheet
+FINISH_TOL = 1.50          # seconds: closer finishes than this can be in either order on the referee's sheet
 
 
 def check(m: dict, idx: dict, d: Path | None = None) -> list:

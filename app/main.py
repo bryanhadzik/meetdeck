@@ -5234,9 +5234,10 @@ def watch_reads(n: int = 30):
 
 @app.post("/api/timer/{mid}/photo")
 async def timer_photo(mid: str, pin: str = Form(""), key: str = Form(""), slot: int = Form(1), lane: str = Form(""),
-                      file: UploadFile = File(...)):
+                      file: UploadFile = File(...), auto: int = Form(0), device: str = Form("")):
     """A timer phone's photo of the stopwatch: kept with the swim (the record, in place of the paper sheet), and
-    read if it can be - the phone shows what was read for the timer to check and save."""
+    read if it can be. auto=1 (the phone already moved on to the next heat): a clear reading is saved as this timer's
+    watch time right here; an unsure one waits on the phone for the timer to check."""
     d = _timer_meet(mid, pin)
     if slot not in (1, 2, 3):
         raise HTTPException(400, "Timer must be 1, 2 or 3")
@@ -5268,7 +5269,22 @@ async def timer_photo(mid: str, pin: str = Form(""), key: str = Form(""), slot: 
         pw = meta.setdefault("phone_watches", {}).setdefault(key, {}).setdefault(str(slot), {})
         pw.setdefault("reads", {})[name] = {"read": round(read, 2), "note": note}
         _save(d, meta)
-    return {"ok": True, "photo": name, "read": meetdb.fmt_time(read) if read else None, "note": note}
+    saved, why = False, ""
+    if auto and read and not note:
+        try:
+            e = meetdb.find(meetdb.load(_dbfile(d)), key)
+            if (e.get("stat") or "").strip() == "R":
+                why = "marked no show"
+            else:
+                r = timer_time(mid, {"pin": pin, "key": key, "slot": slot, "t": meetdb.fmt_time(read), "lane": lane,
+                                     "device": device})
+                saved = r.get("status") in ("saved", "same")
+        except HTTPException as x:          # locked meet, another phone's time for this timer, ...
+            why = str(x.detail)
+        except Exception as x:
+            why = str(x)[:120]
+    return {"ok": True, "photo": name, "read": meetdb.fmt_time(read) if read else None, "note": note,
+            "saved": saved, "not_saved": why}
 
 
 @app.get("/api/meets/{mid}/timer_photo/{name}")
@@ -5695,8 +5711,9 @@ def pub_noshow(tok: str, body: dict):
 
 
 @pub.post("/t/{tok}/photo")
-async def pub_photo(tok: str, key: str = Form(""), slot: int = Form(1), lane: str = Form(""), file: UploadFile = File(...)):
-    return await timer_photo(_token_meet(tok), "", key, slot, lane, file)
+async def pub_photo(tok: str, key: str = Form(""), slot: int = Form(1), lane: str = Form(""), file: UploadFile = File(...),
+                    auto: int = Form(0), device: str = Form("")):
+    return await timer_photo(_token_meet(tok), "", key, slot, lane, file, auto, device)
 
 
 def _pub_server():

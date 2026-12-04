@@ -1847,7 +1847,19 @@ $("#strictLanes").onchange = async e => {
     catch (x) { $("#strictMsg").textContent = " " + x.message; }
   }
 };
-$("#seedBtn").onclick = () => save({preseed: true});
+// Team lanes that leave lanes open (3 teams = 6 lanes by NFHS Table 5-1): say what it costs before seeding
+function openLaneWarning() {
+  const c = M.lane_cost, count = M.lanes.count || 8;
+  if (M.lane_mode === "seed" || !c || !c.open.length) return true;
+  const more = c.team_heats - c.time_heats;
+  const msg = `Team lanes leave lane${c.open.length > 1 ? "s" : ""} ${c.open.join(" & ")} EMPTY in every heat (NFHS Table 5-1).\n\n` +
+    `That makes ${c.team_heats} heats instead of ${c.time_heats} seeded by time` + (more > 0 ? ` - ${more} more heat${more > 1 ? "s" : ""}.` : ".") +
+    (c.events.length ? "\n\n" + c.events.slice(0, 12).map(x => `#${x.no} ${x.event}: ${x.team} heats (${x.time} by time)`).join("\n") +
+      (c.events.length > 12 ? `\n...and ${c.events.length - 12} more` : "") : "") +
+    `\n\nOK = seed with team lanes anyway.\nCancel = go back (tick "Seed by time, not team lanes" to use all ${count} lanes).`;
+  return confirm(msg);
+}
+$("#seedBtn").onclick = () => { if (openLaneWarning()) save({preseed: true}); };
 $("#unseedBtn").onclick = () => { if (confirm("Clear the seeding here? You'd seed in Meet Manager instead. Hand moves are kept if you seed again.")) save({preseed: false}); };
 $("#mKind").addEventListener("change", e => save({kind: e.target.value}));
 $("#mChamp").addEventListener("change", e => save({championship: e.target.checked}));

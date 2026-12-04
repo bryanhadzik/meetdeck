@@ -2,7 +2,7 @@
 laid out to use no more paper than the original referee program.
 
 Variants:
-  A - landscape, two heat columns, every event starts a new page (reads like v1, same page count)
+  A - landscape, one full-width column, every event starts a new page (heats spill onto the next page), big infraction box
   B - landscape, two heat columns, events flow into the next free column (fewest pages)
   C - portrait, one column, compact rows, events flow (closest to v1's look)
 """
@@ -17,10 +17,13 @@ from heatsheet import _blocks, _fonts, _name, event_title
 
 VARIANTS = {
     #     page size        cols  packed  row   relay row  label
-    "A": (landscape(letter), 2, False, 15.5, 25.0, "landscape, one event per page"),
+    "A": (landscape(letter), 1, False, 19.0, 27.0, "landscape, one event per page"),
     "B": (landscape(letter), 2, True, 15.5, 25.0, "landscape, events share pages"),
     "C": (letter, 1, True, 14.0, 23.0, "portrait, compact"),
 }
+# event title size, heat label size, heat label height
+TEXT = {"A": (13.0, 10.5, 15.0)}
+TEXT_DEFAULT = (10.5, 8.5, 12.0)
 M = 18.0            # page margin
 GUT = 18.0          # between columns
 HEAD = 70.0         # first line under the page header
@@ -36,6 +39,7 @@ class _Ref3:
         self.tag = tag                  # "MD1|<meet>|R|<stamp>": a QR on every page so a scan can be matched to it
         self.layout = {}                # page -> [{event, heat, lanes: {lane: entry key}}] as printed
         self.size, self.ncols, self.packed, self.row_i, self.row_r, self.label = VARIANTS[variant]
+        self.ev_size, self.heat_size, self.heat_lbl = TEXT.get(variant, TEXT_DEFAULT)
         self.W, self.H = self.size
         self.reg, self.bold = _fonts()
         self.buf = io.BytesIO()
@@ -131,15 +135,15 @@ class _Ref3:
         return 2 if (v.get("stroke") or "").upper() == "E" else 1
 
     def heat_h(self, lanes, relay):
-        return HEAT_LBL + len(lanes) * (self.row_r if relay else self.row_i) + 4.0 + FIN_H + GAP
+        return self.heat_lbl + len(lanes) * (self.row_r if relay else self.row_i) + 4.0 + FIN_H + GAP
 
     def ev_header(self, v, cont=False):
         x, y = self.x0, self.y
         no = f"{v['no']}{v.get('ltr') or ''}"
         title = f"Event {no}  " + event_title(v, self.m["meet"].get("course") or 3).split(" ", 1)[1] + ("  (continued)" if cont else "")
-        self.text(x, y, title, bold=True, size=10.5, w=self.cw)
+        self.text(x, y, title, bold=True, size=self.ev_size, w=self.cw)
         relay = v["ind_rel"] == "R"
-        ly = y + 14.0
+        ly = y + self.ev_size + 3.5
         self.text(x + self.x_lane, ly, "Lane", bold=True, size=7.0, align="c")
         self.text(x + self.x_name, ly, "Team" if relay else "Name", bold=True, size=7.0)
         self.text(x + self.x_sch, ly, "Relay" if relay else "School", bold=True, size=7.0)
@@ -148,7 +152,7 @@ class _Ref3:
         self.text(x + self.inf_x(v), ly, "Infraction", bold=True, size=7.0)
         self.c.setLineWidth(0.8)
         self.c.line(x, self.H - (ly + 9.0), x + self.cw, self.H - (ly + 9.0))
-        self.y += EV_H
+        self.y += EV_H + (self.ev_size - 10.5)
 
     def inf_x(self, v):
         return self.x_code + self.ncodes(v) * (self.w_code + 3.0) + 3.0
@@ -157,10 +161,10 @@ class _Ref3:
         relay = v["ind_rel"] == "R"
         aths, teams = self.m["athletes"], self.m["teams"]
         x, rh, nc, xi = self.x0, (self.row_r if relay else self.row_i), self.ncodes(v), self.inf_x(v)
-        self.text(x, self.y + 1.0, f"Heat {hi + 1} of {nheats}", bold=True, size=8.5)
+        self.text(x, self.y + 1.0, f"Heat {hi + 1} of {nheats}", bold=True, size=self.heat_size)
         self.layout.setdefault(self.page, []).append({"event": v["no"], "heat": hi + 1,
                                                       "lanes": {str(ln + 1): e["key"] for ln, e in enumerate(lanes) if e}})
-        y = self.y + HEAT_LBL
+        y = self.y + self.heat_lbl
         for j, e in enumerate(lanes):
             bh = rh - 3.0
             self.c.setStrokeGray(0.8)
@@ -208,7 +212,7 @@ class _Ref3:
                 self.new_page()
             elif not self.packed:
                 self.new_page()
-            elif self.y + EV_H + first > self.bottom:
+            elif self.y + EV_H + (self.ev_size - 10.5) + first > self.bottom:
                 self.next_col()
             self.ev_header(v)
             for hi, lanes in enumerate(heats):

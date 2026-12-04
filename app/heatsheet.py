@@ -679,9 +679,15 @@ class _Timer(_Sheet):
         dr = Drawing(sz, sz, transform=[sz / (b[2] - b[0]), 0, 0, sz / (b[3] - b[1]), 0, 0])
         dr.add(w)
         renderPDF.draw(dr, self.c, 30.0, PAGE_H - 62.0)
-        self.text(84.0, 30.0, f"Lane {self.lane} timers:", bold=True, size=8.0)
-        self.text(84.0, 40.0, "scan to enter your", size=8.0)
-        self.text(84.0, 50.0, "watch time by phone", size=8.0)
+        # big and plain, with an arrow at this code: the page-ID code in the other corner is not for timers
+        p = self.c.beginPath()
+        p.moveTo(84.0, PAGE_H - 37.0)
+        p.lineTo(96.0, PAGE_H - 29.0)
+        p.lineTo(96.0, PAGE_H - 45.0)
+        p.close()
+        self.c.drawPath(p, stroke=0, fill=1)
+        self.text(100.0, 28.0, "SCAN THIS CODE", bold=True, size=15.0)
+        self.text(100.0, 46.0, f"Lane {self.lane} timers: enter your watch times by phone", size=9.0)
 
     def new_page(self):
         if self.page:
@@ -692,6 +698,9 @@ class _Timer(_Sheet):
             self.draw_qr()
         if self.tag:
             draw_id_qr(self.c, f"{self.tag}|{self.page}", PAGE_W - 18.0 - 44.0, 6.0, PAGE_H)
+            if self.qr and self.lane:
+                self.text(PAGE_W - 18.0 - 48.0, 22.0, "Office use -", size=6.5, align="r")
+                self.text(PAGE_W - 18.0 - 48.0, 30.0, "don't scan", size=6.5, align="r")
         mt = self.m["meet"]
         try:
             d = dt.date.fromisoformat(mt["start"])

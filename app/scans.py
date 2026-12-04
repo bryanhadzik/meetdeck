@@ -55,6 +55,81 @@ def update(d: Path, fn):
         return out
 
 
+# ---------------- the QR code on MeetDeck's printouts ----------------
+# Each referee program page carries "MD1|<meet id>|R|<print stamp>|<page>". What every printing put on each page
+# (event, heat, lane -> entry) is kept in <meet>/prints/<stamp>.json, so a scan maps to exactly what was printed.
+def save_print(d: Path, stamp: str, layout: dict):
+    p = d / "prints"
+    p.mkdir(exist_ok=True)
+    (p / f"{stamp}.json").write_text(json.dumps(layout))
+    for old in sorted(p.glob("*.json"))[:-60]:          # keep the newest 60 printings
+        old.unlink()
+
+
+def load_print(d: Path, stamp: str) -> dict:
+    try:
+        return json.loads((d / "prints" / f"{Path(stamp).name}.json").read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def _page_images(data: bytes, ext: str, dpi=300):
+    """Each page of a scan as a PIL image (PDFs rendered with pdfium)."""
+    from PIL import Image
+    if ext == ".pdf":
+        import pypdfium2 as pdfium
+        doc = pdfium.PdfDocument(data)
+        try:
+            for i in range(min(len(doc), 40)):
+                yield doc[i].render(scale=dpi / 72).to_pil()
+        finally:
+            doc.close()
+        return
+    im = Image.open(io.BytesIO(data))
+    for i in range(min(getattr(im, "n_frames", 1), 40)):
+        im.seek(i)
+        yield im.copy()
+
+
+def qr_tags(data: bytes, ext: str) -> dict:
+    """{page number (1-based): {meet, kind, stamp, page}} for every page whose MeetDeck QR code can be read."""
+    out = {}
+    try:
+        import zxingcpp
+    except ImportError:
+        return out
+    try:
+        for n, im in enumerate(_page_images(data, ext), 1):
+            # the code sits in the top right corner: read just that corner first (faster, and works on rough scans)
+            im = im.convert("L")
+            if im.size[0] < 2000:          # a low-resolution scan: enlarge so the small code has enough pixels
+                im = im.resize((im.size[0] * 2, im.size[1] * 2))
+            w, h = im.size
+            found = None
+            for box in ((int(w * 0.6), 0, w, int(h * 0.3)), (0, 0, w, h)):
+                for b in zxingcpp.read_barcodes(im.crop(box)):
+                    t = b.text or ""
+                    if t.startswith("MD1|"):
+                        found = t
+                        break
+                if found:
+                    break
+            if found:
+                parts = found.split("|")
+                if len(parts) >= 5:
+                    out[n] = {"meet": parts[1], "kind": parts[2], "stamp": parts[3], "page": int(parts[4]) if parts[4].isdigit() else 0}
+    except Exception as x:
+        print("scan QR:", x)
+    return out
+
+
+def meet_of(data: bytes, name: str) -> str:
+    """The meet a scanned file's QR codes point to ('' when none can be read)."""
+    tags = qr_tags(data, Path(name).suffix.lower())
+    meets = {t["meet"] for t in tags.values()}
+    return meets.pop() if len(meets) == 1 else ""
+
+
 def add(d: Path, data: bytes, name: str, source: str) -> dict:
     ext = Path(name).suffix.lower()
     if ext not in EXTS:
@@ -62,7 +137,8 @@ def add(d: Path, data: bytes, name: str, source: str) -> dict:
     sid = time.strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(2)
     (_dir(d) / f"{sid}{ext}").write_bytes(data)
     rec = {"id": sid, "name": name, "ext": ext, "bytes": len(data), "source": source,
-           "received": time.strftime("%Y-%m-%d %H:%M:%S"), "status": "new", "pages": [], "error": ""}
+           "received": time.strftime("%Y-%m-%d %H:%M:%S"), "status": "new", "pages": [], "error": "",
+           "qr": {str(k): v for k, v in qr_tags(data, ext).items()}}
     update(d, lambda idx: idx["scans"].append(rec))
     return rec
 
@@ -169,7 +245,14 @@ def read(d: Path, sid: str, key: str, model: str = ""):
         update(d, fn)
     mark(status="reading", error="")
     try:
-        content = _content(path_of(d, rec), rec["ext"]) + [{"type": "text", "text": _codes_hint() + "\n\nReport every page of this scan."}]
+        hint = ""
+        for pn, t in sorted((rec.get("qr") or {}).items(), key=lambda x: int(x[0])):
+            lay = (load_print(d, t["stamp"]).get("pages") or {}).get(str(t["page"])) or []
+            if lay:
+                hint += f"\nScan page {pn} is printed page {t['page']}: " + ", ".join(f"event {x['event']} heat {x['heat']}" for x in lay) + "."
+        if hint:
+            hint = "\n\nThe QR codes on the pages say what was printed on them - use these event and heat numbers:" + hint
+        content = _content(path_of(d, rec), rec["ext"]) + [{"type": "text", "text": _codes_hint() + hint + "\n\nReport every page of this scan."}]
         r = claude_api.call(key, content, model=model, max_tokens=16000, system=SYSTEM, timeout=240, tool=TOOL)
         pages = (r.get("data") or {}).get("pages") or []
         mark(status="done", pages=pages, model=r.get("model"), read_at=time.strftime("%Y-%m-%d %H:%M:%S"),
@@ -193,15 +276,20 @@ def _event(m, no):
     return None
 
 
-def check(m: dict, idx: dict) -> list:
+def check(m: dict, idx: dict, d: Path | None = None) -> list:
     """Each scan with what it read, checked against the meet: per heat, the finish order next to the order of the
     times, and each DQ next to the swimmer and what the meet already has."""
     out = []
     marks = idx.get("marks") or {}
     for s in idx["scans"]:
         pages = []
+        qr = s.get("qr") or {}
         for p in s.get("pages") or []:
             heats = []
+            tag = qr.get(str(p.get("page")))
+            printed = []
+            if tag and d is not None:
+                printed = (load_print(d, tag["stamp"]).get("pages") or {}).get(str(tag["page"])) or []
             for h in p.get("heats") or []:
                 v = _event(m, h.get("event"))
                 hh = {"event": h.get("event"), "heat": h.get("heat"), "note": h.get("note") or "", "found": bool(v)}
@@ -212,6 +300,15 @@ def check(m: dict, idx: dict) -> list:
                 hh["label"] = meetdb.ev_label(m, v["ptr"])
                 ents = [e for e in m["entries"] if e["event"] == v["ptr"] and e.get("heat") == h.get("heat") and not e.get("scr")]
                 by_lane = {e["lane"]: e for e in ents}
+                pr = next((x for x in printed if str(x["event"]) == str(h.get("event")) and x["heat"] == h.get("heat")), None)
+                if pr:                      # lanes as they were printed: the swimmer the referee saw in that lane
+                    keyed = {e["key"]: e for e in m["entries"] if e["event"] == v["ptr"] and not e.get("scr")}
+                    moved = {int(ln): keyed[k] for ln, k in pr["lanes"].items() if k in keyed}
+                    if moved and any(e.get("heat") != h.get("heat") or e.get("lane") != ln for ln, e in moved.items()):
+                        hh["moved"] = True
+                    if moved:
+                        by_lane = moved
+                        ents = list(moved.values())
                 if not ents:
                     hh["problem"] = f"Event {h.get('event')} has no heat {h.get('heat')}"
                 # finish order: the referee's lanes against the lanes in time order (DQs with a time still swam)
@@ -267,7 +364,9 @@ def check(m: dict, idx: dict) -> list:
                     dqs.append(dd)
                 hh["dqs"] = dqs
                 heats.append(hh)
-            pages.append({"page": p.get("page"), "kind": p.get("kind"), "note": p.get("note") or "", "heats": heats})
+            pages.append({"page": p.get("page"), "kind": p.get("kind"), "note": p.get("note") or "", "heats": heats,
+                          "printed": {"stamp": tag["stamp"], "page": tag["page"]} if tag else None})
         out.append({**{k: s.get(k) for k in ("id", "name", "ext", "bytes", "source", "received", "status", "error", "model", "read_at")},
+                    "qr_pages": len(qr),
                     "pages": pages})
     return out[::-1]                       # newest first

@@ -15,7 +15,7 @@ python3 -c "import zipfile;zipfile.ZipFile('windows/cache/python-$PY-embed-win32
 # packages: Windows 32-bit wheels for Python 3.12, unpacked straight into site-packages
 docker run --rm -v "$PWD/windows/cache:/w" python:3.12-slim sh -c \
   "pip download -q --dest /w/wheels --platform win32 --python-version 3.12 --implementation cp --abi cp312 --only-binary=:all: \
-   'fastapi==0.115.*' 'uvicorn==0.32.*' 'python-multipart==0.0.*' 'reportlab==4.2.*' tzdata 'pypdf==5.*' pyodbc pystray pillow pyserial colorama certifi"
+   'fastapi==0.115.*' 'uvicorn==0.32.*' 'python-multipart==0.0.*' 'reportlab==4.2.*' tzdata 'pypdf==5.*' pyodbc pystray pillow pyserial colorama certifi zxing-cpp pypdfium2"
 SP="$B/MeetDeck/python/Lib/site-packages"
 mkdir -p "$SP"
 for w in windows/cache/wheels/*.whl; do python3 -c "import zipfile,sys;zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])" "$w" "$SP"; done

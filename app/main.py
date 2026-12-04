@@ -4256,7 +4256,10 @@ def db_report(mid: str, kind: str, download: int = 0, lane: int = 0):
     elif kind in ("referee3a", "referee3b", "referee3c"):
         import referee3
         v = kind[-1].upper()
-        pdf, label = referee3.referee3_pdf(m, licensee, v), f"referee program {v} - {referee3.VARIANTS[v][5]}"
+        stamp, layout = time.strftime("%y%m%d%H%M%S"), {}
+        pdf = referee3.referee3_pdf(m, licensee, v, tag=f"MD1|{d.name}|R|{stamp}", layout=layout)
+        label = f"referee program {v} - {referee3.VARIANTS[v][5]}"
+        scans.save_print(d, stamp, {"kind": kind, "pages": layout})
     elif kind in ("results", "results-splits"):
         try:
             m["records_broken"] = _records_broken(d, m)
@@ -5224,7 +5227,7 @@ def scans_list(mid: str):
     db = _dbfile(d)
     idx = scans.load(d)
     m = meetdb.load(db) if db.exists() else {"events": [], "entries": [], "athletes": {}, "teams": {}}
-    return {**_scan_state(mid), "scans": scans.check(m, idx)}
+    return {**_scan_state(mid), "scans": scans.check(m, idx, d)}
 
 
 @app.post("/api/meets/{mid}/scans/setup")
@@ -5313,12 +5316,12 @@ def _scan_watch():
         try:
             st = _settings()
             folder, mid = st.get("scan_folder"), st.get("scan_meet")
-            if not folder or not mid or not Path(folder).is_dir():
+            if not folder or not Path(folder).is_dir():
                 continue
             try:
-                d = _dir(mid)
+                d = _dir(mid) if mid else None       # no meet set to receive: only scans whose QR names their meet
             except HTTPException:
-                continue
+                d = None
             seen = json.loads(SCAN_SEEN.read_text()) if SCAN_SEEN.exists() else {}
             since = float(st.get("scan_since") or 0)
             changed = False
@@ -5333,10 +5336,20 @@ def _scan_watch():
                     sizes[str(f)] = stt.st_size
                     continue
                 try:
-                    rec = scans.add(d, f.read_bytes(), f.name, "folder")
-                    _dblog(d, f"Scan received: {f.name}", "scan")
+                    data = f.read_bytes()
+                    to = d
+                    qm = scans.meet_of(data, f.name)          # the printout's QR says which meet it's from
+                    if qm and qm != mid and (DATA / qm).is_dir():
+                        to = DATA / qm
+                    if to is None:
+                        seen[str(f)] = sig
+                        changed = True
+                        continue
+                    rec = scans.add(to, data, f.name, "folder")
+                    _dblog(to, f"Scan received: {f.name}" + (" (matched to this meet by its QR code)" if to is not d else ""), "scan")
+                    d_read = to
                     if st.get("claude_key") and st.get("scan_auto_read", True):
-                        scans.read_async(d, rec["id"], st["claude_key"], st.get("claude_model") or "")
+                        scans.read_async(d_read, rec["id"], st["claude_key"], st.get("claude_model") or "")
                 except Exception as x:
                     print("scan import:", f, x)
                 seen[str(f)] = sig

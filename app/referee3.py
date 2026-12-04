@@ -31,8 +31,10 @@ GAP = 10.0
 
 
 class _Ref3:
-    def __init__(self, m, licensee, printed, variant):
+    def __init__(self, m, licensee, printed, variant, tag=None):
         self.m, self.licensee, self.printed = m, licensee, printed
+        self.tag = tag                  # "MD1|<meet>|R|<stamp>": a QR on every page so a scan can be matched to it
+        self.layout = {}                # page -> [{event, heat, lanes: {lane: entry key}}] as printed
         self.size, self.ncols, self.packed, self.row_i, self.row_r, self.label = VARIANTS[variant]
         self.W, self.H = self.size
         self.reg, self.bold = _fonts()
@@ -76,15 +78,30 @@ class _Ref3:
         self.c.rect(x, self.H - top - h, w, h, stroke=1, fill=0)
 
     # ---- pages and columns ----
+    def stamp_qr(self):
+        """Small QR in the top right corner: which meet, which printing, which page."""
+        if not self.tag or not self.page:
+            return
+        from reportlab.graphics.barcode.qr import QrCodeWidget
+        from reportlab.graphics.shapes import Drawing
+        from reportlab.graphics import renderPDF
+        sz = 46.0
+        w = QrCodeWidget(f"{self.tag}|{self.page}", barLevel="M")
+        b = w.getBounds()
+        dr = Drawing(sz, sz, transform=[sz / (b[2] - b[0]), 0, 0, sz / (b[3] - b[1]), 0, 0])
+        dr.add(w)
+        renderPDF.draw(dr, self.c, self.W - M - sz + 4.0, self.H - 4.0 - sz)
+
     def new_page(self):
         if self.page:
+            self.stamp_qr()
             self.c.showPage()
         self.page += 1
         self.col, self.y = 0, HEAD
         mt = self.m["meet"]
         self.text(M, 22.0, self.licensee, size=8.5)
         stamp = f"MeetDeck - {self.printed.strftime('%I:%M %p').lstrip('0')}  {self.printed.month}/{self.printed.day}/{self.printed.year}  Page {self.page}"
-        self.text(self.W - M, 22.0, stamp, size=8.5, align="r")
+        self.text(self.W - M - (50.0 if self.tag else 0.0), 22.0, stamp, size=8.5, align="r")
         try:
             d = dt.date.fromisoformat(mt["start"])
             when = f"{d.month}/{d.day}/{d.year}"
@@ -141,6 +158,8 @@ class _Ref3:
         aths, teams = self.m["athletes"], self.m["teams"]
         x, rh, nc, xi = self.x0, (self.row_r if relay else self.row_i), self.ncodes(v), self.inf_x(v)
         self.text(x, self.y + 1.0, f"Heat {hi + 1} of {nheats}", bold=True, size=8.5)
+        self.layout.setdefault(self.page, []).append({"event": v["no"], "heat": hi + 1,
+                                                      "lanes": {str(ln + 1): e["key"] for ln, e in enumerate(lanes) if e}})
         y = self.y + HEAT_LBL
         for j, e in enumerate(lanes):
             bh = rh - 3.0
@@ -199,16 +218,22 @@ class _Ref3:
                 self.heat(v, hi, len(heats), lanes)
         if not self.page:
             self.new_page()
+        self.stamp_qr()
         self.c.showPage()
         self.c.save()
         return self.buf.getvalue()
 
 
-def referee3_pdf(m, licensee="", variant="A", printed=None) -> bytes:
+def referee3_pdf(m, licensee="", variant="A", printed=None, tag=None, layout=None) -> bytes:
+    """tag: QR prefix for each page; layout: a dict filled with what each page printed (for reading scans)."""
     if printed is None:
         try:
             from zoneinfo import ZoneInfo
             printed = dt.datetime.now(ZoneInfo("America/Denver"))
         except Exception:
             printed = dt.datetime.now()
-    return _Ref3(m, licensee, printed, variant).render()
+    r = _Ref3(m, licensee, printed, variant, tag)
+    pdf = r.render()
+    if layout is not None:
+        layout.update(r.layout)
+    return pdf

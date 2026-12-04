@@ -1553,7 +1553,25 @@ function scoreBtn(v) {
   if (st.status === "scored") return `<button class="ghost small" data-score="${v.ptr}" title="Scored. Score again (e.g. after a correction)">Rescore</button> ` + un;
   if (st.status === "stale") return `<button class="small" data-score="${v.ptr}" style="background:var(--err);color:#fff" title="Times, DQs or scratches changed since this race was scored">Rescore event</button> ` + un;
   if (st.status === "timed") return `<button class="small" data-score="${v.ptr}" title="${esc(name)}">Score event</button> `;
-  return `<button class="ghost small" disabled title="Every lane needs a time, DQ or no-show first">Score event</button> `;
+  const why = scoreMissing(v);
+  return `<span title="${esc(why)}" style="cursor:help;display:inline-block"><button class="ghost small" disabled style="pointer-events:none">Score event</button></span> `;
+}
+// Why an event can't be scored yet: which heats/lanes still need a time, DQ or no-show.
+function scoreMissing(v) {
+  const all = evEntries(v.ptr).filter(e => !e.scr);
+  const act = all.filter(e => e.heat && e.lane);
+  if (!all.length) return "No swimmers entered in this event.";
+  const out = [];
+  const unseeded = all.length - act.length;
+  if (unseeded) out.push(`${unseeded} swimmer${unseeded > 1 ? "s have" : " has"} no heat or lane yet`);
+  const heats = [...new Set(act.map(e => e.heat))].sort((a, b) => a - b);
+  for (const h of heats) {
+    const ents = act.filter(e => e.heat === h), open = ents.filter(e => !resolved(e)).sort((a, b) => a.lane - b.lane);
+    if (!open.length) continue;
+    if (open.length === ents.length) out.push(`Heat ${h}: not swum yet (no times)`);
+    else out.push(`Heat ${h}: lane${open.length > 1 ? "s" : ""} ${open.map(e => e.lane).join(", ")} need${open.length > 1 ? "" : "s"} a time, DQ or no-show`);
+  }
+  return out.length ? "Can't score yet:\n" + out.join("\n") : "Every lane needs a time, DQ or no-show first";
 }
 function addEntryForm(v) {
   const box = $("#addEntry"); box.classList.toggle("hidden");

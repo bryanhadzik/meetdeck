@@ -4035,7 +4035,7 @@ def _pub_watch():
             if not mid:                     # after a restart: the meet the phone page is showing
                 url = _pub_url(st)
                 mid = (public_results.live_meet(url) or {}).get("id") if url else None
-            if not mid or not _dir(mid).exists() or not _dbfile(_dir(mid)).exists():
+            if not mid or mid in RESTORING or not _dir(mid).exists() or not _dbfile(_dir(mid)).exists():
                 continue
             sent = _meta(_dir(mid)).get("pub_sig")
             if sent and _doc_sig(_public_doc(mid, stream=False), PUB_VOLATILE) != sent:
@@ -5968,6 +5968,9 @@ def backup_delete(name: str):
     return {"ok": True}
 
 
+RESTORING = set()
+
+
 def _bk_restore(data: bytes, mode: str, label: str) -> dict:
     """mode 'replace': the meet with the backup's id is backed up, then replaced. 'copy': restored as a new meet.
     A backup of a meet that no longer exists comes back under its own id either way."""
@@ -5982,8 +5985,24 @@ def _bk_restore(data: bytes, mode: str, label: str) -> dict:
         if cur and cur.exists():
             if mode == "replace":
                 with_bk = bk_mod.make(cur, BK_ROOT, "restore", _version())
-                _sh.rmtree(cur)
-                new = bk_mod.restore(data, DATA, mid)
+                RESTORING.add(mid)          # the auto-publish / backup loops leave this meet alone meanwhile
+                try:
+                    # Windows: the open meet database can't be deleted - close it, then move the old folder aside in
+                    # one step (never half-deleted), and only then unpack the backup
+                    aside = DATA / f".old-{mid}-{int(time.time())}"
+                    for i in range(20):
+                        meetdb.close(_dbfile(cur))
+                        try:
+                            cur.rename(aside)
+                            break
+                        except OSError:
+                            time.sleep(0.5)
+                    else:
+                        raise HTTPException(409, "The meet's files are in use - close it on any open page and try again")
+                    new = bk_mod.restore(data, DATA, mid)
+                    _sh.rmtree(aside, ignore_errors=True)
+                finally:
+                    RESTORING.discard(mid)
             else:
                 with_bk = None
                 new = bk_mod.restore(data, DATA, secrets.token_hex(4), rename=f"{man.get('name') or 'Meet'} (restored copy)")

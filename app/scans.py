@@ -471,7 +471,9 @@ def check(m: dict, idx: dict, d: Path | None = None) -> list:
                         st = (e.get("stat") or "").strip()
                         dd.update(key=e["key"], who=meetdb.who(m, e), time=e.get("time") or 0,
                                   meet_dq=(e.get("dq") or "").upper() if st in ("Q", "F", "D") else "", meet_ns=st == "R")
-                        if dd["meet_dq"] and (dd["meet_dq"] == code or not code):   # the meet already has this DQ
+                        # the meet already has this DQ: same code, or the referee wrote no code / something that
+                        # isn't a DQ code (a misread, or a number of their own) - the code in the results stands
+                        if dd["meet_dq"] and (dd["meet_dq"] == code or not code or not dd["code_ok"]):
                             dd["already"] = True
                     dqs.append(dd)
                 hh["dqs"] = dqs

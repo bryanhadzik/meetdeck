@@ -1672,7 +1672,7 @@ def watches_pdf(m, tol=0.30, licensee="", printed=None, ask=(), rec=(), ok=(), t
     margin = 27.0
     # lane first (the list is in lane order, one block per timer), then event and heat; the watch boxes get the room
     cols = [("Lane", 0.065), ("Event", 0.065), ("Heat", 0.06), ("Swimmer / relay", 0.21), ("Pad", 0.075), ("Button", 0.075),
-            ("Why", 0.08), ("Watch 1", 0.185), ("Watch 2", 0.185)]
+            ("Why", 0.11), ("Watch 1", 0.17), ("Watch 2", 0.17)]
     tw = W - 2 * margin
     widths = [tw * f for _, f in cols]
     head_h, row_h = 16.0, 27.0
@@ -1747,8 +1747,23 @@ def watches_pdf(m, tol=0.30, licensee="", printed=None, ask=(), rec=(), ok=(), t
                 c.setFillGray(0)
             else:
                 c.setFont(reg, 8.5)
-                if i == 6:
-                    c.drawString(x + 3, yb + 10, val[:12])
+                if i == 6:                              # the reason, on two lines when it doesn't fit on one
+                    words, lines_ = val.split(), [""]
+                    for wd in words:
+                        t = (lines_[-1] + " " + wd).strip()
+                        if lines_[-1] and pdfmetrics.stringWidth(t, reg, 8.5) > w - 6 and len(lines_) < 2:
+                            lines_.append(wd)
+                        else:
+                            lines_[-1] = t
+                    fs_ = 8.5
+                    while fs_ > 6 and max(pdfmetrics.stringWidth(t, reg, fs_) for t in lines_) > w - 6:
+                        fs_ -= 0.5
+                    c.setFont(reg, fs_)
+                    if len(lines_) == 1:
+                        c.drawString(x + 3, yb + 10, lines_[0])
+                    else:
+                        c.drawString(x + 3, yb + 15, lines_[0])
+                        c.drawString(x + 3, yb + 5.5, lines_[1])
                 else:
                     c.drawCentredString(x + w / 2, yb + 10, val)
             x += w

@@ -951,14 +951,16 @@ function scCompare(q, codeHtml, act, settled) {
   else if (st === "R") { res = `<span class="badge">No show</span>`; resDq = true; }
   else res = e.time ? `<b style="color:var(--ok)">Swam</b> <span class="mono">${esc(fmt(e.time))}</span>${e.place ? ` &middot; ${e.place}${["th","st","nd","rd"][e.place % 10 > 3 || [11,12,13].includes(e.place % 100) ? 0 : e.place % 10]}` : ""}` : `<span class="muted">no result yet</span>`;
   const same = resDq && (!q.code || (e && (e.dq || "").toUpperCase() === q.code));
-  const mark = q.problem ? "" : same ? `<span style="color:var(--ok);font-weight:700" title="The results agree with the referee">&#10003; match</span>`
-    : settled ? `<span class="muted">&ne;</span>` : `<span style="color:var(--err);font-weight:700" title="The referee marked a DQ the results don't have">&ne; differs</span>`;
-  const bg = same || settled ? "" : "background:var(--err-bg);";
+  // referee's mark over the results', the box green when they agree, red when they don't (plain once dealt with)
+  const bg = q.problem ? "" : same ? "background:var(--ok-bg);" : settled ? "" : "background:var(--err-bg);";
   const ref = `<span class="badge dq">DQ</span> ${codeHtml}${q.infraction ? ` <span>"${esc(q.infraction)}"</span>` : ""}${q.unsure && !settled ? ` <span class="badge" title="Hard to read - check the scan">check the scan</span>` : ""}`;
-  return `<table style="width:100%;font-size:13px;margin:4px 0 2px;border-collapse:separate;border-spacing:0;${bg}border-radius:6px">
-    <tr class="muted" style="font-size:11.5px"><td style="padding:3px 8px;width:24%">Lane ${q.lane}</td><td style="padding:3px 8px;width:30%">Referee marked</td><td style="padding:3px 8px;width:6%"></td><td style="padding:3px 8px;width:26%">Results have</td><td></td></tr>
-    <tr><td style="padding:2px 8px 5px"><b>${esc(q.who || "")}</b></td><td style="padding:2px 8px 5px">${ref}</td><td style="padding:2px 8px 5px;white-space:nowrap">${mark}</td>
-      <td style="padding:2px 8px 5px">${res}</td><td style="padding:2px 8px 5px;text-align:right;white-space:nowrap">${act}</td></tr></table>`;
+  const lbl = `class="muted" style="padding:3px 8px;font-size:11.5px;white-space:nowrap;width:1%"`;
+  return `<table style="width:100%;font-size:13px;margin:4px 0 2px;border-collapse:separate;border-spacing:0;${bg}border-radius:6px"
+    title="${same ? "The results agree with the referee" : "The results don't match the referee's sheet"}">
+    <tr><td rowspan="2" style="padding:3px 8px;width:22%;vertical-align:middle"><span class="muted" style="font-size:11.5px">Lane ${q.lane}</span><br><b>${esc(q.who || "")}</b></td>
+      <td ${lbl}>Referee marked</td><td style="padding:3px 8px">${ref}</td>
+      <td rowspan="2" style="padding:3px 8px;text-align:right;white-space:nowrap;vertical-align:middle">${act}</td></tr>
+    <tr><td ${lbl}>Results have</td><td style="padding:3px 8px 5px">${res}</td></tr></table>`;
 }
 // the lane's line from the Events page under a referee's DQ: times, place, status, and DQ / No show / DFS
 function scRaceLine(key) {

@@ -863,7 +863,7 @@ function scByEvent() {
     if (!evs.has(k)) evs.set(k, {no: h.event, label: h.label || `Event ${h.event}`, heats: new Map()});
     const ev = evs.get(k); if (h.label) ev.label = h.label;
     if (!ev.heats.has(h.heat)) ev.heats.set(h.heat, []);
-    ev.heats.get(h.heat).push({sheet: scSheetName(s), sid: s.id, name: s.name, ext: s.ext, page: p.page, h});
+    ev.heats.get(h.heat).push({sheet: scSheetName(s), sid: s.id, name: s.name, ext: s.ext, page: p.page, kind: p.kind, h});
   }
   const order = [...evs.values()].sort((x, y) => (+x.no || 999) - (+y.no || 999));
   const out = order.map(ev => {
@@ -878,9 +878,15 @@ function scHeatAll(hn, reads) {
   const wrote = live.filter(r => (r.h.finish && r.h.finish.verdict !== "none") || (r.h.dqs || []).length);
   if (!wrote.length) return "";                           // nothing written on any sheet for this heat (or no such heat)
   const n = reads.length, row = (inner, bad) => `<div style="font-size:13px;margin:4px 0;padding:4px 8px;border-radius:6px;${bad ? "background:var(--err-bg)" : ""}">${inner}</div>`;
-  const files = reads.map(r => `<a class="scprev" data-scprev="${r.sid}" data-ext="${esc(r.ext || "")}" data-page="${r.page || 1}" href="/api/meets/${MID}/scans/${r.sid}/file" target="_blank" rel="noopener"
-      style="font-size:12px;margin-left:8px">${esc(r.name)}</a>`).join("");
-  let out = `<div style="margin-top:6px;border-top:1px solid var(--line);padding-top:5px"><span style="font-size:13px;font-weight:600">Heat ${hn}</span>${files}`;
+  // the sheets for this heat, by kind: Referee, then Timer (then anything else), each as "Sheet N" (hover: preview)
+  const link = r => `<a class="scprev" data-scprev="${r.sid}" data-ext="${esc(r.ext || "")}" data-page="${r.page || 1}" href="/api/meets/${MID}/scans/${r.sid}/file"
+      target="_blank" rel="noopener" title="${esc(r.name)}" style="font-size:12px;margin-right:8px">Sheet ${esc(r.sheet)}</a>`;
+  const seen = new Set(), uniq = reads.filter(r => { const k = r.sid + ":" + r.page; if (seen.has(k)) return false; seen.add(k); return true; });
+  const col = (lab, rs, w) => `<div style="width:${w}px"><span class="muted" style="font-size:11.5px;margin-right:6px">${lab}</span>${rs.length ? rs.map(link).join("") : `<span class="muted" style="font-size:12px">&ndash;</span>`}</div>`;
+  const other = uniq.filter(r => r.kind !== "referee" && r.kind !== "timer");
+  const files = `<div class="row" style="gap:18px;align-items:baseline;flex-wrap:wrap;margin-left:14px">` + col("Referee", uniq.filter(r => r.kind === "referee"), 250)
+    + col("Timer", uniq.filter(r => r.kind === "timer"), 380) + (other.length ? col("Other", other, 200) : "") + `</div>`;
+  let out = `<div style="margin-top:6px;border-top:1px solid var(--line);padding-top:5px"><div class="row" style="align-items:baseline;gap:0"><span style="font-size:13px;font-weight:600;width:56px">Heat ${hn}</span>${files}</div>`;
   // finish order: one line when every sheet agrees with the times
   const fins = wrote.filter(r => r.h.finish && r.h.finish.verdict !== "none");
   const agree = fins.filter(r => r.h.finish.verdict === "agree"), differ = fins.filter(r => r.h.finish.verdict === "differs");

@@ -17,12 +17,13 @@ from heatsheet import _blocks, _fonts, _name, event_title
 
 VARIANTS = {
     #     page size        cols  packed  row   relay row  label
-    "A": (landscape(letter), 1, False, 19.0, 33.0, "landscape, one event per page"),
+    "A": (landscape(letter), 1, False, 23.5, 44.0, "landscape, one event per page"),
     "B": (landscape(letter), 2, True, 15.5, 25.0, "landscape, events share pages"),
     "C": (letter, 1, True, 14.0, 23.0, "portrait, compact"),
 }
 # event title size, heat label size, heat label height
-TEXT = {"A": (13.0, 10.5, 15.0)}
+TEXT = {"A": (15.0, 13.0, 18.0)}
+SCALE = {"A": 1.3}      # DQ A never fits more than two heats a page: everything drawn this much bigger to fill it
 TEXT_DEFAULT = (10.5, 8.5, 12.0)
 M = 18.0            # page margin
 GUT = 18.0          # between columns
@@ -40,6 +41,8 @@ class _Ref3:
         self.layout = {}                # page -> [{event, heat, lanes: {lane: entry key}}] as printed
         self.size, self.ncols, self.packed, self.row_i, self.row_r, self.label = VARIANTS[variant]
         self.ev_size, self.heat_size, self.heat_lbl = TEXT.get(variant, TEXT_DEFAULT)
+        self.k = k = SCALE.get(variant, 1.0)
+        self.fin_h = FIN_H * k
         self.W, self.H = self.size
         self.reg, self.bold = _fonts()
         self.buf = io.BytesIO()
@@ -50,14 +53,14 @@ class _Ref3:
         self.bottom = self.H - 22.0
         wide = self.ncols == 1
         # x offsets inside a column
-        self.x_lane = 10.0
-        self.x_name = 22.0
-        self.w_name = 150.0 if wide else 116.0
+        self.x_lane = 10.0 * k
+        self.x_name = 22.0 * k
+        self.w_name = (150.0 if wide else 116.0) * k
         self.x_sch = self.x_name + self.w_name + 6.0
-        self.w_sch = 64.0 if wide else 46.0
+        self.w_sch = (64.0 if wide else 46.0) * k
         self.x_dq = self.x_sch + self.w_sch + 6.0
-        self.x_code = self.x_dq + 16.0
-        self.w_code = 28.0 if wide else 26.0
+        self.x_code = self.x_dq + 16.0 * k
+        self.w_code = (28.0 if wide else 26.0) * k
 
     # ---- drawing helpers (top measured from the top of the page) ----
     def fit(self, s, w, bold, size):
@@ -139,7 +142,7 @@ class _Ref3:
         return 2 if (v.get("stroke") or "").upper() == "E" else 1
 
     def heat_h(self, lanes, relay):
-        return self.heat_lbl + len(lanes) * (self.row_r if relay else self.row_i) + 4.0 + FIN_H + GAP
+        return self.heat_lbl + len(lanes) * (self.row_r if relay else self.row_i) + 4.0 + self.fin_h + GAP
 
     def ev_header(self, v, cont=False):
         x, y = self.x0, self.y
@@ -148,15 +151,16 @@ class _Ref3:
         self.text(x, y, title, bold=True, size=self.ev_size, w=self.cw)
         relay = v["ind_rel"] == "R"
         ly = y + self.ev_size + 3.5
-        self.text(x + self.x_lane, ly, "Lane", bold=True, size=7.0, align="c")
-        self.text(x + self.x_name, ly, "Team" if relay else "Name", bold=True, size=7.0)
-        self.text(x + self.x_sch, ly, "Relay" if relay else "School", bold=True, size=7.0)
-        self.text(x + self.x_dq + 5.5, ly, "DQ", bold=True, size=7.0, align="c")
-        self.text(x + self.x_code, ly, "Codes" if self.ncodes(v) == 2 else "Code", bold=True, size=7.0)
-        self.text(x + self.inf_x(v), ly, "Infraction", bold=True, size=7.0)
+        hs, k = 7.0 * self.k, self.k
+        self.text(x + self.x_lane, ly, "Lane", bold=True, size=hs, align="c")
+        self.text(x + self.x_name, ly, "Team" if relay else "Name", bold=True, size=hs)
+        self.text(x + self.x_sch, ly, "Relay" if relay else "School", bold=True, size=hs)
+        self.text(x + self.x_dq + 5.5 * k, ly, "DQ", bold=True, size=hs, align="c")
+        self.text(x + self.x_code, ly, "Codes" if self.ncodes(v) == 2 else "Code", bold=True, size=hs)
+        self.text(x + self.inf_x(v), ly, "Infraction", bold=True, size=hs)
         self.c.setLineWidth(0.8)
-        self.c.line(x, self.H - (ly + 9.0), x + self.cw, self.H - (ly + 9.0))
-        self.y += EV_H + (self.ev_size - 10.5)
+        self.c.line(x, self.H - (ly + 9.0 * k), x + self.cw, self.H - (ly + 9.0 * k))
+        self.y += EV_H + (self.ev_size - 10.5) + 7.0 * (self.k - 1)
 
     def inf_x(self, v):
         return self.x_code + self.ncodes(v) * (self.w_code + 3.0) + 3.0
@@ -175,40 +179,42 @@ class _Ref3:
             self.c.setLineWidth(0.35)
             self.c.line(x, self.H - (y + rh), x + self.cw, self.H - (y + rh))
             self.c.setStrokeGray(0)
-            self.text(x + self.x_lane, y + 2.5, str(j + 1), bold=True, size=9.5, align="c")
-            self.box(x + self.x_dq, y + 2.0, 11.0, 11.0)
+            sc = self.k
+            self.text(x + self.x_lane, y + 2.5 * sc, str(j + 1), bold=True, size=9.5 * sc, align="c")
+            self.box(x + self.x_dq, y + 2.0 * sc, 11.0 * sc, 11.0 * sc)
             for k in range(nc):
                 self.box(x + self.x_code + k * (self.w_code + 3.0), y + 1.5, self.w_code, bh)
             self.box(x + xi, y + 1.5, self.cw - xi, bh)
             if e:
                 if relay:
                     tm = teams.get(e["team"], {})
-                    self.text(x + self.x_name, y + 2.5, tm.get("short") or tm.get("abbr") or tm.get("name") or "", size=9.0, w=self.w_name)
-                    self.text(x + self.x_sch, y + 2.5, e.get("ltr") or "", size=9.0)
+                    self.text(x + self.x_name, y + 2.5, tm.get("short") or tm.get("abbr") or tm.get("name") or "", size=9.0 * sc, w=self.w_name)
+                    self.text(x + self.x_sch, y + 2.5, e.get("ltr") or "", size=9.0 * sc)
                     legs = [aths.get(a) for a in (e.get("legs") or [])[:4]] + [None] * 4
                     lw = (self.w_name + self.w_sch) / 2
                     big = rh >= 30                      # roomier rows (DQ A): bigger legs, spaced to fit inside the row
-                    lsz, l0, lstep = (7.2, 12.5, 9.0) if big else (6.3, 12.0, 6.6)
+                    lsz, l0, lstep = (7.2 * sc, 9.0 + 6.0 * sc, 10.0 * sc) if big else (6.3, 12.0, 6.6)
                     for k in range(4):
                         if legs[k]:
                             self.text(x + self.x_name + (k % 2) * lw, y + l0 + (k // 2) * lstep, f"{k + 1}) {_name(legs[k])}", size=lsz, w=lw - 3)
                 else:
                     a_ = aths.get(e["ath"], {})
                     tm = teams.get(a_.get("team"), {})
-                    self.text(x + self.x_name, y + 2.5, _name(a_), size=9.0, w=self.w_name)
-                    self.text(x + self.x_sch, y + 3.0, tm.get("short") or tm.get("abbr") or tm.get("name") or "", size=7.5, w=self.w_sch)
+                    self.text(x + self.x_name, y + 2.5 * sc, _name(a_), size=9.0 * sc, w=self.w_name)
+                    self.text(x + self.x_sch, y + 3.0 * sc, tm.get("short") or tm.get("abbr") or tm.get("name") or "", size=7.5 * sc, w=self.w_sch)
             y += rh
         # order of finish: the referee writes the lane in each place's box
         y += 4.0
-        self.text(x, y + 1.0, "Finish", bold=True, size=7.5)
-        self.text(x, y + 9.5, "(lane)", size=6.0)
+        sc = self.k
+        self.text(x, y + 1.0, "Finish", bold=True, size=7.5 * sc)
+        self.text(x, y + 9.5 * sc, "(lane)", size=6.0 * sc)
         n = len(lanes)
-        bx = x + 30.0
-        bw = min(30.0, (self.cw - 30.0) / max(n, 1) - 3.0)
+        bx = x + 30.0 * sc
+        bw = min(30.0 * sc, (self.cw - 30.0 * sc) / max(n, 1) - 3.0)
         for k in range(n):
-            self.box(bx + k * (bw + 3.0), y, bw, FIN_H, lw=0.9)
-            self.text(bx + k * (bw + 3.0) + 1.5, y + 1.2, ("1st", "2nd", "3rd")[k] if k < 3 else f"{k + 1}th", size=5.0)
-        self.y = y + FIN_H + GAP
+            self.box(bx + k * (bw + 3.0), y, bw, self.fin_h, lw=0.9)
+            self.text(bx + k * (bw + 3.0) + 1.5, y + 1.2, ("1st", "2nd", "3rd")[k] if k < 3 else f"{k + 1}th", size=5.0 * self.k)
+        self.y = y + self.fin_h + GAP
 
     def render(self):
         for v, heats in _blocks(self.m):
@@ -218,7 +224,7 @@ class _Ref3:
                 self.new_page()
             elif not self.packed:
                 self.new_page()
-            elif self.y + EV_H + (self.ev_size - 10.5) + first > self.bottom:
+            elif self.y + EV_H + (self.ev_size - 10.5) + 7.0 * (self.k - 1) + first > self.bottom:
                 self.next_col()
             self.ev_header(v)
             for hi, lanes in enumerate(heats):

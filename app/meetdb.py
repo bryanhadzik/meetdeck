@@ -509,6 +509,7 @@ def op_heat_results(m, ptr, heat, lanes, overwrite=True):
     ptr, heat = int(ptr), int(heat)
     ents = {e["lane"]: e for e in m["entries"] if e["event"] == ptr and e["heat"] == heat and not e["scr"] and e["lane"]}
     ops, override, done, ns, dq, skipped, used = [], {}, 0, [], [], [], []      # ns: lanes with no time (watch list)
+    nshand, nsclash = [], []            # no-shows marked by hand that were kept; of those, lanes the console timed
     for ln in lanes:
         e = ents.get(int(ln["lane"]))
         if not e:
@@ -537,6 +538,13 @@ def op_heat_results(m, ptr, heat, lanes, overwrite=True):
             stat = kept
             if kept == "F":             # DFS: no official time, but keep what the pads and buttons caught
                 final = 0
+        noshow_hit = False
+        if kept == "R":                 # a no-show marked by hand stays too (the console just has an empty lane)
+            noshow_hit = bool(final)
+            stat, final = "R", 0
+            nshand.append(e["lane"])
+            if noshow_hit:
+                nsclash.append(e["lane"])
         # keep every time the console and the timers gave, so the official time can be changed later:
         # each button in Fin_back1-3 (the console's backup when it sent no buttons), both watches
         btns = [float(b) for b in (ln.get("buttons") or []) if b][:3] or ([backup] if backup else [])
@@ -553,7 +561,7 @@ def op_heat_results(m, ptr, heat, lanes, overwrite=True):
                 row.update({"Ath_no": e["ath"]} if e["kind"] == "I" else {"Relay_no": e["relay"], "Team_ltr": e["ltr"]})
                 ops.append({"op": "insert", "table": "Split", "row": row})
         done += 1
-        (dq if stat in ("Q", "D") else [] if stat == "F" else ns if not final else []).append(e["lane"])
+        (dq if stat in ("Q", "D") else [] if stat in ("F", "R") else ns if not final else []).append(e["lane"])
     if not done:
         raise ValueError("No entered lanes in that heat matched the console's lanes" + (" (all already have results)" if skipped else ""))
     ops += places_ops(m, ptr, override)
@@ -562,6 +570,10 @@ def op_heat_results(m, ptr, heat, lanes, overwrite=True):
         msg += f", no time in lane {', '.join(map(str, ns))} (on the watch list)"
     if dq:
         msg += f", DQ lane {', '.join(map(str, dq))}"
+    if nshand:
+        msg += f", no-show kept in lane {', '.join(map(str, nshand))}"
+    if nsclash:
+        msg += f" (CHECK lane {', '.join(map(str, nsclash))}: marked no-show but the console has a time)"
     if used:
         msg += "; used " + ", ".join(used)
     if skipped:

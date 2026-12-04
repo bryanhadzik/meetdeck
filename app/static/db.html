@@ -845,6 +845,8 @@ async function renderScans() {
   if (SC.folder_ok && SC.receiving) w.push(`<span style="color:var(--ok)">Watching ${esc(SC.folder)} - scans saved there show up here in a few seconds.</span>`);
   if (SC.other_meet) w.push(`<span class="muted">New scans are going to another meet right now.</span>`);
   $("#scWarn").innerHTML = w.join(" ");
+  const pv = $("#scPrevBox");
+  if (pv && pv.style.display === "block") return;          // don't redraw under an open preview
   $("#scList").innerHTML = SC.scans.length ? scByEvent() + scFiles() : `<div class="muted">No scans yet.</div>`;
 }
 const scTime = t => t ? fmt(t) : "";
@@ -860,7 +862,7 @@ function scByEvent() {
     if (!evs.has(k)) evs.set(k, {no: h.event, label: h.label || `Event ${h.event}`, heats: new Map()});
     const ev = evs.get(k); if (h.label) ev.label = h.label;
     if (!ev.heats.has(h.heat)) ev.heats.set(h.heat, []);
-    ev.heats.get(h.heat).push({sheet: scSheetName(s), sid: s.id, h});
+    ev.heats.get(h.heat).push({sheet: scSheetName(s), sid: s.id, name: s.name, ext: s.ext, page: p.page, h});
   }
   const order = [...evs.values()].sort((x, y) => (+x.no || 999) - (+y.no || 999));
   const out = order.map(ev => {
@@ -875,7 +877,9 @@ function scHeatAll(hn, reads) {
   const wrote = live.filter(r => (r.h.finish && r.h.finish.verdict !== "none") || (r.h.dqs || []).length);
   if (!wrote.length) return "";                           // nothing written on any sheet for this heat (or no such heat)
   const n = reads.length, row = (inner, bad) => `<div style="font-size:13px;margin:4px 0;padding:4px 8px;border-radius:6px;${bad ? "background:var(--err-bg)" : ""}">${inner}</div>`;
-  let out = `<div style="margin-top:6px;border-top:1px solid var(--line);padding-top:5px"><span style="font-size:13px;font-weight:600">Heat ${hn}</span> <span class="muted" style="font-size:12px">${n} sheet${n > 1 ? "s" : ""}</span>`;
+  const files = reads.map(r => `<a class="scprev" data-scprev="${r.sid}" data-ext="${esc(r.ext || "")}" data-page="${r.page || 1}" href="/api/meets/${MID}/scans/${r.sid}/file" target="_blank" rel="noopener"
+      style="font-size:12px;margin-left:8px">${esc(r.name)}</a>`).join("");
+  let out = `<div style="margin-top:6px;border-top:1px solid var(--line);padding-top:5px"><span style="font-size:13px;font-weight:600">Heat ${hn}</span>${files}`;
   // finish order: one line when every sheet agrees with the times
   const fins = wrote.filter(r => r.h.finish && r.h.finish.verdict !== "none");
   const agree = fins.filter(r => r.h.finish.verdict === "agree"), differ = fins.filter(r => r.h.finish.verdict === "differs");
@@ -913,6 +917,26 @@ function scHeatAll(hn, reads) {
   }
   return out + `</div>`;
 }
+// hover a sheet's file name: the scan fills 95% of the screen (click opens it in a new tab)
+let scPrevT = null;
+function scPrevShow(a) {
+  let box = $("#scPrevBox");
+  if (!box) {
+    box = document.createElement("div"); box.id = "scPrevBox";
+    box.style.cssText = "position:fixed;left:2.5vw;top:2.5vh;width:95vw;height:95vh;z-index:9999;background:#fff;border:2px solid #555;border-radius:8px;box-shadow:0 8px 40px rgba(0,0,0,.6);pointer-events:none;overflow:hidden";
+    document.body.appendChild(box);
+  }
+  const url = `/api/meets/${MID}/scans/${a.dataset.scprev}/file`, pdf = (a.dataset.ext || "").toLowerCase() === ".pdf";
+  if (box.dataset.src !== url) {
+    box.dataset.src = url;
+    box.innerHTML = pdf ? `<iframe src="${url}#page=${a.dataset.page}&toolbar=0&navpanes=0&view=Fit" style="width:100%;height:100%;border:0"></iframe>`
+                        : `<img src="${url}" style="width:100%;height:100%;object-fit:contain">`;
+  }
+  box.style.display = "block";
+}
+function scPrevHide() { const box = $("#scPrevBox"); if (box) box.style.display = "none"; }
+document.addEventListener("mouseover", e => { const a = e.target.closest && e.target.closest("[data-scprev]"); if (a) { clearTimeout(scPrevT); scPrevT = setTimeout(() => scPrevShow(a), 150); } });
+document.addEventListener("mouseout", e => { const a = e.target.closest && e.target.closest("[data-scprev]"); if (a) { clearTimeout(scPrevT); scPrevHide(); } });
 function scFinishDiff(f) {
   const n = Math.max(f.ref.length, f.times.length), rows = [];
   for (let i = 0; i < n; i++) {

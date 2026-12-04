@@ -5327,7 +5327,15 @@ def scans_list(mid: str):
     db = _dbfile(d)
     idx = scans.load(d)
     m = meetdb.load(db) if db.exists() else {"events": [], "entries": [], "athletes": {}, "teams": {}}
-    return {**_scan_state(mid), "scans": scans.check(m, idx, d)}
+    meets = []
+    for x in DATA.iterdir() if DATA.is_dir() else []:
+        try:
+            mt = _meta(x)
+            meets.append({"id": x.name, "name": mt.get("name", x.name), "date": mt.get("date", "")})
+        except Exception:
+            pass
+    meets.sort(key=lambda x: x["date"], reverse=True)
+    return {**_scan_state(mid), "scans": scans.check(m, idx, d), "meets": meets[:20]}
 
 
 @app.post("/api/meets/{mid}/scans/setup")
@@ -5566,6 +5574,73 @@ def _scan_tidy_old(folder: str):
                 print("scan tidy old:", f, x)
 
 
+_TODAY_MEET = {"at": 0.0, "day": "", "mid": None}
+
+
+def _today_meet():
+    """The one (non-test) meet dated today, or None (none, or more than one). Looked up at most once a minute."""
+    day = time.strftime("%Y-%m-%d")
+    if _TODAY_MEET["day"] == day and time.time() - _TODAY_MEET["at"] < 60:
+        return _TODAY_MEET["mid"]
+    found = []
+    for d in DATA.iterdir() if DATA.is_dir() else []:
+        try:
+            meta = _meta(d)
+        except Exception:
+            continue
+        if meta.get("date") == day and not _is_test(meta):
+            found.append(d.name)
+    _TODAY_MEET.update(at=time.time(), day=day, mid=found[0] if len(found) == 1 else None)
+    return _TODAY_MEET["mid"]
+
+
+def _scan_receiver(st: dict):
+    """The meet new scans without a MeetDeck QR go to. "Receive scans" is set per meet and easily left on an earlier
+    meet: when it points at a meet that isn't today's and one meet is dated today, today's meet takes over (and the
+    setting moves with it, so the Scans panel shows it)."""
+    mid = st.get("scan_meet") or ""
+    today = _today_meet()
+    if today and mid != today:
+        try:
+            old = _meta(_dir(mid)) if mid else {}
+        except HTTPException:
+            old = {}
+        if old.get("date") != time.strftime("%Y-%m-%d"):
+            st2 = _settings()
+            st2["scan_meet"] = today
+            _write_settings(st2)
+            _dblog(_dir(today), "Scans now come to this meet (today's meet)"
+                   + (f" - they were set to go to {old.get('name') or mid}" if mid else ""), "scan")
+            return today
+    return mid
+
+
+@app.post("/api/meets/{mid}/scans/{sid}/move")
+def scans_move(mid: str, sid: str, body: dict):
+    """{to: meet id}: a scan that came into the wrong meet goes to the right one (and is read again there)."""
+    d, to = _dir(mid), _dir(str(body.get("to") or ""))
+    if to == d:
+        return scans_list(mid)
+    rec = next((x for x in scans.load(d)["scans"] if x["id"] == sid), None)
+    if not rec:
+        raise HTTPException(404, "No such scan")
+    data = scans.path_of(d, rec).read_bytes()
+    new = scans.add(to, data, rec.get("original_name") or rec["name"], rec.get("source") or "folder")
+    if rec.get("src_path"):
+        scans.update(to, lambda idx, rid=new["id"], p=rec["src_path"]: [x.update(src_path=p) for x in idx["scans"] if x["id"] == rid])
+    scans.update(d, lambda idx: idx["scans"].__setitem__(slice(None), [x for x in idx["scans"] if x["id"] != sid]))
+    try:
+        scans.path_of(d, rec).unlink()
+    except OSError:
+        pass
+    _dblog(d, f"Scan {rec['name']} moved to {_meta(to).get('name', to.name)}", "scan")
+    _dblog(to, f"Scan received: {rec.get('original_name') or rec['name']} (moved from {_meta(d).get('name', d.name)})", "scan")
+    st = _settings()
+    if st.get("claude_key") and st.get("scan_auto_read", True):
+        scans.read_async(to, new["id"], st["claude_key"], st.get("claude_model") or "")
+    return scans_list(mid)
+
+
 def _scan_watch():
     """Every few seconds: new files in the scanner's folder go into the meet set to receive them (copied - the
     scanner's own files are left alone), and are read if the Claude key is set."""
@@ -5575,7 +5650,8 @@ def _scan_watch():
         _t.sleep(4)
         try:
             st = _settings()
-            folder, mid = st.get("scan_folder"), st.get("scan_meet")
+            folder = st.get("scan_folder")
+            mid = _scan_receiver(st) if folder else st.get("scan_meet")
             if not tidied:
                 tidied = True
                 if folder and Path(folder).is_dir():

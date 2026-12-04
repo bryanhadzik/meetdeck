@@ -1069,7 +1069,10 @@ function renderDbHeats(box) {
     if (!ents.length) return "";
     const hn = [...new Set(ents.map(e => e.heat))].sort((a, b) => a - b), nh = hn.length, spare = Math.max(...hn) + 1;
     const showSpare = pick && pick.event === v.ptr, heats = showSpare ? [...hn, spare] : hn;
-    return `<div class="ev"><h4>#${v.no}${esc(v.ltr || "")} ${esc(v.label)} <span class="muted" style="font-weight:400">· ${nh} heat${nh > 1 ? "s" : ""}</span></h4><div class="heats">` +
+    const gaps = []; for (let h = 1; h < Math.max(...hn); h++) if (!hn.includes(h)) gaps.push(h);
+    return `<div class="ev"><h4>#${v.no}${esc(v.ltr || "")} ${esc(v.label)} <span class="muted" style="font-weight:400">· ${nh} heat${nh > 1 ? "s" : ""}</span></h4>` +
+      (gaps.length ? `<div class="issue" style="margin:4px 0;font-size:13px">Heat ${gaps.join(", ")} ${gaps.length > 1 ? "are" : "is"} empty. <button class="ghost small" data-dbclose="${v.ptr}">Remove empty heats</button> to renumber the rest (do it before printing).</div>` : "") +
+      `<div class="heats">` +
       heats.map(h => `<table${h === spare && showSpare ? ' style="opacity:.8;border-style:dashed"' : ""}><tr><th colspan="4">${h === spare && showSpare ? "New heat " + h : `Heat ${h} of ${nh}`}</th></tr>` +
         Array.from({length: lanes}, (_, i) => i + 1).map(l => {
           const e = ents.find(x => x.heat === h && x.lane === l);
@@ -1086,15 +1089,19 @@ function renderDbHeats(box) {
   $("#hpCount").textContent = q ? `${hits} match${hits === 1 ? "" : "es"}` : `${act.length} entries in heats`;
 }
 document.addEventListener("click", async ev => {
-  const row = ev.target.closest("[data-dbpick],[data-dbto],[data-dbcancel]");
+  const row = ev.target.closest("[data-dbpick],[data-dbto],[data-dbcancel],[data-dbclose]");
   if (!row) return;
   ev.preventDefault();
   const d = row.dataset;
+  if (d.dbclose) {
+    try { const r = await api(`/api/meets/${M.id}/db/op`, J("POST", {op: "close_heats", args: {ptr: +d.dbclose}})); DBH = {id: M.id, m: r.model}; } catch (x) { alert(x.message); }
+    renderHeatSheet(); return;
+  }
   if (d.dbcancel) { DBH_PICK = null; renderHeatSheet(); return; }
   if (d.dbpick) { DBH_PICK = d.dbpick; renderHeatSheet(); return; }
   if (d.dbto) {
     const [key, h, l] = d.dbto.split("|");
-    try { const r = await api(`/api/meets/${M.id}/db/op`, J("POST", {op: "move", args: {key, heat: +h, lane: +l}})); DBH = {id: M.id, m: r.model}; } catch (x) { alert(x.message); }
+    try { const r = await api(`/api/meets/${M.id}/db/op`, J("POST", {op: "move", renumber: true, args: {key, heat: +h, lane: +l}})); DBH = {id: M.id, m: r.model}; } catch (x) { alert(x.message); }
     DBH_PICK = null; renderHeatSheet();
   }
 });

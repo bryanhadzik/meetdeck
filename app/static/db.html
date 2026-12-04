@@ -1495,7 +1495,7 @@ function renderEvent() {
   }
   const topHeat = Math.max(0, ...heats);
   const gaps = Array.from({length: topHeat}, (_, i) => i + 1).filter(h => !heats.includes(h));
-  if (gaps.length) html += `<div class="issue" style="margin:6px 0">Heat ${gaps.join(", ")} ${gaps.length > 1 ? "are" : "is"} empty. Move swimmers into ${gaps.length > 1 ? "them" : "it"}, or <button class="ghost small" data-closeheats="${v.ptr}">Remove empty heats</button> to renumber.</div>`;
+  if (gaps.length) html += `<div class="issue" style="margin:6px 0">Heat ${gaps.join(", ")} ${gaps.length > 1 ? "are" : "is"} empty. Kept so the heat numbers on printed sheets still match - move swimmers into ${gaps.length > 1 ? "them" : "it"} if needed. To renumber, use Set up meet before printing.</div>`;
   const swumHeat = h => act.some(e => e.heat >= h && (e.time || (e.stat || "").trim() || +e.pad > 0 || +e.backup > 0));
   for (const h of Array.from({length: topHeat}, (_, i) => i + 1)) {
     const inHeat = act.filter(e => e.heat === h);

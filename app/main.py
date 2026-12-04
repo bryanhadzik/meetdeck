@@ -346,6 +346,19 @@ def _state(d: Path) -> dict:
         else:                       # seeded meet (NFHS 5-3): by time only, no team lanes
             seed_lanes, seed_info = _standard_seed_meet(entries, seed_out, min_heat, set(combo_lanes))
     seed_moved = _apply_seed_moves(meta.get("seed_moves", {}), entries, seed_out, seed_lanes, combo_lanes)
+    lane_cost = None            # team lanes that leave lanes open: heats that costs against seeding by time
+    if plan and order and len(plan) < POOL_LANES:
+        try:
+            _, by_team = (seed_lanes, seed_info) if (preseed and seed_info) else seed_meet(
+                entries, seed_out, plan, min_heat, skip=set(combo_lanes), strict=bool(meta.get("strict_lanes")))
+            _, by_time = _standard_seed_meet(entries, seed_out, min_heat, set(combo_lanes))
+            tm = {x["event_no"]: len(x["heats"]) for x in by_time}
+            lane_cost = {"open": [n for n in range(1, POOL_LANES + 1) if not any(p["lane"] == n for p in plan)],
+                         "team_heats": sum(len(x["heats"]) for x in by_team), "time_heats": sum(tm.values()),
+                         "events": [{"no": x["event_no"], "event": x["event"], "team": len(x["heats"]), "time": tm.get(x["event_no"], 0)}
+                                    for x in by_team if len(x["heats"]) > tm.get(x["event_no"], 0)]}
+        except Exception as x:
+            print("lane cost:", x)
     nt, started, db_teams = len(order), False, []
     if _dbfile(d).exists():
         try:
@@ -377,7 +390,7 @@ def _state(d: Path) -> dict:
             "combo_lanes": {k: list(v) for k, v in combo_lanes.items()},
             "preseed": preseed, "min_heat": min_heat, "seed_info": seed_info, "seed_exh_last": bool(meta.get("seed_exh_last")),
             "seed_lanes": {k: list(v) for k, v in seed_lanes.items()}, "seed_moved": sorted(seed_moved),
-            "lane_plan": plan or []}
+            "lane_plan": plan or [], "lane_cost": lane_cost}
 
 
 @app.get("/")

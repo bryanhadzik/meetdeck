@@ -99,6 +99,7 @@ def _blocks(m):
     return out
 
 
+RELAY_TAIL = 19.5     # a relay's second line of swimmers sits this far under its lane line
 REC_ROW = 9.4         # one record line under the event title
 
 
@@ -136,6 +137,8 @@ def _height(v, heats, recs=0):
                 y += 28.1 if (relay and prev) else ROW
             prev = e
         last = y
+    if relay and heats and heats[-1] and heats[-1][-1]:
+        last += RELAY_TAIL                  # the last relay's swimmer names hang below its lane line
     return last + GAP_AFTER
 
 
@@ -318,6 +321,8 @@ class _Sheet:
                         self.text(c + 99.8, y, a_["grade"], w=13)
                     self.text(c + 114.0, y, teams.get(a_.get("team"), {}).get("abbr", ""), w=40)
                     self.text(c + 180.0, y, _seed(e), align="r")
+        if relay and b > a and heats[b - 1] and heats[b - 1][-1]:
+            y += RELAY_TAIL                   # keep the next event clear of the last relay's swimmer names
         self.y = y + GAP_AFTER
 
     def team_scores(self):

@@ -826,8 +826,12 @@ function render() {
 let SC = null;
 async function scLoad() { try { SC = await api(`/api/meets/${MID}/scans`); } catch (e) { SC = null; } scBadge(); return SC; }
 function scBadge() {
-  const n = !SC ? 0 : SC.scans.reduce((a, s) => a + s.pages.reduce((b, p) => b + p.heats.reduce((c, h) =>
-    c + (h.dqs || []).filter(q => !q.state && !q.already && q.key).length + (h.finish && h.finish.verdict === "differs" ? 1 : 0), 0), 0), 0);
+  const todo = new Set();                 // the same DQ on two referees' sheets counts once
+  if (SC) for (const s of SC.scans) for (const p of s.pages) for (const h of p.heats) {
+    for (const q of h.dqs || []) if (!q.state && !q.already && q.key) todo.add(`${h.event}|${h.heat}|${q.lane}|${q.code}`);
+    if (h.finish && h.finish.verdict === "differs") todo.add(`${s.id}|${h.event}|${h.heat}|order`);
+  }
+  const n = todo.size;
   $("#scanBadge").textContent = n; $("#scanBadge").classList.toggle("hidden", !n);
 }
 async function renderScans() {
@@ -841,61 +845,94 @@ async function renderScans() {
   if (SC.folder_ok && SC.receiving) w.push(`<span style="color:var(--ok)">Watching ${esc(SC.folder)} - scans saved there show up here in a few seconds.</span>`);
   if (SC.other_meet) w.push(`<span class="muted">New scans are going to another meet right now.</span>`);
   $("#scWarn").innerHTML = w.join(" ");
-  $("#scList").innerHTML = SC.scans.length ? SC.scans.map(scCard).join("") : `<div class="muted">No scans yet.</div>`;
+  $("#scList").innerHTML = SC.scans.length ? scByEvent() + scFiles() : `<div class="muted">No scans yet.</div>`;
 }
 const scTime = t => t ? fmt(t) : "";
-function scCard(s) {
-  const st = {new: "waiting to be read", reading: "reading…", done: "read", error: "couldn't read"}[s.status] || s.status;
-  const head = `<div class="row" style="gap:8px;align-items:center;flex-wrap:wrap"><b>${esc(s.name)}</b><span class="muted" style="font-size:12px">${esc(s.received)}</span>
-    <span class="badge">${st}</span><span class="grow"></span>
-    <a class="ghost small" href="/api/meets/${MID}/scans/${s.id}/file" target="_blank" rel="noopener">View scan</a>
-    ${s.status === "reading" ? "" : `<button class="ghost small" data-scread="${s.id}">${s.status === "done" ? "Read again" : "Read"}</button>`}</div>`;
-  const err = s.error ? `<div style="color:var(--err);font-size:13px;margin-top:4px">${esc(s.error)}</div>` : "";
-  const body = s.pages.map(p => {
-    const hs = p.heats.map(scHeat).join("");
-    const pn = `<div class="muted" style="font-size:12px;margin-top:8px">Page ${p.page}${p.kind && p.kind !== "referee" ? ` - ${esc(p.kind)}` : ""}${p.note ? ` - ${esc(p.note)}` : ""}</div>`;
-    return pn + (hs || `<div class="muted" style="font-size:12.5px">Nothing to check on this page.</div>`);
-  }).join("");
-  return `<div class="card" style="padding:10px 12px;margin-bottom:12px">${head}${err}${body}</div>`;
+// Every referee sheet's reading, put together by event and heat: two referees' sheets for the same heat show as one.
+function scSheetName(s) {                 // sheets numbered in the order they were scanned
+  const all = [...SC.scans].sort((a, b) => (a.received || "").localeCompare(b.received || ""));
+  return String(all.findIndex(x => x.id === s.id) + 1);
 }
-function scHeat(h) {
-  if (!h.found || h.problem && !h.finish) return `<div style="margin-top:6px;color:var(--warn);font-size:13px">Event ${h.event} heat ${h.heat}: ${esc(h.problem || "not in this meet")}</div>`;
-  const f = h.finish || {}, quiet = f.verdict === "none" && !(h.dqs || []).length;
-  let out = `<div style="margin-top:8px;border-top:1px solid var(--line);padding-top:6px"><b style="font-size:13.5px">${esc(h.label)} - heat ${h.heat}</b>`;
-  if (h.problem) out += ` <span style="color:var(--warn);font-size:12.5px">${esc(h.problem)}</span>`;
-  if (quiet) return out + ` <span class="muted" style="font-size:12.5px">- nothing written</span></div>`;
-  // finish order
-  if (f.verdict === "agree") out += `<div class="okbox" style="margin:5px 0;font-size:13px;padding:5px 10px">&#10003; Referee's finish order matches the times: lanes ${f.ref.map(r => r.lane).join(", ")}</div>`;
-  else if (f.verdict === "no_times") out += `<div style="font-size:13px;margin:5px 0">Referee's finish order: lanes ${f.ref.map(r => r.lane + (r.unsure ? "?" : "")).join(", ")} <span class="muted">(no times in yet to check)</span></div>`;
-  if (f.verdict === "agree" && (f.untimed || []).length) out += `<div class="muted" style="font-size:12.5px">Lane ${f.untimed.join(", ")} has no time yet.</div>`;
-  else if (f.verdict === "differs") {
-    const n = Math.max(f.ref.length, f.times.length), rows = [];
-    for (let i = 0; i < n; i++) {
-      const r = f.ref[i], t = f.times[i], bad = (f.diffs || []).includes(i), close = (f.close || []).includes(i) || (f.close || []).includes(i - 1);
-      rows.push(`<tr style="${bad ? "background:var(--warn-bg)" : ""}"><td>${i + 1}</td><td><b>${r ? r.lane + (r.unsure ? "?" : "") : ""}</b> <span class="muted">${r ? esc(r.who) : ""}</span></td>
-        <td><b>${t ? t.lane : ""}</b> <span class="muted">${t ? esc(t.who) : ""}</span></td><td style="font-family:Consolas,monospace">${t ? scTime(t.t) : ""}${close && t ? ` <span class="muted" title="Within 0.10 of the next swimmer">close</span>` : ""}</td></tr>`);
-    }
-    out += `<div style="margin:5px 0;font-size:13px;color:var(--warn)"><b>&#9888; Finish order doesn't match the times</b>${(f.empty_lanes || []).length ? ` - the referee wrote lane ${f.empty_lanes.join(", ")}, which has nobody in it` : ""}${(f.untimed || []).length ? ` <span class="muted">(lane ${f.untimed.join(", ")} has no time yet)</span>` : ""}</div>
-      <table class="mini" style="font-size:12.5px;border-collapse:collapse"><tr class="muted"><td>Place</td><td>Referee</td><td>By the times</td><td></td></tr>${rows.join("")}</table>`;
+function scByEvent() {
+  const evs = new Map();
+  for (const s of [...SC.scans].reverse()) for (const p of s.pages) for (const h of p.heats) {
+    const k = String(h.event);
+    if (!evs.has(k)) evs.set(k, {no: h.event, label: h.label || `Event ${h.event}`, heats: new Map()});
+    const ev = evs.get(k); if (h.label) ev.label = h.label;
+    if (!ev.heats.has(h.heat)) ev.heats.set(h.heat, []);
+    ev.heats.get(h.heat).push({sheet: scSheetName(s), sid: s.id, h});
   }
-  // DQs
-  for (const q of h.dqs || []) {
+  const order = [...evs.values()].sort((x, y) => (+x.no || 999) - (+y.no || 999));
+  const out = order.map(ev => {
+    const heats = [...ev.heats.entries()].sort((x, y) => x[0] - y[0]).map(([hn, reads]) => scHeatAll(hn, reads)).filter(Boolean);
+    if (!heats.length) return "";
+    return `<div class="card" style="padding:8px 12px;margin-bottom:10px"><b style="font-size:14.5px">${esc(ev.label)}</b>${heats.join("")}</div>`;
+  }).filter(Boolean);
+  return out.length ? out.join("") : `<div class="muted">Nothing to check yet.</div>`;
+}
+function scHeatAll(hn, reads) {
+  const live = reads.filter(r => r.h.found && !(r.h.problem && !r.h.finish));
+  const wrote = live.filter(r => (r.h.finish && r.h.finish.verdict !== "none") || (r.h.dqs || []).length);
+  if (!wrote.length) return "";                           // nothing written on any sheet for this heat (or no such heat)
+  const n = reads.length, row = (inner, bad) => `<div style="font-size:13px;margin:4px 0;padding:4px 8px;border-radius:6px;${bad ? "background:var(--err-bg)" : ""}">${inner}</div>`;
+  let out = `<div style="margin-top:6px;border-top:1px solid var(--line);padding-top:5px"><span style="font-size:13px;font-weight:600">Heat ${hn}</span> <span class="muted" style="font-size:12px">${n} sheet${n > 1 ? "s" : ""}</span>`;
+  // finish order: one line when every sheet agrees with the times
+  const fins = wrote.filter(r => r.h.finish && r.h.finish.verdict !== "none");
+  const agree = fins.filter(r => r.h.finish.verdict === "agree"), differ = fins.filter(r => r.h.finish.verdict === "differs");
+  if (fins.length && agree.length === fins.length)
+    out += `<div class="okbox" style="margin:4px 0;font-size:12.5px;padding:3px 8px">&#10003; Finish order matches the times${fins.length > 1 ? ` on all ${fins.length} sheets` : ""}: lanes ${agree[0].h.finish.ref.map(r => r.lane).join(", ")}</div>`;
+  else for (const r of fins) {
+    if (r.h.finish.verdict === "agree") out += `<div class="okbox" style="margin:4px 0;font-size:12.5px;padding:3px 8px">&#10003; Sheet ${esc(r.sheet)}: finish order matches the times</div>`;
+    else if (r.h.finish.verdict === "no_times") out += row(`Sheet ${esc(r.sheet)}: finish order lanes ${r.h.finish.ref.map(x => x.lane).join(", ")} <span class="muted">(no times yet)</span>`);
+    else out += row(`Sheet ${esc(r.sheet)}: ${scFinishDiff(r.h.finish)}`, true);
+  }
+  // DQs: the same lane and code on several sheets is one DQ
+  const dqs = new Map();
+  for (const r of wrote) for (const q of r.h.dqs || []) {
+    const k = `${q.lane}|${q.code}|${q.code2}`;
+    if (!dqs.has(k)) dqs.set(k, {q, items: [], sheets: []});
+    const d = dqs.get(k); d.items.push(q.item); d.sheets.push(r.sheet);
+    if (q.state === "applied" || (q.state && !d.q.state)) d.q = q;
+  }
+  for (const d of dqs.values()) {
+    const q = d.q, all = d.items.join(","), settled = q.already || q.state === "applied" || q.state === "dismissed";
     const code = q.code ? `<b>${esc(q.code)}</b>${q.code_ok ? ` <span class="muted">${esc(q.desc || "")}</span>` : ` <span style="color:var(--err)">(not a DQ code)</span>`}` : `<span style="color:var(--warn)">no code written</span>`;
-    const code2 = q.code2 ? ` + <b>${esc(q.code2)}</b>${q.code2_ok ? ` <span class="muted">${esc(q.desc2 || "")}</span>` : ` <span style="color:var(--err)">(not a DQ code)</span>`}` : "";
-    let act = "";
+    const code2 = q.code2 ? ` + <b>${esc(q.code2)}</b>` : "";
+    const where = n > 1 ? `<span class="muted" style="font-size:12px">on ${d.items.length} of ${n} sheets</span>` : "";
+    let act;
     if (q.problem) act = `<span style="color:var(--warn)">${esc(q.problem)}</span>`;
     else if (q.already) act = `<span style="color:var(--ok)">&#10003; already in the meet</span>`;
     else if (q.state === "applied") act = `<span style="color:var(--ok)">&#10003; DQ applied</span>`;
-    else if (q.state === "dismissed") act = `<span class="muted">dismissed</span> <button class="ghost small" data-scmark="${q.item}" data-st="">Undo</button>`;
-    else act = `${q.meet_dq ? `<span style="color:var(--warn)">meet has DQ ${esc(q.meet_dq)}</span> ` : ""}${q.meet_ns ? `<span class="muted">marked no show</span> ` : ""}
-      ${q.code_ok && q.code2_ok ? `<button class="small danger" data-scdq="${q.item}">Apply DQ</button>` : `<button class="small" data-scfix="${q.key}">Enter DQ…</button>`}
-      <button class="ghost small" data-scmark="${q.item}" data-st="dismissed">Dismiss</button>`;
-    out += `<div class="row" style="gap:8px;align-items:center;flex-wrap:wrap;margin:5px 0;font-size:13px;background:var(--err-bg);border-radius:6px;padding:5px 8px">
-      <span>DQ lane <b>${q.lane}</b>${q.who ? ` - ${esc(q.who)}` : ""}</span><span>${code}${code2}</span>
-      ${q.infraction ? `<span>"${esc(q.infraction)}"</span>` : ""}${q.unsure ? `<span class="badge" title="Hard to read - check the scan">check the scan</span>` : ""}
-      <span class="grow"></span>${act}</div>`;
+    else if (q.state === "dismissed") act = `<span class="muted">dismissed</span> <button class="ghost small" data-scmark="${all}" data-st="">Undo</button>`;
+    else act = `${q.meet_dq ? `<span style="color:var(--warn)">meet has DQ ${esc(q.meet_dq)}</span> ` : ""}
+      ${q.code_ok && q.code2_ok ? `<button class="small danger" data-scdq="${all}">Apply DQ</button>` : `<button class="small" data-scfix="${q.key}">Enter DQ…</button>`}
+      <button class="ghost small" data-scmark="${all}" data-st="dismissed">Dismiss</button>`;
+    out += `<div class="row" style="gap:8px;align-items:center;flex-wrap:wrap;margin:4px 0;font-size:13px;border-radius:6px;padding:4px 8px;${settled || q.problem ? "opacity:.75" : "background:var(--err-bg)"}">
+      <span>DQ lane <b>${q.lane}</b>${q.who ? ` - ${esc(q.who)}` : ""}</span><span>${code}${code2}</span>${q.infraction ? `<span>"${esc(q.infraction)}"</span>` : ""}
+      ${where}${q.unsure && !settled ? `<span class="badge" title="Hard to read - check the scan">check the scan</span>` : ""}<span class="grow"></span>${act}</div>`;
   }
   return out + `</div>`;
+}
+function scFinishDiff(f) {
+  const n = Math.max(f.ref.length, f.times.length), rows = [];
+  for (let i = 0; i < n; i++) {
+    const r = f.ref[i], t = f.times[i], bad = (f.diffs || []).includes(i);
+    rows.push(`<tr style="${bad ? "background:var(--warn-bg)" : ""}"><td>${i + 1}</td><td><b>${r ? r.lane + (r.unsure ? "?" : "") : ""}</b> <span class="muted">${r ? esc(r.who) : ""}</span></td>
+      <td><b>${t ? t.lane : ""}</b> <span class="muted">${t ? esc(t.who) : ""}</span></td><td style="font-family:Consolas,monospace">${t ? scTime(t.t) : ""}</td></tr>`);
+  }
+  return `<b style="color:var(--warn)">&#9888; finish order doesn't match the times</b>${(f.empty_lanes || []).length ? ` - lane ${f.empty_lanes.join(", ")} has nobody in it` : ""}
+    <table class="mini" style="font-size:12.5px;border-collapse:collapse;margin-top:3px"><tr class="muted"><td>Place</td><td>Referee</td><td>By the times</td><td></td></tr>${rows.join("")}</table>`;
+}
+function scFiles() {                                       // the scan files themselves, small, at the bottom
+  const rows = SC.scans.map(s => {
+    const st = {new: "waiting to be read", reading: "reading…", done: "read", error: "couldn't read"}[s.status] || s.status;
+    return `<div class="row" style="gap:8px;align-items:center;font-size:12.5px;padding:2px 0"><span>Sheet ${esc(scSheetName(s))}</span><span class="muted">${esc((s.received || "").slice(11, 16))} &middot; ${esc(s.name)}</span>
+      <span class="badge">${st}</span>${s.error ? `<span style="color:var(--err)">${esc(s.error)}</span>` : ""}<span class="grow"></span>
+      <a class="ghost small" href="/api/meets/${MID}/scans/${s.id}/file" target="_blank" rel="noopener">View</a>
+      ${s.status === "reading" ? "" : `<button class="ghost small" data-scread="${s.id}">${s.status === "done" ? "Read again" : "Read"}</button>`}</div>`;
+  }).join("");
+  const busy = SC.scans.some(s => s.status === "reading" || s.status === "new" || s.status === "error");
+  return `<details style="margin-top:6px"${busy ? " open" : ""}><summary class="muted" style="font-size:13px">Scanned sheets (${SC.scans.length})</summary>${rows}</details>`;
 }
 function scFind(item) {
   for (const s of SC.scans) for (const p of s.pages) for (const h of p.heats) for (const q of h.dqs || []) if (q.item === item) return q;
@@ -905,12 +942,12 @@ document.addEventListener("click", async ev => {
   ev.preventDefault();
   try {
     if (b.dataset.scread) { SC = await api(`/api/meets/${MID}/scans/${b.dataset.scread}/read`, J({})); renderScans(); }
-    else if (b.dataset.scmark) { SC = await api(`/api/meets/${MID}/scans/mark`, J({item: b.dataset.scmark, state: b.dataset.st})); renderScans(); }
+    else if (b.dataset.scmark) { for (const it of b.dataset.scmark.split(",")) SC = await api(`/api/meets/${MID}/scans/mark`, J({item: it, state: b.dataset.st})); renderScans(); }
     else if (b.dataset.scdq) {
-      const q = scFind(b.dataset.scdq); if (!q) return;
+      const items = b.dataset.scdq.split(","), q = scFind(items[0]); if (!q) return;
       b.disabled = true;
       await change("dq", {key: q.key, code: q.code, code2: q.code2 || "", keep_time: !q.no_time});
-      SC = await api(`/api/meets/${MID}/scans/mark`, J({item: q.item, state: "applied"})); renderScans();
+      for (const it of items) SC = await api(`/api/meets/${MID}/scans/mark`, J({item: it, state: "applied"})); renderScans();
     } else if (b.dataset.scfix) {                          // a code that isn't on the list: enter it on the Events tab
       const e = M.entries.find(x => x.key === b.dataset.scfix); if (!e) return;
       TAB = "events"; EV = e.event; render();

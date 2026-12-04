@@ -232,6 +232,11 @@ public class Builder {
                 LocalDateTime d = LocalDate.parse(m.getString("date")).atStartOfDay();
                 mu.put("Meet_start", d);
                 mu.put("Meet_end", d);
+                mu.put("Calc_date", d);   // age-up date = the meet date (an old one makes Meet Mobile refuse the meet)
+            }
+            for (String[] kf : new String[][]{{"addr1", "Meet_addr1"}, {"city", "Meet_city"}, {"state", "Meet_state"}, {"zip", "Meet_zip"}}) {
+                Object cur = mc.getCurrentRow() == null ? null : mc.getCurrentRow().get(kf[1]);
+                if (!m.optString(kf[0]).isEmpty() && (cur == null || cur.toString().trim().isEmpty())) putRaw(mu, meet, kf[1], m.getString(kf[0]));
             }
             if (!m.optString("location").isEmpty()) putRaw(mu, meet, "Meet_location", m.getString("location"));
             JSONObject lanes = spec.getJSONObject("lanes");

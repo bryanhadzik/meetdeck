@@ -618,6 +618,14 @@ def build(tpl, spec, out_path) -> dict:
             if m.get("date"):
                 d = dt.datetime.fromisoformat(m["date"][:10])
                 mu["Meet_start"] = mu["Meet_end"] = d
+                mu["Calc_date"] = d          # age-up date = the meet date (an old one makes Meet Mobile refuse the meet)
+            cur = {}
+            names, rows = _rows(p, "Meet")
+            if rows:
+                cur = dict(zip(names, rows[0]))
+            for k, f in (("addr1", "Meet_addr1"), ("city", "Meet_city"), ("state", "Meet_state"), ("zip", "Meet_zip")):
+                if m.get(k) and not str(cur.get(f) or "").strip():      # fill the pool address only where it's blank
+                    put_raw(p, "Meet", mu, f, m[k])
             if m.get("location"):
                 put_raw(p, "Meet", mu, "Meet_location", m["location"])
             lanes = spec["lanes"]

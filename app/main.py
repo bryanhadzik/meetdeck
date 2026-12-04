@@ -2094,7 +2094,8 @@ def _spec(d: Path) -> dict:
         if c["selected"] and c["fits"]:
             for mine, other in ((c["girls_event"], c["boys_event"]), (c["boys_event"], c["girls_event"])):
                 notes[mine] = f"Swims with Ev {other}: G ln {c['girls_lanes']}, B ln {c['boys_lanes']}"[:36]
-    return {"meet": {"name": st["name"], "date": st["date"], "location": st.get("location", "")},
+    pool = POOL_ADDR.get((st.get("location") or "").strip().lower(), {})
+    return {"meet": {"name": st["name"], "date": st["date"], "location": st.get("location", ""), **pool},
             "teams": spec_teams, "athletes": athletes, "entries": entries, "relays": relays,
             "scoring_teams": st["lanes"]["order"],
             "lanes": {"count": int(st["lanes"]["count"]), "plan": st["lane_plan"]},
@@ -2750,6 +2751,11 @@ def hy3_table(order):
     return table_plan(order, POOL_LANES, 1)
 
 
+
+
+# Meet Mobile won't take a meet without a postal code (or with an old age-up date), so built meets get the pool's
+# address when the master has none.
+POOL_ADDR = {"pratt aquatic center": {"addr1": "55 N 200 W", "city": "Tooele", "state": "UT", "zip": "84074"}}
 
 
 def _host_team_nos(d: Path, m: dict) -> list:

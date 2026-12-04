@@ -880,7 +880,7 @@ function scHeatAll(hn, reads) {
   const fins = wrote.filter(r => r.h.finish && r.h.finish.verdict !== "none");
   const agree = fins.filter(r => r.h.finish.verdict === "agree"), differ = fins.filter(r => r.h.finish.verdict === "differs");
   if (fins.length && agree.length === fins.length)
-    out += `<div class="okbox" style="margin:4px 0;font-size:12.5px;padding:3px 8px">&#10003; Finish order matches the times${fins.length > 1 ? ` on all ${fins.length} sheets` : ""}: lanes ${agree[0].h.finish.ref.map(r => r.lane).join(", ")}</div>`;
+    out += `<div class="okbox" style="margin:4px 0;font-size:12.5px;padding:3px 8px">&#10003; Finish order matches the times${fins.length > 1 ? ` on all ${fins.length} sheets` : ""}: lanes ${agree[0].h.finish.ref.map(r => r.lane).join(", ")}${fins.some(r => r.h.finish.swapped_close) ? ` <span class="muted">(close finishes within half a second written in either order)</span>` : ""}</div>`;
   else for (const r of fins) {
     if (r.h.finish.verdict === "agree") out += `<div class="okbox" style="margin:4px 0;font-size:12.5px;padding:3px 8px">&#10003; Sheet ${esc(r.sheet)}: finish order matches the times</div>`;
     else if (r.h.finish.verdict === "no_times") out += row(`Sheet ${esc(r.sheet)}: finish order lanes ${r.h.finish.ref.map(x => x.lane).join(", ")} <span class="muted">(no times yet)</span>`);

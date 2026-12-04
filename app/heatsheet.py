@@ -152,6 +152,8 @@ def draw_id_qr(c, text, x, top, page_h, sz=44.0):
 
 
 class _Sheet:
+    TITLE = "Meet Program"
+
     def __init__(self, m, licensee, printed):
         self.m, self.licensee, self.printed = m, licensee, printed
         self.reg, self.bold = _fonts()
@@ -216,14 +218,17 @@ class _Sheet:
         self.text(18.0, 34.1, self.licensee, size=HSZ)
         stamp = f"MeetDeck - {self.printed.strftime('%I:%M %p').lstrip('0')}  " \
                 f"{self.printed.month}/{self.printed.day}/{self.printed.year}  Page {self.page}"
-        self.text(557.7, 34.1, stamp, size=HSZ, align="r")
+        tag = getattr(self, "tag", None)
+        if tag:                    # page identifier QR top right (referee program): the stamp moves left of it
+            draw_id_qr(self.c, f"{tag}|{self.page}", PAGE_W - 18.0 - 40.0, 6.0, PAGE_H, sz=40.0)
+        self.text(557.7 - (44.0 if tag else 0.0), 34.1, stamp, size=HSZ, align="r")
         try:
             d = dt.date.fromisoformat(mt["start"])
             when = f"{d.month}/{d.day}/{d.year}"
         except Exception:
             when = mt.get("start") or ""
         self.text(PAGE_W / 2, 46.1, f"{mt['name']} - {when}" if when else mt["name"], bold=True, size=HSZ, align="c")
-        self.text(PAGE_W / 2, 57.7, "Meet Program", bold=True, size=HSZ, align="c")
+        self.text(PAGE_W / 2, 57.7, self.TITLE, bold=True, size=HSZ, align="c")
 
     def finish_page(self):
         self.c.setLineWidth(0.5)
@@ -378,6 +383,10 @@ def heat_sheet_pdf(m, licensee="", printed=None, gap_min=None) -> bytes:
 class _Referee(_Sheet):
     BOTTOM = 760.0
 
+    def __init__(self, m, licensee, printed, tag=None):
+        super().__init__(m, licensee, printed)
+        self.tag, self.layout = tag, {}   # tag: page identifier QR (top right); layout: page -> heats/lanes printed
+
     def page_for(self, v, cont=False):
         self.new_page()
         c = 18.0
@@ -422,6 +431,8 @@ class _Referee(_Sheet):
             self.text(18.0, y, "Heat", bold=True, size=HSZ)
             self.text(45.8, y, f"{hi + 1} of {len(heats)}", bold=True, size=HSZ)
             self.text(77.3, y, "Timed Finals", bold=True, size=HSZ)
+            self.layout.setdefault(self.page, []).append({"event": v["no"], "heat": hi + 1,
+                                                          "lanes": {str(ln + 1): e["key"] for ln, e in enumerate(lanes) if e}})
             y += 12.2
             prev = None
             for j, e in enumerate(lanes):
@@ -463,16 +474,20 @@ class _Referee(_Sheet):
         return self.buf.getvalue()
 
 
-def referee_pdf(m, licensee="", printed=None) -> bytes:
+def referee_pdf(m, licensee="", printed=None, tag=None, layout=None) -> bytes:
+    """tag: QR prefix for each page ("MD1|<meet>|R|<stamp>"); layout: a dict filled with what each page printed."""
     if printed is None:
         try:
             from zoneinfo import ZoneInfo
             printed = dt.datetime.now(ZoneInfo("America/Denver"))
         except Exception:
             printed = dt.datetime.now()
-    r = _Referee(m, licensee, printed)
+    r = _Referee(m, licensee, printed, tag=tag)
     r.c.setTitle(f"{m['meet']['name']} - Referee Program")
-    return r.render()
+    out = r.render()
+    if layout is not None:
+        layout.update(r.layout)
+    return out
 
 
 # ---------------- referee program v2: DQ and order of finish ----------------

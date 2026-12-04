@@ -142,9 +142,17 @@ def install() -> dict:
         STATE["busy"] = False
 
 
+BEFORE_EXIT = []        # things to stop before MeetDeck exits for a restart (its child programs)
+
+
 def restart(delay=1.0):
     """Start a fresh MeetDeck (start.py swaps app.new in once this one has exited), then exit."""
     time.sleep(delay)
+    for fn in BEFORE_EXIT:
+        try:
+            fn()
+        except Exception:
+            pass
     pyw = ROOT / "python" / "pythonw.exe"
     exe = str(pyw if pyw.exists() else sys.executable)
     subprocess.Popen([exe, "-X", "utf8", str(ROOT / "start.py"), "--restart"], cwd=str(ROOT),

@@ -930,15 +930,20 @@ def check(m) -> list:
 
 # ---- scoring (NFHS Rule 9 tables, used by UHSAA) ------------------------------
 CHAMP16 = [20, 17, 16, 15, 14, 13, 12, 11, 9, 7, 6, 5, 4, 3, 2, 1]
+CHAMP20 = [24, 21, 20, 19, 18, 17, 16, 15, 14, 13, 11, 9, 8, 7, 6, 5, 4, 3, 2, 1]   # NFHS 20-place table (region invites)
 SCORING = {
     "dual3": {"name": "Dual meet, 3 entries per team (6-4-3-2-1 / 8-4-2)", "ind": [6, 4, 3, 2, 1], "rel": [8, 4, 2], "ind_max": 3, "rel_max": 2},
     "dual2": {"name": "Dual meet, 2 entries per team (4-3-1 / 6-3-1)", "ind": [4, 3, 1], "rel": [6, 3, 1], "ind_max": 2, "rel_max": 1},
     "dual4": {"name": "Dual meet, 4 entries per team (8-6-5-4-3-2-1 / 10-5-3)", "ind": [8, 6, 5, 4, 3, 2, 1], "rel": [10, 5, 3], "ind_max": 4, "rel_max": 2},
     "tri": {"name": "Triangular meet (7-5-4-3-2-1 / 14-10-8-6-4-2)", "ind": [7, 5, 4, 3, 2, 1], "rel": [14, 10, 8, 6, 4, 2], "ind_max": 2, "rel_max": 2},
     "champ": {"name": "Championship / invitational, 16 places (20-17-16...1, relays double)", "ind": CHAMP16, "rel": [p * 2 for p in CHAMP16], "ind_max": 4, "rel_max": 1},
+    "champ20": {"name": "Championship / invitational, 20 places (24-21-20...1, relays double, 2 relays score)", "ind": CHAMP20, "rel": [p * 2 for p in CHAMP20], "ind_max": 4, "rel_max": 2},
     "doubledual": {"name": "Double dual - the host scored against each other team as a dual meet (6-4-3-2-1 / 8-4-2)", "ind": [6, 4, 3, 2, 1], "rel": [8, 4, 2], "ind_max": 3, "rel_max": 2, "pairs": "host"},
     "tripledual": {"name": "Triple dual - every pair of teams scored as a dual meet (6-4-3-2-1 / 8-4-2)", "ind": [6, 4, 3, 2, 1], "rel": [8, 4, 2], "ind_max": 3, "rel_max": 2, "pairs": True},
 }
+
+
+CHAMP_METHODS = ("champ", "champ20")      # championship-style scoring (championship rules: seeding by time, entry caps)
 
 
 def default_scoring(m, kind: str = "dual") -> str:

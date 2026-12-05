@@ -33,7 +33,10 @@
   .row2 { display:flex; gap:8px; margin-top:10px; }
   .row2 button { flex:1; padding:14px; font-size:17px; }
   .msg { min-height:22px; margin-top:8px; text-align:center; font-size:15px; }
-  .msg.photo { color:#fff; background:#c62828; border-radius:10px; padding:10px 12px; font-size:17px; font-weight:700; }
+  .msg.photo { color:#fff; background:#c62828; border-radius:10px; padding:10px 12px; font-size:17px; font-weight:700; }   /* red: the photo failed */
+  .msg.photo.good { background:#1e7d46; }      /* green: read and saved */
+  .msg.photo.check { background:#8a5a00; }     /* amber: read, waiting for the timer to check it */
+  .msg.photo small { display:block; font-size:14px; font-weight:400; margin-top:4px; opacity:.9; }
   .ok { color:var(--acc); } .warn { color:var(--warn); } .err { color:var(--err); }
   .list { margin-top:12px; }
   .list div { display:flex; gap:8px; padding:9px 4px; border-bottom:1px solid var(--line); font-size:14.5px; }
@@ -187,7 +190,7 @@ function show() {
   renderList();
 }
 const phTag = x => { const p = PH[x.key]; if (!p) return "";
-  return {sending: " 📷…", saved: " 📷", check: ' <b style="color:#ff8a80">📷 check</b>', unread: ' <b style="color:#ff8a80">📷 type it</b>',
+  return {sending: " 📷…", saved: ' <span style="color:var(--acc)">📷 ✓</span>', check: ' <b style="color:var(--warn)">📷 check</b>', unread: ' <b style="color:#ff8a80">📷 type it</b>',
           error: ' <b style="color:#ff8a80">📷 not sent</b>'}[p.state] || ""; };
 function renderList() {
   $("#list").innerHTML = D.rows.map((x, i) => `<div data-i="${i}" class="${i === idx ? "cur" : ""}"><span>E${x.evno} H${x.heat}</span>${x.empty ? `<span class="empty">No swimmer</span>` : `<span class="muted">${esc(x.who)}</span>`}<span class="t">${x.empty ? "" : x.stat === "R" ? "NS" : mine(x) ? fmt(mine(x)) : "–"}${phTag(x)}</span></div>`).join("");
@@ -283,9 +286,9 @@ function phShow(r) {            // the current heat's photo, if it has one
   $("#phQ").textContent = phPending() ? `📷 ${phPending()} sending` : "";
   if (!p || digits) { box.className = "msg"; box.innerHTML = ""; return; }
   if (p.state === "sending") { box.className = "msg"; box.textContent = "📷 Photo sending - the time is filled in when it's read"; }
-  else if (p.state === "saved") { box.className = "msg ok"; box.innerHTML = `📷 Saved <b>${esc(p.read)}</b> from the photo ✓`; }
+  else if (p.state === "saved") { box.className = "msg photo good"; box.innerHTML = `📷 Saved <span style="font-size:24px">${esc(p.read)}</span> from the photo ✓<small>If your watch says something else, type the right time and Save.</small>`; }
   else if (p.state === "check") {
-    box.className = "msg photo";
+    box.className = "msg photo check";
     box.innerHTML = `📷 Read <span style="font-size:24px">${esc(p.read)}</span>` + (p.note ? ` (${esc(p.note)})` : "") + (p.why ? ` - not saved: ${esc(p.why)}` : "")
       + ` - check it matches your watch<button id="phSave" class="pri" style="display:block;width:100%;margin-top:10px;font-size:20px;padding:14px">Save ${esc(p.read)}</button>`;
     $("#phSave").onclick = () => { digits = p.read.replace(/\D/g, ""); show(); $("#save").click(); };

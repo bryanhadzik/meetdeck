@@ -2290,6 +2290,24 @@ $("#aoRules").innerHTML = aoTip("entries");
 $("#aoSeed").innerHTML = aoTip("seeding");
 // ---- send results ----
 let SEND = null;
+// one click: the results PDF, the coaches' zip, and one Team Manager results zip per team, as separate downloads
+async function downloadAllFiles(btn) {
+  const base = `/api/meets/${M.id}`, txt = btn.textContent;
+  btn.disabled = true; btn.textContent = "Downloading…";
+  try {
+    const st = await api(`${base}/db`);
+    const teams = Object.values((st.model || {}).teams || {}).sort((a, b) => (a.name || "").localeCompare(b.name || ""));
+    const urls = [`${base}/db/report/results.pdf?download=1`, `${base}/send/coaches.zip`,
+                  ...teams.map(t => `${base}/db/export/hy3?team=${encodeURIComponent(t.no)}`)];
+    for (const u of urls) {
+      const a = document.createElement("a"); a.href = u; a.download = ""; a.style.display = "none";
+      document.body.appendChild(a); a.click(); a.remove();
+      await new Promise(r => setTimeout(r, 900));          // spaced out so the browser takes each one
+    }
+  } catch (e) { alert("Download all failed: " + (e.message || e)); }
+  finally { btn.disabled = false; btn.textContent = txt; }
+}
+document.addEventListener("click", e => { const b = e.target.closest && e.target.closest("[data-dlall]"); if (b && M) { e.preventDefault(); downloadAllFiles(b); } });
 async function sendRender() {
   if (!M) { $("#sendHead").innerHTML = `<div class="muted">Pick a meet at the top.</div>`; $("#sendBody").innerHTML = ""; return; }
   SEND = await api(`/api/meets/${M.id}/send`);
@@ -2317,7 +2335,8 @@ async function sendRender() {
   $("#sendBody").innerHTML = `<section>${aoTip("closing")}</section>` +
     card(1, "Initial results to all coaches", "before leaving the venue",
       pdf + tm,
-      `<button ${dis} onclick="location='${base}/send/coaches.zip'">Download both (zip)</button>
+      `<button ${dis} data-dlall="1" title="Downloads the results PDF, the coaches' zip and each team's Team Manager results zip as separate files, in one click (the browser may ask once to allow several downloads)">Download all files</button>
+       <button class="ghost" ${dis} onclick="location='${base}/send/coaches.zip'">Download both (zip)</button>
        <a href="#" data-mailpick="coaches">Email coaches</a><span class="muted" style="font-size:12.5px">${nCoach ? `pick from ${nCoach} coach email${nCoach === 1 ? "" : "s"} and the referee` : "no coach emails on file &mdash; add them in Contacts"} &middot; attach the two files</span>
        <span class="grow"></span>${mark("coaches", "Sent")}`) +
     card(2, `Final Meet Report and results to ${esc(RESULTS_TO)}`, due ? `due ${fmt(due)}${due < new Date() && !sent.final ? ' <b style="color:var(--err)">overdue</b>' : ""}` : "within 48 hours",

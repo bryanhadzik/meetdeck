@@ -2315,7 +2315,9 @@ async function sendRender() {
   const base = `/api/meets/${M.id}`;
   const due = M.ended ? new Date(new Date(M.ended).getTime() + 48 * 3600 * 1000) : null;
   const fmt = dt => dt.toLocaleString([], {weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit"});
-  $("#sendHead").innerHTML = `<h2 style="margin:0">Send results &mdash; ${esc(M.name)} <span class="muted" style="font-weight:400;font-size:14px">${esc(M.date || "")}</span></h2>
+  $("#sendHead").innerHTML = `<div class="row" style="gap:10px;align-items:center"><a href="/db?meet=${encodeURIComponent(M.id)}" class="ghost" data-backrun
+      style="text-decoration:none;border:1px solid var(--line);border-radius:6px;padding:5px 11px;font-size:13px;white-space:nowrap" title="Back to running the meet (times, DQs, scoring)">&larr; Back to Run meet</a>
+    <h2 style="margin:0">Send results &mdash; ${esc(M.name)} <span class="muted" style="font-weight:400;font-size:14px">${esc(M.date || "")}</span></h2></div>
     <div style="margin-top:6px;font-size:13.5px">${!S.has_db ? `<span class="badge no">No meet database yet</span> Results come from <a href="/db?meet=${M.id}">Run the meet</a>.`
       : `${ev.done === ev.total && ev.total ? `<span class="badge ok">All ${ev.total} events have results</span>` : `<span class="badge no">${ev.done || 0} of ${ev.total || 0} events finished</span>`}
          &middot; ${S.dqs || 0} DQ${S.dqs === 1 ? "" : "s"} &middot; ${M.ended ? `meet ended ${esc(M.ended.replace("T", " "))}` : `<span class="muted">meet end time not set (Meet checklist)</span>`}`}</div>

@@ -924,7 +924,7 @@ def put_state(mid: str, body: dict):
     if "championship" in body and bool(body["championship"]) != bool(before.get("championship")) and _dbfile(d).exists():
         info = _dbinfo(d)                      # scoring follows championship rules until a race has been scored
         sc = info.get("scoring") or {}
-        if sc.get("method") and not sc.get("events") and (sc["method"] == "champ") != bool(body["championship"]):
+        if sc.get("method") and not sc.get("events") and (sc["method"] in meetdb.CHAMP_METHODS) != bool(body["championship"]):
             sc.pop("method", None)
             info["scoring"] = sc
             (_dbdir(d) / "info.json").write_text(json.dumps(info))
@@ -3246,8 +3246,8 @@ def db_score(mid: str, body: dict):
     if method not in meetdb.SCORING:
         raise HTTPException(400, "Unknown scoring method")
     meta = _meta(d)
-    if body.get("method") and bool(meta.get("championship")) != (method == "champ") and _n_teams(meta, _db_teams(m)) < CHAMP_TEAMS:
-        meta["championship"] = method == "champ"      # championship scoring = championship rules (seeding by time, entry caps)
+    if body.get("method") and bool(meta.get("championship")) != (method in meetdb.CHAMP_METHODS) and _n_teams(meta, _db_teams(m)) < CHAMP_TEAMS:
+        meta["championship"] = method in meetdb.CHAMP_METHODS      # championship scoring = championship rules (seeding by time, entry caps)
         _save(d, meta)
         _dblog(d, "Championship rules " + ("on" if meta["championship"] else "off") + " to match the scoring")
     cfg = meetdb.SCORING[method]

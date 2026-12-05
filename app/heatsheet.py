@@ -142,11 +142,18 @@ def _height(v, heats, recs=0):
     return last + GAP_AFTER
 
 
+QR_TOP = 16.0
+
+
 def draw_id_qr(c, text, x, top, page_h, sz=44.0):
     """MeetDeck's page identifier (meet, printing, page) as a small QR code: scans of the page find their way back."""
     from reportlab.graphics.barcode.qr import QrCodeWidget
     from reportlab.graphics.shapes import Drawing
     from reportlab.graphics import renderPDF
+    # printers can't print the top ~1/4 inch: a code closer to the edge loses its top row of corner squares and can't
+    # be read, so it never goes higher than QR_TOP (and gets a little smaller to keep its bottom edge where it was)
+    if top < QR_TOP:
+        sz, top = max(34.0, sz - (QR_TOP - top)), QR_TOP
     w = QrCodeWidget(text, barLevel="M")
     b = w.getBounds()
     dr = Drawing(sz, sz, transform=[sz / (b[2] - b[0]), 0, 0, sz / (b[3] - b[1]), 0, 0])

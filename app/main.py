@@ -5631,6 +5631,7 @@ def scans_move(mid: str, sid: str, body: dict):
     scans.update(d, lambda idx: idx["scans"].__setitem__(slice(None), [x for x in idx["scans"] if x["id"] != sid]))
     try:
         scans.path_of(d, rec).unlink()
+        (d / "scans" / f"{rec['id']}.orig{rec['ext']}").unlink(missing_ok=True)      # the sideways original, if turned
     except OSError:
         pass
     _dblog(d, f"Scan {rec['name']} moved to {_meta(to).get('name', to.name)}", "scan")

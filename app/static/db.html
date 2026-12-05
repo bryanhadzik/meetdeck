@@ -864,7 +864,7 @@ async function renderScans() {
   if (SC.other_meet) w.push(`<span class="muted">New scans are going to another meet right now.</span>`);
   $("#scWarn").innerHTML = w.join(" ");
   const pv = $("#scPrevBox");
-  if (pv && pv.style.display === "block") return;          // don't redraw under an open preview
+  if (pv && pv.style.display !== "none" && pv.style.display) return;   // don't redraw under an open preview
   if ($("#scList").querySelector("#dqEditor")) return;      // or while a DQ is being entered
   const un = scUnmatched();
   $("#scList").innerHTML = SC.scans.length ? un + scFiles() : `<div class="muted">No scans yet.</div>`;
@@ -918,7 +918,7 @@ function scReads(evNo, heat) {
 }
 function scLink(r) {
   return `<a class="scprev" data-scprev="${r.sid}" data-ext="${esc(r.ext || "")}" data-page="${r.page || 1}" href="/api/meets/${MID}/scans/${r.sid}/file"
-      target="_blank" rel="noopener" title="${esc(r.name)} (hover to preview)" style="font-size:12px;margin-right:6px">Sheet ${esc(r.sheet)}</a>`;
+      target="_blank" rel="noopener" title="${esc(r.name)} (hover to preview, click to keep it open)" style="font-size:12px;margin-right:6px">Sheet ${esc(r.sheet)}</a>`;
 }
 // under the heat's title: the sheets for it (Referee / Timer) and whether the referee's finish order matches the times
 function scHeatStrip(evNo, hn) {
@@ -1049,33 +1049,75 @@ function scHeatAll(hn, reads) {
   }
   return out + `</div>`;
 }
-// hover a sheet's file name: the scan shows full window height, to the right of the link so the hovered line stays visible (click opens it in a new tab)
-let scPrevT = null;
-function scPrevShow(a) {
+// hover a sheet's link: the scan shows full window height, to the right of the link so the hovered line stays visible.
+// Click the link: the preview stays open (scroll and zoom in it) until the X, Esc, or a click outside it.
+let scPrevT = null, scPinned = false;
+function scPrevShow(a, pin) {
   let box = $("#scPrevBox");
   if (!box) {
     box = document.createElement("div"); box.id = "scPrevBox";
-    box.style.cssText = "position:fixed;z-index:9999;background:#fff;border:2px solid #555;border-radius:8px;box-shadow:0 8px 40px rgba(0,0,0,.6);pointer-events:none;overflow:hidden";
+    box.style.cssText = "position:fixed;z-index:9999;background:#fff;border:2px solid #555;border-radius:8px;box-shadow:0 8px 40px rgba(0,0,0,.6);overflow:hidden;display:none;flex-direction:column";
     document.body.appendChild(box);
   }
   const url = `/api/meets/${MID}/scans/${a.dataset.scprev}/file`, pdf = (a.dataset.ext || "").toLowerCase() === ".pdf";
-  if (box.dataset.src !== url) {
-    box.dataset.src = url;
-    box.innerHTML = pdf ? `<iframe src="${url}#page=${a.dataset.page}&toolbar=0&navpanes=0&view=Fit" style="width:100%;height:100%;border:0"></iframe>`
-                        : `<img src="${url}" style="width:100%;height:100%;object-fit:contain">`;
+  const want = url + "|" + (pin ? 1 : 0);
+  if (box.dataset.src !== want) {
+    box.dataset.src = want;
+    const bar = pin ? `<div style="display:flex;align-items:center;gap:12px;padding:5px 10px;background:#333;color:#fff;font-size:13px">
+        <b>${esc(a.textContent.trim())}</b><span style="opacity:.75">${pdf ? "zoom and scroll with the viewer's controls" : "wheel: zoom · drag: move · double-click: fit"}</span>
+        <a href="${url}" target="_blank" rel="noopener" style="color:#9cf;margin-left:auto">Open in new tab</a>
+        <button type="button" data-scclose style="background:#555;color:#fff;border:0;border-radius:4px;padding:2px 10px;cursor:pointer;font-size:15px">&times;</button></div>` : "";
+    const body = pdf
+      ? `<iframe src="${url}#page=${a.dataset.page}${pin ? "&view=FitH" : "&toolbar=0&navpanes=0&view=Fit"}" style="flex:1;width:100%;border:0"></iframe>`
+      : (pin ? `<div data-scimg style="flex:1;overflow:auto;cursor:grab;background:#ddd"><img src="${url}" draggable="false" style="display:block;width:100%"></div>`
+             : `<img src="${url}" style="flex:1;width:100%;min-height:0;object-fit:contain">`);
+    box.innerHTML = bar + body;
   }
-  // top to bottom of the window, beside the hovered link (right side; left side if there's no room), so the line stays in view
+  // top to bottom of the window, beside the link (right side; left side if there's no room), so the line stays in view
   const r = a.getBoundingClientRect(), vw = window.innerWidth, vh = window.innerHeight, gap = 24, edge = 8;
   const right = vw - (r.right + gap) - edge, left = r.left - gap - edge;
   const onRight = right >= 420 || right >= left;
   const w = Math.max(200, onRight ? right : left);
   box.style.top = edge + "px"; box.style.height = (vh - edge * 2) + "px"; box.style.width = w + "px";
   box.style.left = (onRight ? r.right + gap : r.left - gap - w) + "px";
-  box.style.display = "block";
+  box.style.pointerEvents = pin ? "auto" : "none";
+  box.style.display = "flex";
+  scPinned = !!pin;
 }
-function scPrevHide() { const box = $("#scPrevBox"); if (box) box.style.display = "none"; }
-document.addEventListener("mouseover", e => { const a = e.target.closest && e.target.closest("[data-scprev]"); if (a) { clearTimeout(scPrevT); scPrevT = setTimeout(() => scPrevShow(a), 150); } });
-document.addEventListener("mouseout", e => { const a = e.target.closest && e.target.closest("[data-scprev]"); if (a) { clearTimeout(scPrevT); scPrevHide(); } });
+function scPrevHide(force) {
+  if (scPinned && !force) return;
+  const box = $("#scPrevBox"); if (box) box.style.display = "none";
+  scPinned = false;
+}
+document.addEventListener("mouseover", e => { if (scPinned) return; const a = e.target.closest && e.target.closest("[data-scprev]"); if (a) { clearTimeout(scPrevT); scPrevT = setTimeout(() => scPrevShow(a), 150); } });
+document.addEventListener("mouseout", e => { if (scPinned) return; const a = e.target.closest && e.target.closest("[data-scprev]"); if (a) { clearTimeout(scPrevT); scPrevHide(); } });
+document.addEventListener("click", e => {
+  const a = e.target.closest && e.target.closest("[data-scprev]");
+  if (a && !e.ctrlKey && !e.metaKey && !e.shiftKey) { e.preventDefault(); clearTimeout(scPrevT); scPrevShow(a, true); return; }
+  if (e.target.closest && e.target.closest("[data-scclose]")) { scPrevHide(true); return; }
+  if (scPinned && !(e.target.closest && e.target.closest("#scPrevBox"))) scPrevHide(true);
+});
+document.addEventListener("keydown", e => { if (e.key === "Escape" && scPinned) scPrevHide(true); });
+// a pinned picture: wheel zooms around the pointer, drag moves it, double-click fits it back to the width
+document.addEventListener("wheel", e => {
+  const v = e.target.closest && e.target.closest("[data-scimg]"); if (!v) return;
+  e.preventDefault();
+  const img = v.querySelector("img"), r = v.getBoundingClientRect();
+  const cur = img.offsetWidth, nw = Math.min(cur * 6, Math.max(v.clientWidth, cur * (e.deltaY < 0 ? 1.2 : 1 / 1.2)));
+  const fx = (v.scrollLeft + e.clientX - r.left) / cur, fy = (v.scrollTop + e.clientY - r.top) / img.offsetHeight;
+  img.style.width = nw + "px";
+  v.scrollLeft = fx * nw - (e.clientX - r.left); v.scrollTop = fy * img.offsetHeight - (e.clientY - r.top);
+}, { passive: false });
+document.addEventListener("mousedown", e => {
+  const v = e.target.closest && e.target.closest("[data-scimg]"); if (!v || e.button) return;
+  e.preventDefault();
+  const x0 = e.clientX, y0 = e.clientY, sl = v.scrollLeft, st = v.scrollTop;
+  v.style.cursor = "grabbing";
+  const mv = ev => { v.scrollLeft = sl - (ev.clientX - x0); v.scrollTop = st - (ev.clientY - y0); };
+  const up = () => { v.style.cursor = "grab"; removeEventListener("mousemove", mv); removeEventListener("mouseup", up); };
+  addEventListener("mousemove", mv); addEventListener("mouseup", up);
+});
+document.addEventListener("dblclick", e => { const v = e.target.closest && e.target.closest("[data-scimg]"); if (v) v.querySelector("img").style.width = "100%"; });
 // a referee's DQ beside what the results have for that lane: two columns to compare at a glance
 function scCompare(q, codeHtml, act, settled) {
   const e = q.key && M && M.entries.find(x => x.key === q.key);

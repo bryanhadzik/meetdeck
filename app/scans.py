@@ -116,22 +116,53 @@ def qr_tags(data: bytes, ext: str) -> dict:
             if im.size[0] < 2000:          # a low-resolution scan: enlarge so the small code has enough pixels
                 im = im.resize((im.size[0] * 2, im.size[1] * 2))
             w, h = im.size
-            found = None
+            found, rot = None, 0
             for box in ((int(w * 0.6), 0, w, int(h * 0.3)), (0, 0, w, h)):
                 for b in zxingcpp.read_barcodes(im.crop(box)):
                     t = b.text or ""
                     if t.startswith("MD1|"):
                         found = t
+                        # how far the page is turned clockwise (a landscape sheet scanned sideways: 90 or 270)
+                        rot = int(round((getattr(b, "rotation", None) if hasattr(b, "rotation") else b.orientation) or 0))
                         break
                 if found:
                     break
             if found:
                 parts = found.split("|")
                 if len(parts) >= 5:
-                    out[n] = {"meet": parts[1], "kind": parts[2], "stamp": parts[3], "page": int(parts[4]) if parts[4].isdigit() else 0}
+                    out[n] = {"meet": parts[1], "kind": parts[2], "stamp": parts[3], "page": int(parts[4]) if parts[4].isdigit() else 0,
+                              "rot": (round(rot / 90) * 90) % 360}
     except Exception as x:
         print("scan QR:", x)
     return out
+
+
+def upright(data: bytes, ext: str, turn: dict) -> bytes:
+    """The scan with each page in turn ({page: degrees it's turned clockwise}) turned back upright."""
+    if ext == ".pdf":
+        from pypdf import PdfReader, PdfWriter
+        r, w = PdfReader(io.BytesIO(data)), PdfWriter()
+        for n, pg in enumerate(r.pages, 1):
+            if turn.get(n):
+                pg.rotate((360 - turn[n]) % 360)         # pypdf turns clockwise
+            w.add_page(pg)
+        b = io.BytesIO()
+        w.write(b)
+        return b.getvalue()
+    from PIL import Image
+    im = Image.open(io.BytesIO(data))
+    frames = []
+    for i in range(getattr(im, "n_frames", 1)):
+        im.seek(i)
+        f = im.copy()
+        frames.append(f.rotate(turn[i + 1], expand=True) if turn.get(i + 1) else f)   # PIL turns counter-clockwise
+    b = io.BytesIO()
+    fmt = {".jpg": "JPEG", ".jpeg": "JPEG", ".png": "PNG", ".tif": "TIFF", ".tiff": "TIFF"}.get(ext, "PNG")
+    if fmt == "JPEG":
+        frames[0].convert("RGB").save(b, fmt, quality=92)
+    else:
+        frames[0].save(b, fmt, save_all=len(frames) > 1, append_images=frames[1:])
+    return b.getvalue()
 
 
 def meet_of(data: bytes, name: str) -> str:
@@ -146,10 +177,22 @@ def add(d: Path, data: bytes, name: str, source: str) -> dict:
     if ext not in EXTS:
         raise ValueError("Scans can be PDF, JPG, PNG or TIFF")
     sid = time.strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(2)
+    tags = qr_tags(data, ext)
+    turn = {n: t.get("rot", 0) for n, t in tags.items() if t.get("rot")}
+    if turn:                       # pages scanned sideways or upside down: keep the original, read and show them upright
+        try:
+            up = upright(data, ext, turn)
+            (_dir(d) / f"{sid}.orig{ext}").write_bytes(data)
+            data = up
+        except Exception as x:
+            print("scan upright:", x)
+            turn = {}
     (_dir(d) / f"{sid}{ext}").write_bytes(data)
     rec = {"id": sid, "name": name, "ext": ext, "bytes": len(data), "source": source,
            "received": time.strftime("%Y-%m-%d %H:%M:%S"), "status": "new", "pages": [], "error": "",
-           "qr": {str(k): v for k, v in qr_tags(data, ext).items()}}
+           "qr": {str(k): v for k, v in tags.items()}}
+    if turn:
+        rec["turned"] = {str(k): v for k, v in turn.items()}
     update(d, lambda idx: idx["scans"].append(rec))
     return rec
 

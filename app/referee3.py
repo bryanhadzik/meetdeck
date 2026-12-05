@@ -92,12 +92,12 @@ class _Ref3:
         from reportlab.graphics.barcode.qr import QrCodeWidget
         from reportlab.graphics.shapes import Drawing
         from reportlab.graphics import renderPDF
-        sz = 46.0
+        sz = 40.0
         w = QrCodeWidget(f"{self.tag}|{self.page}", barLevel="M")
         b = w.getBounds()
         dr = Drawing(sz, sz, transform=[sz / (b[2] - b[0]), 0, 0, sz / (b[3] - b[1]), 0, 0])
         dr.add(w)
-        renderPDF.draw(dr, self.c, self.W - M - sz + 4.0, self.H - 4.0 - sz)
+        renderPDF.draw(dr, self.c, self.W - M - sz + 4.0, self.H - 16.0 - sz)   # 16 pt: printers clip the top edge
 
     def new_page(self):
         if self.page:

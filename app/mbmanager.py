@@ -38,8 +38,8 @@ def available() -> bool:
 
 
 def enabled(st: dict) -> bool:
-    """Setup > Experimental > Meet-board (PCs that had "Pool features", or a meet board set up, start with it on)."""
-    return bool(st.get("exp_meetboard", st.get("pool_features", bool(st.get("meetboard_url")))))
+    """Setup > Experimental > Meet-board - off unless turned on."""
+    return bool(st.get("exp_meetboard", False))
 
 
 def _own_ips() -> set:

@@ -22,7 +22,7 @@ PAGE = Path(__file__).parent / "static" / "public-results.html"
 BRANCH = "gh-pages"
 DEFAULT_REPO = "bryanhadzik/swim-results"
 MIN_GAP = 45           # a GitHub Actions deploy takes ~30-40 s; changes inside the gap go out together after it
-DEFAULT_DOMAIN = "swim.hadzik.org"
+DEFAULT_DOMAIN = "pratt.meetdeck.org"
 
 
 def _date(s: str) -> str:

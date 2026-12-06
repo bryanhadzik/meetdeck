@@ -26,6 +26,7 @@ PTH=$(ls "$B/MeetDeck/python"/python3*._pth)
 printf 'python312.zip\n.\nLib\\site-packages\n..\\app\nimport site\n' > "$PTH"
 # the app
 cp app/*.py app/mmdb_profile.json "$B/MeetDeck/app/"
+[ -f app/google_client.json ] && cp app/google_client.json "$B/MeetDeck/app/"     # Google sign-in client (kept out of git)
 cp -r app/static "$B/MeetDeck/app/static"
 cp -r app/rules_seed "$B/MeetDeck/app/rules_seed"     # official rules documents + AO slides; every copy adds them
 mkdir -p "$B/MeetDeck/app/timing" && cp timing/*.py timing/README.txt "timing/Console emulator.bat" "$B/MeetDeck/app/timing/"
@@ -53,6 +54,10 @@ python3 -c "import zipfile,sys;z=zipfile.ZipFile(sys.argv[1]);n=[i for i in z.na
 cp "windows/launcher-exe/MeetDeck Launcher.exe" "$B/MeetDeck/MeetDeck Launcher.exe"
 cp "windows/launcher-exe/MeetDeck Launcher.exe" "$B/MeetDeck/app/tools/MeetDeck Launcher.exe"
 cp windows/launcher-exe/MeetDeck.exe "$B/MeetDeck/MeetDeck.exe" && cp windows/launcher-exe/MeetDeck.exe "$B/MeetDeck/app/tools/MeetDeck.exe"
+# "MeetDeck Server.exe": pythonw.exe under MeetDeck's name and icon, so Windows Firewall asks about "MeetDeck", not
+# "Python" (source: windows/launcher-exe/server.c; updates carry it in app/tools, the launcher copies it to python\)
+cp "windows/launcher-exe/MeetDeck Server.exe" "$B/MeetDeck/python/MeetDeck Server.exe"
+cp "windows/launcher-exe/MeetDeck Server.exe" "$B/MeetDeck/app/tools/MeetDeck Server.exe"
 cp "$SP/certifi/cacert.pem" "$B/MeetDeck/app/cacert.pem"     # CA list for HTTPS (updates); travels with app updates
 # scan QR reading: PC installs made before these packages existed only get app updates, so they travel in app/vendor
 mkdir -p "$B/MeetDeck/app/vendor" && cp -r "$SP"/zxingcpp*.pyd "$SP"/pypdfium2 "$SP"/pypdfium2_raw "$SP"/pypdfium2_cfg "$B/MeetDeck/app/vendor/" 2>/dev/null || true

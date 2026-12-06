@@ -399,7 +399,24 @@ a{color:var(--accent)}a:visited{color:var(--accent)}mark{background:#ffe066;colo
   <section>
     <h2>Drive write access</h2>
     <div id="sWriteState" style="margin-bottom:8px"></div>
-    <div class="muted" style="font-size:13px">A share link only lets the app read. To file backups in it, add a small script that runs as you and can only work inside this folder (it never deletes anything). One-time, about two minutes:</div>
+    <div id="gBox">
+      <div class="muted" style="font-size:13px">A share link only lets MeetDeck read the folder. To file backups and scans into it, sign in with Google and pick the folder. MeetDeck can only see files it makes and the folder you pick &mdash; nothing else in your Drive.</div>
+      <div class="row" style="margin-top:8px;gap:8px;align-items:center;flex-wrap:wrap">
+        <button class="small" id="gStart">Sign in with Google</button>
+        <button class="small hidden" id="gPick">Pick the swim folder</button>
+        <span id="gWho" class="muted" style="font-size:13px"></span>
+        <button class="ghost small hidden" id="gOut">Sign out</button>
+      </div>
+      <div id="gCode" class="hidden" style="margin-top:10px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;font-size:14px;line-height:1.7">
+        On any phone or computer, open <a id="gUrl" target="_blank" rel="noopener"></a> and enter this code:
+        <div class="mono" id="gUserCode" style="font-size:26px;font-weight:700;letter-spacing:3px;margin:2px 0"></div>
+        <span class="muted" style="font-size:12.5px">Choose the Google account that owns the swim meets folder, then press <b>Continue</b> / <b>Allow</b>. This page carries on by itself.</span>
+        <button class="ghost small" id="gCancel" style="margin-left:6px">Cancel</button>
+      </div>
+      <div id="gMsg" style="margin-top:6px;font-size:13px"></div>
+    </div>
+    <details id="sScriptBox" style="margin-top:12px"><summary class="muted" style="font-size:13px">Advanced: use a Drive script instead (also needed for <i>Organize the folder</i>)</summary>
+    <div class="muted" style="font-size:13px;margin-top:6px">Instead of signing in, you can add a small script that runs as you and can only work inside the swim folder (it never deletes anything). One-time, about two minutes:</div>
     <ol style="font-size:13.5px;margin:8px 0;padding-left:20px;line-height:1.6">
       <li>Open <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">script.google.com &rarr; New project</a>, delete what's there and paste the script below. <button class="ghost small" id="sCopy">Copy script</button> <span class="muted" id="sCopyMsg"></span></li>
       <li>Rename it (click "Untitled project", e.g. <i>MeetDeck</i>) and press <b>Ctrl+S</b> to save.</li>
@@ -410,6 +427,7 @@ a{color:var(--accent)}a:visited{color:var(--accent)}mark{background:#ffe066;colo
     <div class="muted" style="font-size:12.5px;margin:-4px 0 8px">Seeing "Access blocked: The OAuth client was not found"? The project wasn't saved yet &mdash; save it, wait a minute, and run <b>authorize</b> again. Still blocked: try a private window signed in to only the account that owns the swim folder.</div>
     <div class="row"><input id="sUrl" placeholder="https://script.google.com/macros/s/…/exec" style="flex:1;min-width:280px"><button class="small" id="sUrlSave">Save &amp; test</button></div>
     <details style="margin-top:8px"><summary class="muted">Show the script</summary><textarea id="sScript" rows="12" readonly style="width:100%;margin-top:6px;font:12px ui-monospace,monospace;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:8px"></textarea></details>
+    </details>
   </section>
   <section>
     <h2>Experimental <span class="badge no" style="font-size:11px;vertical-align:middle">not finished</span></h2>
@@ -719,13 +737,93 @@ async function loadSetup() {
   expShow();
   $("#sGcLink").textContent = SET.goatcounter ? " open stats" : ""; $("#sGcLink").href = SET.goatcounter ? `https://${SET.goatcounter}.goatcounter.com` : "#";
   $("#sPubUrl").textContent = $("#sPubUrl").href = SET.public_url || "";
-  $("#sWriteState").innerHTML = !SET.drive_folder ? `<span class="muted">Save the folder first.</span>` : SET.drive_write ? `<span class="badge ok">Set up</span> <span class="muted" style="font-size:13px">Backups you download are also filed into Drive.</span>` : `<span class="badge no">Not set up</span>`;
+  gShow();
   bkLoad();
 }
 $("#sDriveSave").onclick = async () => {
   try { SET = await api("/api/settings", J("PUT", {drive_folder: $("#sDrive").value.trim()})); loadSetup(); }
   catch (e) { $("#sDriveMsg").innerHTML = `<span style="color:var(--err)">${esc(e.message)}</span>`; }
 };
+// ---- Drive write access: sign in with Google (device code), then Google's folder picker ----
+let gTimer = null;
+function gShow(st) {
+  const g = (st && st.signed_in !== undefined ? st : SET.drive_google) || {};
+  if (st) SET.drive_google = {...(SET.drive_google || {}), ...st};
+  $("#gBox").classList.toggle("hidden", !g.available);
+  if (!g.available) $("#sScriptBox").open = true;
+  const viaScript = !!SET.drive_url && !(g.signed_in && g.folder);
+  $("#sWriteState").innerHTML = g.signed_in && g.folder
+    ? `<span class="badge ok">Set up</span> <span class="muted" style="font-size:13px">Backups and scans are filed into <b>${esc(g.folder_name || "your folder")}</b> as ${esc(g.email || "you")}.</span>`
+    : viaScript ? `<span class="badge ok">Set up</span> <span class="muted" style="font-size:13px">Through the Drive script. Backups you download are also filed into Drive.</span>`
+    : g.signed_in ? `<span class="badge no">Almost</span> <span class="muted" style="font-size:13px">Signed in &mdash; now pick the swim folder.</span>`
+    : `<span class="badge no">Not set up</span>`;
+  $("#gStart").textContent = g.signed_in ? "Sign in again" : "Sign in with Google";
+  $("#gStart").className = g.signed_in ? "ghost small" : "small";
+  $("#gPick").textContent = g.folder ? "Pick a different folder" : "Pick the swim folder";
+  $("#gPick").className = g.folder ? "ghost small" : "small";
+  $("#gPick").classList.toggle("hidden", !g.signed_in);
+  $("#gOut").classList.toggle("hidden", !g.signed_in);
+  $("#gWho").textContent = g.signed_in ? `Signed in as ${g.email || "your Google account"}` : "";
+}
+async function gPoll() {
+  clearTimeout(gTimer);
+  let r;
+  try { r = await api("/api/drive/google/status"); } catch (e) { gTimer = setTimeout(gPoll, 4000); return; }
+  if (r.state === "waiting") { gTimer = setTimeout(gPoll, 2500); return; }
+  $("#gCode").classList.add("hidden");
+  if (r.state === "error") $("#gMsg").innerHTML = `<span style="color:var(--err)">${esc(r.msg)}</span>`;
+  gShow(r);
+  if (r.state === "done" && r.signed_in && !r.folder) { $("#gMsg").innerHTML = `<span style="color:var(--ok)">Signed in.</span> Now pick the swim meets folder.`; gPick(); }
+  else if (r.state === "done") $("#gMsg").innerHTML = `<span style="color:var(--ok)">Signed in.</span>`;
+}
+$("#gStart").onclick = async () => {
+  $("#gMsg").textContent = "";
+  try {
+    const r = await api("/api/drive/google/start", {method: "POST"});
+    $("#gUrl").href = $("#gUrl").textContent = r.url;
+    $("#gUserCode").textContent = r.code;
+    $("#gCode").classList.remove("hidden");
+    window.open(r.url, "_blank", "noopener");
+    gTimer = setTimeout(gPoll, 2500);
+  } catch (e) { $("#gMsg").innerHTML = `<span style="color:var(--err)">${esc(e.message)}</span>`; }
+};
+$("#gCancel").onclick = async () => { clearTimeout(gTimer); await api("/api/drive/google/cancel", {method: "POST"}).catch(() => {}); $("#gCode").classList.add("hidden"); };
+$("#gOut").onclick = async () => {
+  if (!confirm("Sign out of Google? Backups stop being filed into Drive until you sign in again.")) return;
+  try { gShow(await api("/api/drive/google/signout", {method: "POST"})); $("#gMsg").textContent = ""; } catch (e) { alert(e.message); }
+};
+let gPickerLoaded = null;
+function gLoadPicker() {
+  return gPickerLoaded ||= new Promise((ok, bad) => {
+    const sc = document.createElement("script");
+    sc.src = "https://apis.google.com/js/api.js";
+    sc.onload = () => gapi.load("picker", {callback: ok, onerror: () => bad(new Error("Google's folder picker didn't load"))});
+    sc.onerror = () => { gPickerLoaded = null; bad(new Error("Couldn't reach Google - is the internet on?")); };
+    document.head.appendChild(sc);
+  });
+}
+async function gPick() {
+  $("#gMsg").textContent = "";
+  try {
+    const [p] = await Promise.all([api("/api/drive/google/picker"), gLoadPicker()]);
+    const view = new google.picker.DocsView(google.picker.ViewId.FOLDERS)
+      .setIncludeFolders(true).setSelectFolderEnabled(true).setMimeTypes("application/vnd.google-apps.folder").setOwnedByMe(true).setLabel("My Drive");
+    const shared = new google.picker.DocsView(google.picker.ViewId.FOLDERS)
+      .setIncludeFolders(true).setSelectFolderEnabled(true).setMimeTypes("application/vnd.google-apps.folder").setOwnedByMe(false).setLabel("Shared with me");
+    const b = new google.picker.PickerBuilder()
+      .setTitle("Pick your swim meets folder")
+      .addView(view).addView(shared)
+      .setOAuthToken(p.token).setAppId(p.app)
+      .setCallback(async d => {
+        if (d.action !== google.picker.Action.PICKED) return;
+        try { gShow(await api("/api/drive/google/folder", J("POST", {id: d.docs[0].id}))); SET = await api("/api/settings"); loadSetup(); $("#gMsg").innerHTML = `<span style="color:var(--ok)">Done &mdash; backups and scans now go to ${esc(d.docs[0].name)}.</span>`; }
+        catch (e) { $("#gMsg").innerHTML = `<span style="color:var(--err)">${esc(e.message)}</span>`; }
+      });
+    if (p.key) b.setDeveloperKey(p.key);
+    b.build().setVisible(true);
+  } catch (e) { $("#gMsg").innerHTML = `<span style="color:var(--err)">${esc(e.message)}</span>`; }
+}
+$("#gPick").onclick = gPick;
 $("#sUrlSave").onclick = async () => {
   try {
     SET = await api("/api/settings", J("PUT", {drive_url: $("#sUrl").value.trim()}));

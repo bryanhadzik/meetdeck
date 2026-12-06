@@ -438,7 +438,8 @@ def get_settings():
     cur = season_of()
     y = int(cur[:4])
     seasons = {f"{y + i}-{(y + i + 1) % 100:02d}" for i in (-1, 0, 1)} | {m["season"] for m in list_meets()} | {st["season"]}
-    pub = {k: v for k, v in st.items() if k not in ("drive_token", "public_token", "claude_key", "meetmobile_token")}
+    pub = {k: v for k, v in st.items() if k not in ("drive_token", "public_token", "claude_key", "meetmobile_token", "drive_oauth")}
+    pub["drive_google"] = _drive_google_pub(st)
     ck = st.get("claude_key") or ""
     pub["claude_key_set"], pub["claude_key_end"] = bool(ck), ck[-4:] if ck else ""
     pub["public_repo"] = _pub_repo(st)
@@ -448,7 +449,7 @@ def get_settings():
     pub["pool_features"] = pub["exp_meetboard"] = _pool(st)
     pub["exp_stream"], pub["exp_music"] = _stream(st), _music(st)
     pub["meetboard_local"] = mbmanager.available()
-    return {**pub, "current": cur, "seasons": sorted(seasons, reverse=True), "drive_write": bool(st.get("drive_url"))}
+    return {**pub, "current": cur, "seasons": sorted(seasons, reverse=True), "drive_write": _drive_can_write(st)}
 
 
 @app.post("/api/claude/test")
@@ -854,6 +855,7 @@ def export_all(mid: str):
 
 # ---- Google Drive ------------------------------------------------------------
 import drive as drive_mod
+import drive_oauth  # noqa: E402
 
 
 def _drive_import(d: Path, kind: str, fid: str, name: str = "") -> dict:
@@ -2216,8 +2218,137 @@ def _drive_cfg(write=False) -> dict:
     if not st.get("drive_folder"):
         raise HTTPException(400, "Set the Google Drive folder on the Setup page first")
     if write and not st.get("drive_url"):
-        raise HTTPException(400, "Drive write access isn't set up yet (Setup page)")
+        raise HTTPException(400, "Organizing the folder needs the Drive script (Setup page > Drive write access > advanced)")
     return st
+
+
+def _drive_can_write(st: dict) -> bool:
+    """Backups and scans can be filed into Drive: signed in with Google and a folder picked, or the Apps Script."""
+    o = st.get("drive_oauth") or {}
+    return bool(o.get("refresh") and o.get("folder")) or bool(st.get("drive_folder") and st.get("drive_url"))
+
+
+def _drive_upload(st: dict, path: list, name: str, data: bytes, mime: str = "application/zip") -> dict:
+    o = st.get("drive_oauth") or {}
+    if o.get("refresh") and o.get("folder"):            # signed in with Google: straight to the Drive API
+        return drive_oauth.upload(drive_oauth.access_token(o["refresh"]), o["folder"], path, name, data, mime)
+    return drive_mod.upload(st["drive_url"], st["drive_token"], path, name, data, mime)
+
+
+def _drive_google_pub(st: dict) -> dict:
+    o = st.get("drive_oauth") or {}
+    return {"available": drive_oauth.configured(), "signed_in": bool(o.get("refresh")), "email": o.get("email", ""),
+            "folder": o.get("folder", ""), "folder_name": o.get("folder_name", "")}
+
+
+# ---- Sign in with Google (device code) + pick the folder ----
+G_SIGNIN = {"state": "", "code": "", "url": "", "msg": "", "until": 0.0, "n": 0}
+
+
+def _g_poll(device_code: str, interval: int, until: float, n: int):
+    while time.time() < until and G_SIGNIN["n"] == n:
+        time.sleep(interval)
+        try:
+            r = drive_oauth.poll(device_code)
+        except Exception as e:
+            G_SIGNIN.update(state="error", msg=str(e))
+            return
+        if r.get("pending"):
+            continue
+        if r.get("slow"):
+            interval += 5
+            continue
+        if G_SIGNIN["n"] != n:
+            return
+        if r.get("denied"):
+            G_SIGNIN.update(state="error", msg=r["denied"])
+            return
+        st = _settings()
+        o = {"refresh": r.get("refresh_token", ""), "email": "", "when": time.strftime("%Y-%m-%d %H:%M")}
+        try:
+            o["email"] = drive_oauth.about(r["access_token"]).get("emailAddress", "")
+        except Exception:
+            pass
+        old = st.get("drive_oauth") or {}
+        if old.get("email") and old.get("email") == o["email"]:
+            o.update(folder=old.get("folder", ""), folder_name=old.get("folder_name", ""))   # same account: keep its folder
+        st["drive_oauth"] = o
+        _write_settings(st)
+        G_SIGNIN.update(state="done", msg=o["email"])
+        return
+    if G_SIGNIN["n"] == n:
+        G_SIGNIN.update(state="error", msg="The code ran out - start again")
+
+
+@app.post("/api/drive/google/start")
+def drive_google_start():
+    try:
+        r = drive_oauth.start()
+    except drive_oauth.DriveError as e:
+        raise HTTPException(400, str(e))
+    G_SIGNIN["n"] += 1
+    until = time.time() + int(r.get("expires_in", 1800))
+    G_SIGNIN.update(state="waiting", code=r["user_code"], url=r.get("verification_url") or "https://www.google.com/device", msg="", until=until)
+    threading.Thread(target=_g_poll, args=(r["device_code"], int(r.get("interval", 5)), until, G_SIGNIN["n"]), daemon=True).start()
+    return {k: G_SIGNIN[k] for k in ("state", "code", "url", "msg")}
+
+
+@app.get("/api/drive/google/status")
+def drive_google_status():
+    return {**{k: G_SIGNIN[k] for k in ("state", "code", "url", "msg")}, **_drive_google_pub(_settings())}
+
+
+@app.post("/api/drive/google/cancel")
+def drive_google_cancel():
+    G_SIGNIN["n"] += 1
+    G_SIGNIN.update(state="", code="", msg="")
+    return {"ok": True}
+
+
+@app.get("/api/drive/google/picker")
+def drive_google_picker():
+    """What the page's Google folder picker needs: a short-lived drive.file token, the API key and the app number."""
+    o = _settings().get("drive_oauth") or {}
+    if not o.get("refresh"):
+        raise HTTPException(400, "Sign in with Google first")
+    try:
+        tok = drive_oauth.access_token(o["refresh"])
+    except drive_oauth.DriveError as e:
+        raise HTTPException(400, str(e))
+    return {"token": tok, "key": drive_oauth.API_KEY, "app": drive_oauth.APP_ID}
+
+
+@app.post("/api/drive/google/folder")
+def drive_google_folder(body: dict):
+    st = _settings()
+    o = st.get("drive_oauth") or {}
+    fid = str(body.get("id") or "").strip()
+    if not o.get("refresh") or not re.fullmatch(r"[A-Za-z0-9_-]{10,}", fid):
+        raise HTTPException(400, "Sign in with Google and pick a folder")
+    try:
+        f = drive_oauth.folder_info(drive_oauth.access_token(o["refresh"]), fid)
+    except drive_oauth.DriveError as e:
+        raise HTTPException(400, str(e))
+    if f.get("mimeType") != drive_oauth.FOLDER:
+        raise HTTPException(400, "That's a file - pick a folder")
+    if not (f.get("capabilities") or {}).get("canAddChildren"):
+        raise HTTPException(400, f"Your account can't add files to \"{f.get('name')}\" - pick a folder you own or can edit")
+    o.update(folder=fid, folder_name=f.get("name", ""))
+    st["drive_oauth"] = o
+    if not st.get("drive_folder"):         # nothing saved for reading yet: the same folder
+        st["drive_folder"] = fid
+    _write_settings(st)
+    return _drive_google_pub(st)
+
+
+@app.post("/api/drive/google/signout")
+def drive_google_signout():
+    st = _settings()
+    o = st.pop("drive_oauth", None) or {}
+    if o.get("refresh"):
+        drive_oauth.revoke(o["refresh"])
+    _write_settings(st)
+    return _drive_google_pub(st)
 
 
 @app.get("/api/drive/script")
@@ -2231,8 +2362,13 @@ def drive_script():
 
 @app.post("/api/drive/test")
 def drive_test():
-    st = _drive_cfg(write=True)
+    st = _settings()
+    o = st.get("drive_oauth") or {}
     try:
+        if o.get("refresh") and o.get("folder"):
+            f = drive_oauth.folder_info(drive_oauth.access_token(o["refresh"]), o["folder"])
+            return {"ok": True, "name": f.get("name", "")}
+        st = _drive_cfg(write=True)
         return drive_mod.bridge(st["drive_url"], st.get("drive_token", ""), "ping")
     except Exception as e:
         raise HTTPException(502, f"Drive script check failed: {e}")
@@ -2302,7 +2438,7 @@ def _meet_drive_path(meta: dict) -> list:
 
 def _drive_upload_async(d: Path, name: str, data: bytes):
     st = _settings()
-    if not (st.get("drive_folder") and st.get("drive_url")):
+    if not _drive_can_write(st):
         return
     meta = _meta(d)
     if meta.get("no_drive"):
@@ -2310,7 +2446,7 @@ def _drive_upload_async(d: Path, name: str, data: bytes):
     path = _meet_drive_path(meta)
     def go():
         try:
-            drive_mod.upload(st["drive_url"], st["drive_token"], path, name, data)
+            _drive_upload(st, path, name, data)
             res = {"file": name, "folder": "/".join(path), "when": time.strftime("%Y-%m-%d %H:%M"), "ok": True}
         except Exception as e:
             res = {"file": name, "folder": "/".join(path), "when": time.strftime("%Y-%m-%d %H:%M"), "ok": False, "error": str(e)}
@@ -5487,7 +5623,7 @@ def scans_mark(mid: str, body: dict):
 def _scan_to_drive(d: Path, sid: str):
     """Back a scan up to the meet's Google Drive folder, in a Scans subfolder (once, under the name it was given)."""
     st = _settings()
-    if not (st.get("drive_folder") and st.get("drive_url")) or _meta(d).get("no_drive"):
+    if not _drive_can_write(st) or _meta(d).get("no_drive"):
         return
     rec = next((x for x in scans.load(d)["scans"] if x["id"] == sid), None)
     if not rec or rec.get("drive_at") or rec.get("status") != "done":
@@ -5495,7 +5631,7 @@ def _scan_to_drive(d: Path, sid: str):
     data = scans.path_of(d, rec).read_bytes()
     path = _meet_drive_path(_meta(d)) + ["Scans"]
     try:
-        drive_mod.upload(st["drive_url"], st["drive_token"], path, rec["name"], data,
+        _drive_upload(st, path, rec["name"], data,
                          mime=scans.EXTS.get(rec["ext"], "application/octet-stream"))
         scans.update(d, lambda idx: [x.update(drive_at=time.strftime("%Y-%m-%d %H:%M"), drive_err="") for x in idx["scans"] if x["id"] == sid])
     except Exception as e:
@@ -6013,7 +6149,7 @@ def _bk_drive_state() -> str:
     st = _settings()
     if not st.get("backup_drive", True):
         return "off"
-    return "ready" if st.get("drive_folder") and st.get("drive_url") else "no folder" if not st.get("drive_folder") else "read only"
+    return "ready" if _drive_can_write(st) else "no folder" if not st.get("drive_folder") else "read only"
 
 
 def _bk_to_drive(info: dict) -> dict:
@@ -6026,7 +6162,7 @@ def _bk_to_drive(info: dict) -> dict:
     when = time.strftime("%Y-%m-%d %H:%M")
     try:
         data = (BK_ROOT / info["file"]).read_bytes()
-        r = drive_mod.upload(st["drive_url"], st["drive_token"], path, info["file"], data)
+        r = _drive_upload(st, path, info["file"], data)
         drive = {"ok": True, "when": when, "folder": "/".join(path), "id": r.get("id", "")}
     except Exception as e:
         drive = {"ok": False, "when": when, "tried": time.time(), "folder": "/".join(path), "error": str(e)[:300]}

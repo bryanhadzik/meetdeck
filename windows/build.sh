@@ -61,6 +61,12 @@ printf '@echo off\r\ncd /d "%%~dp0app\\timing"\r\n"%%~dp0python\\python.exe" -X 
 printf '@echo off\r\nrem Start/stop MeetDeck and the CTS console tools.\r\nstart "" powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "%%~dp0app\\tools\\MeetDeck-Launcher.ps1"\r\n' > "$B/MeetDeck/MeetDeck Launcher.cmd"
 VER=$(cat app/VERSION)
 cp app/VERSION "$B/MeetDeck/app/VERSION"
+# one program to start: MeetDeck.exe (it runs meet-board too when that's turned on) - no separate launcher
+rm -f "$B/MeetDeck/MeetDeck Launcher.exe" "$B/MeetDeck/app/tools/MeetDeck Launcher.exe" "$B/MeetDeck/MeetDeck Launcher.cmd"
+# installer (per user, no administrator): MeetDeck-Setup.exe, and the uninstaller it and moved copies use
+docker image inspect meetdeck-nsis >/dev/null 2>&1 || printf 'FROM debian:bookworm-slim\nRUN apt-get update -qq && apt-get install -y -qq nsis && rm -rf /var/lib/apt/lists/*\n' | docker build -q -t meetdeck-nsis -
+docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/w" -w /w meetdeck-nsis makensis -V2 -DSRC="/w/$B/MeetDeck" -DOUT="/w/$OUT/Uninstall MeetDeck.exe" windows/installer/uninstall.nsi
+cp "$OUT/Uninstall MeetDeck.exe" "$B/MeetDeck/Uninstall MeetDeck.exe" && cp "$OUT/Uninstall MeetDeck.exe" "$B/MeetDeck/app/tools/Uninstall MeetDeck.exe"
 # the update package: just the app folder (what GitHub releases carry)
 rm -f "$OUT"/meetdeck-app-*.zip
 ZIPOUT="$PWD/$OUT/meetdeck-app-$VER.zip"
@@ -71,6 +77,12 @@ for r,_,fs in os.walk('.'):
     if '__pycache__' in r: continue
     for f in fs: z.write(os.path.join(r,f), os.path.relpath(os.path.join(r,f),'.'))
 z.close()" "$ZIPOUT")
+# Setup goes on public GitHub: built from a copy without Bryan's own seed data (same rule as public_zip.py)
+rm -rf "$B/pub" && mkdir -p "$B/pub" && cp -r "$B/MeetDeck" "$B/pub/MeetDeck"
+rm -rf "$B/pub/MeetDeck/seed/meets" "$B/pub/MeetDeck/seed/hosts" "$B/pub/MeetDeck/seed/rules" "$B/pub/MeetDeck/seed/hosts.json" "$B/pub/MeetDeck/seed/settings.json"
+docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/w" -w /w meetdeck-nsis makensis -V2 -DSRC="/w/$B/pub/MeetDeck" -DVER="$VER" -DOUT="/w/$OUT/MeetDeck-Setup.exe" windows/installer/meetdeck.nsi
+rm -rf "$B/pub"
+ls -la "$OUT/MeetDeck-Setup.exe"
 rm -f "$OUT/MeetDeck-Windows.zip"
 (cd "$B" && python3 -c "
 import os,zipfile

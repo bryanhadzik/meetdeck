@@ -412,9 +412,15 @@ a{color:var(--accent)}a:visited{color:var(--accent)}mark{background:#ffe066;colo
     <details style="margin-top:8px"><summary class="muted">Show the script</summary><textarea id="sScript" rows="12" readonly style="width:100%;margin-top:6px;font:12px ui-monospace,monospace;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:8px"></textarea></details>
   </section>
   <section>
-    <h2>Pool features</h2>
-    <label class="row" style="font-size:14px"><input type="checkbox" id="sPool"> This PC runs meets at the pool with the <b>meet board</b>: spectator TVs, music, the live stream and the screens menu</label>
-    <div class="muted" style="font-size:12.5px;margin-top:4px">Leave it off when you just run meets with MeetDeck: the top bar then has no Music, Stream or Screens, and the phone results page has no stream.</div>
+    <h2>Experimental <span class="badge no" style="font-size:11px;vertical-align:middle">not finished</span></h2>
+    <div class="muted" style="font-size:12.5px;margin-bottom:6px">Extra parts still being tried out at one pool. Off, they're hidden everywhere; MeetDeck runs meets fine without them.</div>
+    <label class="row" style="font-size:14px"><input type="checkbox" id="sExpMb"> <b>Meet-board</b> &mdash; spectator TVs, the scoreboard overlay, the Screens menu and the video check of each heat</label>
+    <div class="muted" id="sExpMbState" style="font-size:12.5px;margin:2px 0 0 26px"></div>
+    <div id="sExpSub" style="margin:6px 0 0 26px">
+      <label class="row" style="font-size:14px"><input type="checkbox" id="sExpStream"> <b>Streaming</b> &mdash; the live stream (OBS), its overlay, the stream on the phone results page and race replays</label>
+      <label class="row" style="font-size:14px;margin-top:4px"><input type="checkbox" id="sExpMusic"> <b>Music</b> &mdash; warm-up and break music through the pool's speakers</label>
+      <div class="muted" style="font-size:12px;margin-top:2px">Streaming and Music are part of meet-board, so they need it turned on.</div>
+    </div>
   </section>
   <section class="poolOnly">
     <h2>Meet board</h2>
@@ -443,7 +449,7 @@ a{color:var(--accent)}a:visited{color:var(--accent)}mark{background:#ffe066;colo
       <button class="small" id="sPubSave">Save</button><span class="muted" id="sPubMsg" style="font-size:13px"></span></div>
     <div class="muted" style="font-size:12.5px;margin-top:4px">Token: GitHub &rarr; Settings &rarr; Developer settings &rarr; Fine-grained tokens &rarr; only this repository,
       permission <b>Contents: read and write</b>. It stays on this computer.</div>
-    <div class="poolOnly"><div class="row" style="margin-top:8px"><label>Live stream player <input id="sStream" placeholder="https://…/iframe" style="width:420px" autocomplete="off"></label>
+    <div class="streamOnly"><div class="row" style="margin-top:8px"><label>Live stream player <input id="sStream" placeholder="https://…/iframe" style="width:420px" autocomplete="off"></label>
       <button class="small" id="sStreamSave">Save</button><span class="muted" id="sStreamMsg" style="font-size:13px"></span></div>
     <div class="muted" style="font-size:12.5px;margin-top:4px">The embed (iframe) address of the stream player. The phone page shows it above the results while OBS is streaming.
       Blank = the Pratt Cloudflare Stream player. Never paste a stream key here.</div></div>
@@ -480,6 +486,7 @@ a{color:var(--accent)}a:visited{color:var(--accent)}mark{background:#ffe066;colo
     <div id="updStatus" style="font-size:13.5px"></div>
     <div class="row" style="margin-top:6px"><button class="ghost small" id="updCheck">Check for updates</button><button class="hidden" id="updGo">Install update</button><span class="muted" id="updMsg" style="font-size:13px"></span></div>
     <div id="updNotes" class="muted" style="font-size:13px;white-space:pre-wrap;margin-top:6px"></div>
+    <div id="mvBox" class="hidden issue warn" style="font-size:13px;margin-top:10px"></div>
   </section>
   <section id="winApp">
     <h2>MeetDeck for Windows</h2>
@@ -672,7 +679,23 @@ document.addEventListener("click", async ev => {
 });
 
 // ---------------- setup ----------------
+// an old unzipped copy that didn't move to the install folder by itself (it would have locked phones out)
+async function mvShow() {
+  let r; try { r = await api("/api/install"); } catch (e) { return; }
+  const box = $("#mvBox"); box.classList.toggle("hidden", !r.move_pending);
+  if (!r.move_pending) return;
+  box.innerHTML = `MeetDeck still runs from <b>${esc(r.root)}</b>. It belongs in <b>${esc(r.to)}</b> (no administrator needed, updates and meet-board live there),
+    but it didn't move by itself: Windows Firewall lets phones and other laptops reach <i>this</i> copy, and the moved one needs an administrator to allow it
+    (Windows asks on its first start). Your meets and settings stay where they are. <button class="small" id="mvGo" style="margin-left:6px">Move now</button>`;
+}
+document.addEventListener("click", async e => {
+  if (e.target.id !== "mvGo") return;
+  if (!confirm("Move MeetDeck to its install folder and restart it?\n\nPhones and other laptops can't open MeetDeck until an administrator allows it through Windows Firewall (Windows asks on its first start).")) return;
+  try { await api("/api/install/move", {method: "POST"}); e.target.disabled = true; e.target.textContent = "Moving… (MeetDeck restarts)"; setTimeout(() => location.reload(), 9000); }
+  catch (x) { alert(x.message); }
+});
 async function loadSetup() {
+  mvShow();
   SET = await api("/api/settings");
   seasonSelFill();
   $("#sDrive").value = SET.drive_folder ? `https://drive.google.com/drive/folders/${SET.drive_folder}` : "";
@@ -693,8 +716,7 @@ async function loadSetup() {
   $("#sDbg").checked = !!SET.debug_tools;
   $("#sGc").value = SET.goatcounter || "";
   $("#sStream").value = SET.stream_url || "";
-  $("#sPool").checked = !!SET.pool_features;
-  document.querySelectorAll(".poolOnly").forEach(x => x.classList.toggle("hidden", !SET.pool_features));
+  expShow();
   $("#sGcLink").textContent = SET.goatcounter ? " open stats" : ""; $("#sGcLink").href = SET.goatcounter ? `https://${SET.goatcounter}.goatcounter.com` : "#";
   $("#sPubUrl").textContent = $("#sPubUrl").href = SET.public_url || "";
   $("#sWriteState").innerHTML = !SET.drive_folder ? `<span class="muted">Save the folder first.</span>` : SET.drive_write ? `<span class="badge ok">Set up</span> <span class="muted" style="font-size:13px">Backups you download are also filed into Drive.</span>` : `<span class="badge no">Not set up</span>`;
@@ -987,10 +1009,34 @@ $("#sDbg").onchange = async e => {
   try { SET = await api("/api/settings", J("PUT", {debug_tools: e.target.checked})); $("#sDbgMsg").textContent = SET.debug_tools ? "On - reload the meet page to see them" : "Off"; }
   catch (x) { $("#sDbgMsg").textContent = x.message; }
 };
-$("#sPool").onchange = async e => {
-  try { SET = await api("/api/settings", J("PUT", {pool_features: e.target.checked})); location.reload(); }
-  catch (x) { e.target.checked = !e.target.checked; alert(x.message); }
-};
+// Setup > Experimental: Meet-board, and under it Streaming and Music (both are part of meet-board)
+let expPoll = null;
+function expShow() {
+  const mb = !!SET.exp_meetboard;
+  $("#sExpMb").checked = mb; $("#sExpStream").checked = !!SET.exp_stream; $("#sExpMusic").checked = !!SET.exp_music;
+  $("#sExpStream").disabled = $("#sExpMusic").disabled = !mb;
+  $("#sExpSub").style.opacity = mb ? "" : ".5";
+  document.querySelectorAll(".poolOnly").forEach(x => x.classList.toggle("hidden", !mb));
+  document.querySelectorAll(".streamOnly").forEach(x => x.classList.toggle("hidden", !SET.exp_stream));
+  expState();
+}
+async function expState() {
+  const el = $("#sExpMbState");
+  if (!SET.exp_meetboard || !SET.meetboard_local) { el.textContent = ""; clearInterval(expPoll); expPoll = null; return; }
+  try {
+    const r = await api("/api/meetboard/local");
+    el.innerHTML = r.busy ? esc(r.busy) + "…" : r.error ? `<span style="color:var(--err)">meet-board didn't start: ${esc(r.error)}</span> <a href="#" id="sExpMbRetry">Try again</a>`
+      : r.running ? `<span class="badge ok">Running</span> on this PC &mdash; MeetDeck starts it with MeetDeck and stops it when you quit` : `Not running. <a href="#" id="sExpMbRetry">Start it</a>`;
+    if (!expPoll && (r.busy || !r.running)) expPoll = setInterval(expState, 2000);
+    if (expPoll && r.running && !r.busy) { clearInterval(expPoll); expPoll = null; }
+  } catch (x) { el.textContent = ""; }
+}
+document.addEventListener("click", async e => { if (e.target.id === "sExpMbRetry") { e.preventDefault(); await api("/api/meetboard/local/start", {method: "POST"}).catch(() => {}); expState(); } });
+for (const [id, key] of [["#sExpMb", "exp_meetboard"], ["#sExpStream", "exp_stream"], ["#sExpMusic", "exp_music"]])
+  $(id).onchange = async e => {
+    try { SET = await api("/api/settings", J("PUT", {[key]: e.target.checked})); expShow(); if (window.AppBar && AppBar.refresh) AppBar.refresh(); }
+    catch (x) { e.target.checked = !e.target.checked; alert(x.message); }
+  };
 $("#sStreamSave").onclick = async () => {
   try { SET = await api("/api/settings", J("PUT", {stream_url: $("#sStream").value})); $("#sStream").value = SET.stream_url || "";
     $("#sStreamMsg").textContent = " Saved - phones get it at the next publish"; }

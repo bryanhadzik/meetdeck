@@ -398,7 +398,7 @@
   <p style="margin-top:0">A QR code on the spectator boards that opens the public results page MeetDeck publishes
     (MeetDeck: Setup &rarr; Phone results). Paste that page's address here.</p>
   <form action="/settings#phoneresults" method="POST">
-    <label class="small">Results page address <input name="results_url" value="{{ results_url }}" placeholder="https://swim.hadzik.org/" style="width:360px" class="form-control"></label>
+    <label class="small">Results page address <input name="results_url" value="{{ results_url }}" placeholder="https://pratt.meetdeck.org/" style="width:360px" class="form-control"></label>
     <label class="small" style="margin-top:6px">Show it
       <select name="results_qr" class="form-control" style="width:auto;display:inline-block">
         {% for code, label in [('slide', 'Corner code + a full-screen slide between races'), ('corner', 'Corner code only'), ('off', 'Off')] %}

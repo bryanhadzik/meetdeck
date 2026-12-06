@@ -1,0 +1,557 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>meet-board: Video timing</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='css/admin.css') }}">
+<style>
+  .vt { max-width:1100px; }
+  .vt .card { border:1px solid #c9d4d7; border-radius:10px; padding:14px 16px; margin-bottom:18px; background:#fff; }
+  .vt .row { display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
+  .vt .pill { font:700 12px/1 "Segoe UI",system-ui,sans-serif; padding:6px 10px; border-radius:999px; color:#fff; }
+  .vt .ok { background:#1f8a4c; } .vt .warn { background:#c9861a; } .vt .bad { background:#c0392b; } .vt .off { background:#7a8b8f; }
+  .vt .muted { color:#5d7075; font-size:13.5px; }
+  .vt .wrap { position:relative; width:100%; background:#0b1618; border-radius:8px; overflow:hidden; min-height:120px; }
+  .vt canvas { display:block; width:100%; cursor:crosshair; }
+  .vt .steps b.on { background:#ffe58a; padding:1px 5px; border-radius:4px; }
+  .vt table { border-collapse:collapse; font-size:13.5px; }
+  .vt td, .vt th { padding:4px 10px; border-bottom:1px solid #e3eaec; text-align:left; }
+  .vt input[type=number] { width:70px; }
+  .vt .hidden { display:none; }
+  .vt .tb { font-size:12px; padding:2px 7px; }
+  .vt #ckTbl td, .vt #ckTbl th { padding:4px 6px; }
+  .vt .tblwrap { overflow-x:auto; }
+</style>
+</head>
+<body>
+{% set active = "video" %}{% include "_nav.html" %}
+<div class="container vt">
+  <h1 class="pagetitle">Video timing</h1>
+  <p class="lead">An <b>unofficial reference</b>: a clip of the pool camera (the raw feed, no overlay) for every heat,
+    to check a lane where the pad, button and watches disagree. It never changes a time.</p>
+
+  <div class="card">
+    <div class="row"><b>Recording</b> <span id="st" class="pill off">…</span><span class="muted" id="sub"></span></div>
+    <div class="row" style="margin-top:10px">
+      <label><input type="checkbox" id="en"> Record every heat</label>
+      <span class="muted">Keep clips</span> <input type="number" id="kd" min="1" max="365"> <span class="muted">days, at most</span>
+      <input type="number" id="kg" min="1" max="2000"> <span class="muted">GB</span>
+    </div>
+    <div class="muted" style="margin-top:8px">Camera: <span id="cam">–</span></div>
+    <div class="muted" style="margin-top:4px" id="err"></div>
+  </div>
+
+  <div class="card">
+    <div class="row"><b>Lanes</b><span id="gpic" title="Which lane lines you're marking: pick a live/camera picture for the camera's, or a heat cut from the stream recording for OBS's zoomed-in picture" style="color:#fff;border-radius:10px;padding:1px 9px;font-size:12px;background:#2a7a4f">Camera (raw feed)</span><span class="muted" id="gsaved"></span><span style="flex:1"></span>
+      <select id="src" title="The lane ropes are out between meets - use a recorded heat, or a picture you saved during a meet. A heat cut from the stream recording marks OBS's stream picture lanes instead of the camera's."><option value="">Live camera</option></select>
+      <button id="snap">Refresh still</button><button id="upl" title="Use a picture taken from this camera during a meet (a screenshot of the camera in OBS works if it isn't cropped)">Use a picture…</button><input type="file" id="file" accept="image/*" style="display:none"><button id="undo">Undo point</button><button id="clr">Start over</button><button id="save">Save</button></div>
+    <div class="row" style="margin-top:6px"><button id="bMark" title="Mark the lane-time scoreboard in the picture, to see when each lane's time showed up on it">Mark scoreboard</button>
+      <span class="muted" id="bInfo"></span>
+      <span id="bCtl" class="hidden"><span class="muted">top row is lane</span> <select id="bTop"></select> <span class="muted">bottom row is lane</span> <select id="bBot"></select>
+      <button id="bSave">Save scoreboard</button><button id="bCancel">Cancel</button> <button id="bClear" title="Stop using the scoreboard">Remove</button></span></div>
+    <div class="row" style="margin-top:6px"><button id="sMark" title="Mark the starter's strobe, so each heat's start is taken from its flash">Mark strobe</button>
+      <span class="muted" id="sInfo"></span>
+      <span id="sCtl" class="hidden"><button id="sSave">Save strobe</button><button id="sCancel">Cancel</button> <button id="sClear" title="Stop using the strobe">Remove</button></span></div>
+    <p class="steps muted" style="margin:8px 0">Click the <b id="s1">finish wall</b> then the <b id="s2">turn wall</b>: on each, click where the 9 lane lines meet the wall —
+      the lane-1 pool edge first, then each lane rope in order, then the lane-8 edge. Use the
+      <a href="#" id="zoomTip">mouse wheel</a> to zoom in for the far lanes. <span id="cnt"></span></p>
+    <p class="muted hidden" id="bHelp" style="margin:4px 0 8px;background:#fff7d6;padding:6px 10px;border-radius:6px">Scoreboard: click the <b>top-left corner of the top row's time</b>, then the
+      <b>bottom-right corner of the bottom row's time</b> (just the time digits, not the lane numbers). Zoom in with the mouse wheel. Then say which lanes the top and bottom rows are -
+      rows cut off by the edge of the picture don't count.</p>
+    <p class="muted hidden" id="sHelp" style="margin:4px 0 8px;background:#fff7d6;padding:6px 10px;border-radius:6px">Strobe: click two corners of a small box around the starter's strobe light
+      (where it flashes). Keep the box tight so people walking past don't set it off. Best done on a recording paused on the flash.</p>
+    <div class="wrap"><canvas id="cv" width="1920" height="1080"></canvas></div>
+  </div>
+
+  <div class="card" id="chk">
+    <div class="row"><b>Check the detection</b><span class="muted" id="ckSub"></span><span style="flex:1"></span>
+      <select id="ckClip"><option value="">Pick a heat…</option></select>
+      <button id="ckRun">Find touches</button></div>
+    <p class="muted" style="margin:8px 0">Pick a heat, then click a lane's touch time to jump there in the video. The shaded boxes are where it
+      watches for the touch; a lane's box flashes when the video reaches that lane's touch. When the guess is off, step to the
+      first frame the hand is on the wall and click that lane's <b>Set touch</b> - your marks are kept and used to tune the detection. Step frame by frame (1/30 s) to see the hand on the wall - or use the keys: ← → one frame, Shift+← → one second, space to play/pause. If the clip starts after the race did, step to the first frame the scoreboard in the picture changes to a new second (1.0 if the clip has it), click <b>Board time here</b> and enter what it reads. Zoom in on the wall with the mouse wheel, drag to move around, double-click to zoom back out.</p>
+    <div id="ckBody" class="hidden">
+      <div class="wrap" id="ckW" style="background:#000;cursor:zoom-in;touch-action:none" title="Mouse wheel to zoom in on a spot, drag to move around, double-click to zoom back out">
+        <div id="ckZ" style="position:relative;transform-origin:0 0"><video id="ckV" style="display:block;width:100%" preload="auto" playsinline muted></video>
+        <canvas id="ckC" style="position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none"></canvas></div>
+        <span id="ckZl" class="hidden" style="position:absolute;right:8px;top:8px;background:rgba(0,0,0,.6);color:#fff;font-size:12px;padding:2px 8px;border-radius:10px">1x</span></div>
+      <div class="row" style="margin:8px 0">
+        <button id="ckPlay">Play</button><button id="ckBack" title="One frame back">&#9664; frame</button><button id="ckFwd" title="One frame forward">frame &#9654;</button>
+        <button id="ckB1" title="One second back">−1 s</button><button id="ckF1" title="One second forward">+1 s</button>
+        <button id="ckStart" title="Stop on the frame where the race started - step back and forward to find the starter's strobe">Start</button>
+        <button id="ckSetStart" title="Use the frame showing now as the start (the first frame the strobe is lit), and find the touches again">Set start here</button>
+        <button id="ckBoardStart" title="Use when the clip begins after the start: stop on the first frame the scoreboard in the picture changes to a new second (1.0 if the clip has it), click, and say what it reads - the start is set that long before this frame">Board time here</button>
+        <button id="ckAutoStart" class="hidden" title="Go back to finding the start automatically">Automatic start</button>
+        <label class="muted">Speed <select id="ckSpd"><option>0.1</option><option selected>0.25</option><option>0.5</option><option>1</option></select></label>
+        <label class="muted"><input type="checkbox" id="ckZones" checked> show zones</label>
+        <button id="ckZoomOut" class="hidden" title="Back to the whole picture (or double-click the video)">Zoom out</button>
+        <span style="flex:1"></span>
+        <span class="muted">Race clock</span> <b id="ckClock" style="font:700 22px Consolas,monospace;min-width:7ch;display:inline-block;text-align:right">–</b>
+        <span class="muted" id="ckClipT"></span>
+      </div>
+      <canvas id="ckG" height="120" style="width:100%;height:120px;background:#f6f9fa;border-radius:6px"></canvas>
+      <div class="muted" style="font-size:12.5px;margin:2px 0 8px" id="ckGl">Motion at the wall for the picked lane: the line is the detected touch, the dot is where the video is.</div>
+      <div class="tblwrap"><table id="ckTbl" style="width:100%"><thead id="ckHead"></thead><tbody id="ckRows"></tbody></table></div>
+    </div>
+  </div>
+  <div class="card">
+    <b>Recent clips</b>
+    <table style="margin-top:8px"><thead><tr><th>Heat</th><th>Recorded</th><th>Length</th><th>Size</th><th></th></tr></thead><tbody id="clips"></tbody></table>
+  </div>
+</div>
+<script>
+const $ = s => document.querySelector(s);
+const cv = $("#cv"), cx = cv.getContext("2d");
+let img = null, S = null, pts = {finish: [], turn: []}, view = {z: 1, x: 0, y: 0};
+const api = (u, b) => fetch(u, b ? {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(b)} : {})
+  .then(async r => { const j = await r.json(); if (!r.ok) throw new Error(j.error || r.status); return j; });
+function cur() { return pts.finish.length < 9 ? "finish" : pts.turn.length < 9 ? "turn" : null; }
+function draw() {
+  cx.setTransform(1, 0, 0, 1, 0, 0); cx.fillStyle = "#0b1618"; cx.fillRect(0, 0, cv.width, cv.height);
+  cx.setTransform(view.z, 0, 0, view.z, -view.x * view.z, -view.y * view.z);
+  if (img) cx.drawImage(img, 0, 0, cv.width, cv.height);
+  const P = p => [p[0] * cv.width, p[1] * cv.height];
+  // lane strips where both walls are marked
+  for (let i = 0; i < 8; i++) {
+    const a = pts.finish[i], b = pts.finish[i + 1], c = pts.turn[i + 1], d = pts.turn[i];
+    if (!(a && b && c && d)) continue;
+    cx.beginPath(); [a, b, c, d].forEach((p, k) => { const [x, y] = P(p); k ? cx.lineTo(x, y) : cx.moveTo(x, y); }); cx.closePath();
+    cx.fillStyle = i % 2 ? "rgba(255,229,138,.18)" : "rgba(120,200,255,.18)"; cx.fill();
+    const m = [a, b, c, d].map(P).reduce((s, q) => [s[0] + q[0] / 4, s[1] + q[1] / 4], [0, 0]);
+    cx.fillStyle = "#fff"; cx.font = `bold ${28 / view.z}px Segoe UI, sans-serif`; cx.fillText(String(i + 1), m[0], m[1]);
+  }
+  for (const [k, col] of [["finish", "#ff5a4f"], ["turn", "#4fd1ff"]]) {
+    const L = pts[k]; if (!L.length) continue;
+    cx.strokeStyle = col; cx.lineWidth = 3 / view.z; cx.beginPath();
+    L.forEach((p, i) => { const [x, y] = P(p); i ? cx.lineTo(x, y) : cx.moveTo(x, y); }); cx.stroke();
+    L.forEach((p, i) => { const [x, y] = P(p); cx.fillStyle = col; cx.beginPath(); cx.arc(x, y, 7 / view.z, 0, 7); cx.fill();
+      cx.fillStyle = "#fff"; cx.font = `${18 / view.z}px Segoe UI, sans-serif`; cx.fillText(i === 0 ? "L1 edge" : i === 8 ? "L8 edge" : "rope " + i, x + 9 / view.z, y - 9 / view.z); });
+  }
+  // the scoreboard box (while marking it, or as saved)
+  const B = bm.on ? (bm.pts.length === 2 ? {box: [...bm.pts[0], ...bm.pts[1]], top: +$("#bTop").value, bottom: +$("#bBot").value} : null) : curBoard();
+  if (B) {
+    const [x0, y0, x1, y1] = B.box, n = Math.abs(B.bottom - B.top) + 1, dir = B.bottom >= B.top ? 1 : -1;
+    cx.lineWidth = 2 / view.z; cx.strokeStyle = "#ffe58a"; cx.fillStyle = "#ffe58a"; cx.font = `bold ${14 / view.z}px Segoe UI, sans-serif`;
+    for (let i = 0; i < n; i++) {
+      const yy = (y0 + (y1 - y0) * i / n) * cv.height, hh = (y1 - y0) / n * cv.height;
+      cx.strokeRect(x0 * cv.width, yy, (x1 - x0) * cv.width, hh);
+      cx.fillText("L" + (B.top + i * dir), x1 * cv.width + 4 / view.z, yy + hh * 0.75);
+    }
+  }
+  const SB = sm.on ? (sm.pts.length === 2 ? {box: [...sm.pts[0], ...sm.pts[1]]} : null) : curStrobe();
+  if (SB) { const [x0, y0, x1, y1] = SB.box; cx.lineWidth = 2 / view.z; cx.strokeStyle = "#ff8a3d"; cx.strokeRect(x0 * cv.width, y0 * cv.height, (x1 - x0) * cv.width, (y1 - y0) * cv.height);
+    cx.fillStyle = "#ff8a3d"; cx.font = `bold ${14 / view.z}px Segoe UI, sans-serif`; cx.fillText("strobe", x1 * cv.width + 4 / view.z, y0 * cv.height + 12 / view.z); }
+  if (sm.on) sm.pts.forEach(p => { const [x, y] = P(p); cx.fillStyle = "#ff8a3d"; cx.beginPath(); cx.arc(x, y, 5 / view.z, 0, 7); cx.fill(); });
+  if (bm.on) bm.pts.forEach(p => { const [x, y] = P(p); cx.fillStyle = "#ffe58a"; cx.beginPath(); cx.arc(x, y, 5 / view.z, 0, 7); cx.fill(); });
+  const c = cur();
+  $("#s1").className = c === "finish" ? "on" : ""; $("#s2").className = c === "turn" ? "on" : "";
+  $("#cnt").textContent = c ? `${c === "finish" ? "Finish" : "Turn"} wall: point ${pts[c].length + 1} of 9.` : "All 18 points marked - Save.";
+}
+function evPt(e) {
+  const r = cv.getBoundingClientRect(), sx = (e.clientX - r.left) / r.width * cv.width, sy = (e.clientY - r.top) / r.height * cv.height;
+  return [(sx / view.z + view.x) / cv.width, (sy / view.z + view.y) / cv.height];
+}
+cv.addEventListener("click", e => { if (sm.on) { if (sm.pts.length < 2) sm.pts.push(evPt(e).map(v => +v.toFixed(5))); draw(); sShow(); return; } if (bm.on) { if (bm.pts.length < 2) bm.pts.push(evPt(e).map(v => +v.toFixed(5))); draw(); return; } const c = cur(); if (!c) return; pts[c].push(evPt(e).map(v => +v.toFixed(5))); draw(); });
+cv.addEventListener("wheel", e => {
+  e.preventDefault(); const [fx, fy] = evPt(e), z = Math.max(1, Math.min(8, view.z * (e.deltaY < 0 ? 1.25 : 0.8)));
+  view.z = z; view.x = Math.max(0, Math.min(cv.width - cv.width / z, fx * cv.width - (e.offsetX / cv.clientWidth * cv.width) / z));
+  view.y = Math.max(0, Math.min(cv.height - cv.height / z, fy * cv.height - (e.offsetY / cv.clientHeight * cv.height) / z)); draw();
+}, {passive: false});
+$("#zoomTip").onclick = e => e.preventDefault();
+$("#undo").onclick = () => { const c = pts.turn.length ? "turn" : "finish"; pts[c].pop(); draw(); };
+$("#clr").onclick = () => { if (confirm("Clear all marked points?")) { pts = {finish: [], turn: []}; draw(); } };
+// two sets of lane lines: the camera's raw picture (live, and heats recorded from the camera) and OBS's zoomed-in
+// stream picture (heats cut from the stream recording). The picture chosen in the list says which one is marked.
+let PIC = "camera";
+function picOf(f) { const c = f && (S.recent || []).find(x => x.file === f); return c && c.imported ? "stream" : "camera"; }
+function loadPicPts() {
+  const f = $("#src").value; PIC = picOf(f);
+  const g = PIC === "stream" ? (S.geom_stream || {}) : (S.geom || {});
+  const fill = gg => { pts = gg && gg.finish && gg.finish.length ? {finish: [...gg.finish], turn: [...(gg.turn || [])]} : {finish: [], turn: []}; picLabel(gg); draw(); };
+  if (PIC === "stream" && !(g.finish || []).length && f)      // no stream lines saved yet: start from this clip's own
+    api("/api/video/clipinfo?file=" + encodeURIComponent(f)).then(j => fill(j.lanes_geom)).catch(() => fill(null));
+  else fill(g);
+}
+function picLabel(g) {
+  $("#gpic").textContent = PIC === "stream" ? "OBS stream picture" : "Camera (raw feed)";
+  $("#gpic").style.background = PIC === "stream" ? "#7b4fd1" : "#2a7a4f";
+  $("#gsaved").textContent = g && g.saved ? "saved " + g.saved : "not marked yet";
+}
+$("#save").onclick = async () => {
+  if (pts.finish.length !== 9 || pts.turn.length !== 9) return alert("Mark all 9 points on both walls first.");
+  const f = $("#src").value;
+  try { S = await api("/api/video", {geom: pts, geom_clip: PIC === "stream" ? f : null}); show(); loadPicPts();
+    alert(PIC === "stream" ? "Stream lanes saved. Every heat cut from the stream recording uses them now - their touches are being found again (one heat at a time, about a minute each)." : "Camera lanes saved."); }
+  catch (e) { alert(e.message); }
+};
+function snap() {
+  const i = new Image();
+  i.onload = () => { img = i; cv.width = i.naturalWidth; cv.height = i.naturalHeight; draw(); };
+  i.onerror = () => fetch("/api/video/snapshot.jpg").then(r => r.json()).then(j => { $("#err").textContent = "Still: " + (j.error || "failed"); }).catch(() => {});
+  const c = $("#src").value;
+  i.src = "/api/video/snapshot.jpg?t=" + Date.now() + (c ? "&clip=" + encodeURIComponent(c) : "");
+}
+$("#src").onchange = () => { snap(); loadSrcBoard(); loadPicPts(); };
+// ---- the scoreboard in the picture
+let bm = {on: false, pts: []}, srcBoard, sm = {on: false, pts: []}, srcStrobe;
+function curStrobe() { return srcStrobe !== undefined ? srcStrobe : ((S && S.geom) || {}).strobe || null; }
+function sShow() {
+  const B = curStrobe();
+  $("#sInfo").textContent = sm.on ? (sm.pts.length < 2 ? `click corner ${sm.pts.length + 1} of 2` : "check the box sits on the strobe, then Save")
+    : B ? `marked${$("#src").value ? " (for this recording's picture)" : ""} - each heat's start comes from the flash` : "not marked - the start is lined up from the lanes' times";
+  ["#sCtl", "#sHelp"].forEach(q => $(q).classList.toggle("hidden", !sm.on));
+  $("#sMark").classList.toggle("hidden", sm.on);
+}
+$("#sMark").onclick = () => { sm = {on: true, pts: []}; bm = {on: false, pts: []}; bShow(); sShow(); draw(); };
+$("#sCancel").onclick = () => { sm = {on: false, pts: []}; sShow(); draw(); };
+async function sPost(strobe) {
+  try { S = await api("/api/video", {strobe, board_clip: $("#src").value || null}); } catch (e) { return alert(e.message); }
+  sm = {on: false, pts: []}; loadSrcBoard(); show();
+}
+$("#sSave").onclick = () => { if (sm.pts.length !== 2) return alert("Click the two corners first."); sPost({box: [...sm.pts[0], ...sm.pts[1]]}); };
+$("#sClear").onclick = () => { if (confirm("Stop using the strobe for the start?")) sPost(null); };
+function curBoard() { return srcBoard !== undefined ? srcBoard : ((S && S.geom) || {}).board || null; }
+function loadSrcBoard() {
+  const f = $("#src").value; srcBoard = undefined; srcStrobe = undefined;
+  if (f) api("/api/video/clipinfo?file=" + encodeURIComponent(f)).then(j => { srcBoard = j.board || null; srcStrobe = j.strobe || null; bShow(); sShow(); draw(); }).catch(() => {});
+  bShow(); sShow(); draw();
+}
+function bShow() {
+  const B = curBoard();
+  $("#bInfo").textContent = bm.on ? (bm.pts.length < 2 ? `click corner ${bm.pts.length + 1} of 2` : "check the boxes line up with the rows, then Save")
+    : B ? `marked - lanes ${B.top}–${B.bottom}${$("#src").value ? " (for this recording's picture)" : ""}` : "not marked - optional";
+  ["#bCtl", "#bHelp"].forEach(q => $(q).classList.toggle("hidden", !bm.on));
+  $("#bMark").classList.toggle("hidden", bm.on);
+}
+for (const q of ["#bTop", "#bBot"]) $(q).innerHTML = Array.from({length: 10}, (_, i) => `<option>${i + 1}</option>`).join("");
+$("#bTop").onchange = $("#bBot").onchange = draw;
+$("#bMark").onclick = () => { const B = curBoard(); sm = {on: false, pts: []}; sShow(); bm = {on: true, pts: []}; $("#bTop").value = B ? B.top : 1; $("#bBot").value = B ? B.bottom : 8; bShow(); draw(); };
+$("#bCancel").onclick = () => { bm = {on: false, pts: []}; bShow(); draw(); };
+async function bPost(board) {
+  try { S = await api("/api/video", {board, board_clip: $("#src").value || null}); } catch (e) { return alert(e.message); }
+  bm = {on: false, pts: []}; loadSrcBoard(); show();
+}
+$("#bSave").onclick = () => {
+  if (bm.pts.length !== 2) return alert("Click the two corners first.");
+  bPost({box: [...bm.pts[0], ...bm.pts[1]], top: +$("#bTop").value, bottom: +$("#bBot").value});
+};
+$("#bClear").onclick = () => { if (confirm("Stop using the scoreboard in the picture?")) bPost(null); };
+$("#upl").onclick = () => $("#file").click();
+$("#file").onchange = () => {
+  const f = $("#file").files[0]; if (!f) return;
+  const i = new Image();
+  i.onload = () => { img = i; cv.width = i.naturalWidth; cv.height = i.naturalHeight; draw(); URL.revokeObjectURL(i.src); };
+  i.src = URL.createObjectURL(f);
+};
+function fillSrc() {
+  const sel = $("#src"), cur = sel.value, ok = (S.recent || []).filter(c => c.ok);
+  const want = `<option value="">Live camera</option>` + byDay(ok, c => `<option value="${c.file}">Recorded: E${c.event} H${c.heat} · ${tm(c.rec_start)}</option>`);
+  if (sel.dataset.sig !== want) { sel.innerHTML = want; sel.dataset.sig = want; sel.value = cur; }
+}
+$("#snap").onclick = snap;
+$("#en").onchange = () => api("/api/video", {enabled: $("#en").checked}).then(j => { S = j; show(); });
+$("#kd").onchange = () => api("/api/video", {keep_days: +$("#kd").value}).then(j => { S = j; show(); });
+$("#kg").onchange = () => api("/api/video", {keep_gb: +$("#kg").value}).then(j => { S = j; show(); });
+const tm = t => t ? new Date(t * 1000).toLocaleTimeString([], {hour: "numeric", minute: "2-digit", second: "2-digit"}) : "";
+// clips grouped by the day they were recorded (one meet a day): a heading per day, newest day first
+function byDay(list, opt) {
+  const days = new Map();
+  for (const c of list) {
+    const k = c.rec_start && !c.imported ? new Date(c.rec_start * 1000).toLocaleDateString([], {weekday: "short", month: "short", day: "numeric", year: "numeric"}) : "Imported clips";
+    if (!days.has(k)) days.set(k, []);
+    days.get(k).push(c);
+  }
+  return [...days.entries()].map(([k, cs]) => `<optgroup label="${k} - ${cs.length} heat${cs.length === 1 ? "" : "s"}">${cs.map(opt).join("")}</optgroup>`).join("");
+}
+function show() {
+  if (!S) return;
+  const st = $("#st");
+  st.className = "pill " + (!S.enabled ? "off" : S.installing ? "warn" : !S.ffmpeg || !S.camera ? "bad" : S.recording ? "warn" : "ok");
+  st.textContent = !S.enabled ? "off" : S.installing ? "setting up…" : !S.ffmpeg ? "not set up" : !S.camera ? "no camera" : S.recording ? `recording E${S.recording.event} H${S.recording.heat}` : "ready";
+  st.title = S.installing ? "Downloading the recorder (ffmpeg, about a 170 MB download) - one time only" : "";
+  if (S.ffmpeg && S.camera && !img) snap();
+  $("#sub").textContent = `${S.clips} clip${S.clips === 1 ? "" : "s"} · ${S.gb} GB`;
+  $("#en").checked = S.enabled; $("#kd").value = S.keep_days; $("#kg").value = S.keep_gb;
+  $("#cam").textContent = S.camera ? `${S.camera} (${S.camera_from})` : "not found - connect OBS (Stream page), or its camera source isn't an RTSP address";
+  $("#err").textContent = S.error || ""; fillSrc(); ckFill();
+  if (!bm.on) bShow();
+  if (!sm.on) sShow();
+  picLabel(PIC === "stream" ? S.geom_stream : S.geom);
+  $("#clips").innerHTML = (S.recent || []).map(c => `<tr><td>E${c.event} H${c.heat}</td><td>${tm(c.rec_start)}</td><td>${c.rec_end ? Math.round(c.rec_end - c.rec_start) + " s" : ""}</td>
+    <td>${c.bytes ? (c.bytes / 1e6).toFixed(0) + " MB" : ""}</td><td>${c.ok ? `<a href="/api/video/clip/${encodeURI(c.file)}">download</a>` : "failed"}</td></tr>`).join("") || `<tr><td colspan="5" class="muted">None yet.</td></tr>`;
+}
+// ---------------- Check the detection ----------------
+const ck = {info: null, lane: null, poll: null};
+const ckV = $("#ckV"), ckC = $("#ckC"), ckG = $("#ckG");
+const tfmt = t => { if (t == null || isNaN(t)) return "–"; const neg = t < 0; t = Math.abs(t); const m = Math.floor(t / 60), s = t - m * 60;
+  return (neg ? "−" : "") + (m ? m + ":" + s.toFixed(2).padStart(5, "0") : s.toFixed(2)); };
+const SRC = {console: "console", pad: "pad", backup: "button", watch: "timer 1", watch2: "timer 2"};
+function ckFill() {
+  const sel = $("#ckClip"), cur = sel.value, ok = (S.recent || []).filter(c => c.ok && !(c.rec_end && c.rec_end - c.rec_start < 6 && !c.imported));
+  const want = `<option value="">Pick a heat…</option>` + byDay(ok, c => `<option value="${c.file}">E${c.event} H${c.heat}${c.label ? " · " + c.label : " · " + tm(c.rec_start)}${c.detected ? " ✓" : ""}</option>`);
+  if (sel.dataset.sig !== want) { sel.innerHTML = want; sel.dataset.sig = want; sel.value = cur; }
+}
+async function ckLoad(keepTime) {
+  const f = $("#ckClip").value; if (!f) { $("#ckBody").classList.add("hidden"); return; }
+  ck.info = await api("/api/video/clipinfo?file=" + encodeURIComponent(f));
+  $("#ckBody").classList.remove("hidden");
+  const src = "/api/video/clip/" + encodeURI(f);
+  if (!ckV.src.endsWith(src)) { ckV.src = src; ckV.playbackRate = +$("#ckSpd").value; }
+  ckShow();
+}
+function ckShow() {
+  const I = ck.info || {}, D = I.detect || {};
+  const SRCS = {strobe: "from the strobe flash", "set by hand": "set by hand", lanes: "from the lanes' times (no strobe flash)"};
+  $("#ckSub").textContent = I.detecting ? "finding touches…" : D.error ? "couldn't: " + D.error : D.lanes ? `start ${SRCS[D.start_src] || "from the lanes' times"}, ${D.start_in_clip.toFixed(2)} s into the clip` : "not checked yet - click Find touches";
+  $("#ckAutoStart").classList.toggle("hidden", I.start_fixed == null);
+  $("#ckRun").disabled = !!I.detecting;
+  const lanes = D.lanes || {}, refs = I.refs || {};
+  const all = [...new Set([...Object.keys(refs), ...Object.keys(lanes)])].map(Number).sort((a, b) => a - b);
+  // every source in its own column so the times line up
+  const ORDER = ["console", "pad", "backup", "watch", "watch2"];
+  const used = ORDER.filter(k => all.some(l => (((lanes[l] || {}).times || (refs[l] || {}).times || {})[k])));
+  const hasB = !!(D.board || I.board), mk = I.marks || {}, s0 = D.start_in_clip || 0;
+  $("#ckHead").innerHTML = `<tr><th>Lane</th><th>Swimmer</th>${used.map(k => `<th style="text-align:right">${SRC[k][0].toUpperCase() + SRC[k].slice(1)}</th>`).join("")}<th style="text-align:right">Video touch</th><th style="text-align:right">Difference</th><th style="text-align:right" title="Your own mark of the touch (Set touch here), and how far the video's guess was from it">Your mark</th>${hasB ? `<th style="text-align:right" title="When the lane's time showed up on the scoreboard in the picture, and how long after the pad (or console) time - the board runs 0.1-0.7 s behind">On scoreboard</th>` : ""}<th></th></tr>`;
+  const num = "font-family:Consolas,monospace;text-align:right;white-space:nowrap";
+  $("#ckRows").innerHTML = all.map(l => {
+    const r = lanes[l] || {}, rf = refs[l] || {}, times = r.times || rf.times || {};
+    const big = r.diff != null && Math.abs(r.diff) > 0.3;
+    return `<tr data-ln="${l}" style="${ck.lane === l ? "background:#eef6ff" : ""}"><td><b>${l}</b></td><td>${esc(r.name || rf.name || "")}</td>
+      ${used.map(k => `<td style="${num};color:#5d7075">${times[k] ? `<a href="#" data-tjump="${(s0 + times[k]).toFixed(3)}" data-tln="${l}" title="Stop the video at this time (race clock ${tfmt(times[k])})" style="color:inherit">${tfmt(times[k])}</a>` : "–"}</td>`).join("")}
+      <td style="${num}">${r.clip_t != null ? `<a href="#" data-jump="${l}" style="font-weight:700" title="at ${tfmt(r.clip_t)} in the clip">${tfmt(r.video)}</a>` : '<span class="muted">not found</span>'}</td>
+      <td style="${num};${big ? "color:#c0392b;font-weight:700" : ""}">${r.diff != null ? (r.diff >= 0 ? "+" : "") + r.diff.toFixed(2) + " s" : ""}</td>
+      <td style="${num}">${mk[l] ? `<a href="#" data-mark="${l}" title="Jump to your mark">${tfmt(mk[l].clip_t - s0)}</a> <span style="color:${r.clip_t != null && Math.abs(r.clip_t - mk[l].clip_t) > 0.1 ? "#c0392b" : "#1f8a4c"}" title="the video's guess minus your mark">${r.clip_t != null ? ((r.clip_t - mk[l].clip_t) >= 0 ? "+" : "−") + Math.abs(r.clip_t - mk[l].clip_t).toFixed(2) : ""}</span> <a href="#" data-unmark="${l}" title="Remove your mark" style="color:#7a8b8f;text-decoration:none">×</a>` : '<span class="muted">–</span>'}</td>
+      ${hasB ? `<td style="${num}">${r.board_clip_t != null ? `<a href="#" data-board="${l}" title="Stop on the frame where this lane's time showed up on the scoreboard. ${r.board_lag < 0 ? "That was before the pad time - the pad was probably late; the board showed the button's time first." : "The board normally runs 0.1-0.7 s behind the pad."}" style="${r.board_lag < 0 || r.board_lag > 0.9 ? "color:#c0392b;font-weight:700" : ""}">${r.board_lag >= 0 ? "+" : "−"}${Math.abs(r.board_lag).toFixed(2)} s</a>` : '<span class="muted">–</span>'}</td>` : ""}
+      <td style="white-space:nowrap">${r.clip_t != null ? `<button class="tb" data-jump="${l}" title="Play from 1.5 s before the touch, slowly">Watch</button> <button class="tb" data-frame="${l}" title="Stop on the detected touch frame">Touch</button>` : ""} <button class="tb" data-setmark="${l}" title="Mark the frame showing now as this lane's touch (the first frame the hand is on the wall). Your marks teach the detection.">Set touch</button></td></tr>`;
+  }).join("") || `<tr><td colspan="9" class="muted">No lanes.</td></tr>`;
+  // the start, first, with the same jump buttons as a lane
+  if (D.start_in_clip != null) {
+    const span = 2 + used.length;
+    $("#ckRows").insertAdjacentHTML("afterbegin", `<tr style="background:${ck.lane === "S" ? "#eef6ff" : "#f6f9fa"}"><td><b>Start</b></td><td colspan="${span - 1}" class="muted">${D.start_src === "strobe" ? "from the starter's strobe flash" : D.start_src === "set by hand" ? "set by hand" : "lined up from the lanes' times - check it against the strobe"}</td>
+      <td style="${num}"><a href="#" data-start="1" style="font-weight:700" title="at ${tfmt(s0)} in the clip">0.00</a></td><td></td><td></td>${hasB ? "<td></td>" : ""}
+      <td style="white-space:nowrap"><button class="tb" data-start="1" data-play="1" title="Play from 1.5 s before the start, slowly">Watch</button> <button class="tb" data-start="1" title="Stop on the start frame">Start</button></td></tr>`);
+  }
+  ckDraw(); ckGraph();
+}
+const esc = s => String(s == null ? "" : s).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+function ckDraw() {
+  const D = (ck.info || {}).detect || {}, z = D.zones || {};
+  const W = ckV.videoWidth || 1920, H = ckV.videoHeight || 1080;
+  ckC.width = W; ckC.height = H;
+  const g = ckC.getContext("2d"); g.clearRect(0, 0, W, H);
+  const t = ckV.currentTime || 0;
+  if ($("#ckZones").checked) for (const [l, q] of Object.entries(z)) {
+    const r = (D.lanes || {})[l], hit = r && r.clip_t != null && Math.abs(t - r.clip_t) < 0.2;
+    g.beginPath(); q.forEach((p, i) => { const x = p[0] * W, y = p[1] * H; i ? g.lineTo(x, y) : g.moveTo(x, y); }); g.closePath();
+    g.fillStyle = hit ? "rgba(255,60,60,.45)" : (+l === ck.lane ? "rgba(255,229,138,.35)" : "rgba(120,200,255,.18)"); g.fill();
+    g.strokeStyle = hit ? "#ff3c3c" : "rgba(255,255,255,.6)"; g.lineWidth = hit ? 4 : 1.5; g.stroke();
+    const m = q.reduce((s, p) => [s[0] + p[0] * W / 4, s[1] + p[1] * H / 4], [0, 0]);
+    g.fillStyle = "#fff"; g.font = "bold 26px Segoe UI, sans-serif"; g.fillText(l, m[0] + 30, m[1] + 9);
+  }
+  const B = D.board || (ck.info || {}).board;
+  if (B && $("#ckZones").checked) {
+    const [x0, y0, x1, y1] = B.box, n = Math.abs(B.bottom - B.top) + 1, dir = B.bottom >= B.top ? 1 : -1;
+    for (let i = 0; i < n; i++) {
+      const l = B.top + i * dir, r = (D.lanes || {})[l], yy = (y0 + (y1 - y0) * i / n) * H, hh = (y1 - y0) / n * H;
+      const hit = r && r.board_clip_t != null && t >= r.board_clip_t - 0.02 && t < r.board_clip_t + 0.6;
+      g.strokeStyle = hit ? "#ff3c3c" : (l === ck.lane ? "#ffe58a" : "rgba(255,255,255,.55)"); g.lineWidth = hit ? 3 : 1;
+      g.strokeRect(x0 * W, yy, (x1 - x0) * W, hh);
+    }
+  }
+  const s0 = D.start_in_clip;
+  $("#ckClock").textContent = s0 != null ? tfmt(t - s0) : "–";
+  $("#ckClipT").textContent = `clip ${tfmt(t)}`;
+}
+function ckGraph() {
+  const D = (ck.info || {}).detect || {}, l = ck.lane, g = ckG.getContext("2d");
+  ckG.width = ckG.clientWidth || 900; const W = ckG.width, H = ckG.height; g.clearRect(0, 0, W, H);
+  let mo = (D.motion || {})[l], r = (D.lanes || {})[l];
+  if (l === "S" && D.start_in_clip != null) {
+    // the start: every lane's motion at the wall together (the dive), red line where the clock is lined up
+    const ls = Object.values(D.motion || {});
+    mo = ls.length ? ls[0].map((_, i) => ls.reduce((a, x) => a + (x[i] || 0), 0) / ls.length) : null;
+    r = {clip_t: D.start_in_clip, video: 0};
+  }
+  if (!mo || !r || r.clip_t == null) { g.fillStyle = "#7a8b8f"; g.font = "13px Segoe UI"; g.fillText(l ? "No motion data for this lane." : "Click a lane's Watch button to see its motion here.", 10, 24); return; }
+  const fps = D.motion_fps || 10, a = r.clip_t - 5, b = r.clip_t + 5;
+  const i0 = Math.max(0, Math.floor(a * fps)), i1 = Math.min(mo.length - 1, Math.ceil(b * fps));
+  const seg = mo.slice(i0, i1 + 1), mx = Math.max(5, ...seg);
+  const X = t => (t - a) / (b - a) * W, Y = v => H - 8 - v / mx * (H - 16);
+  g.strokeStyle = "#2f6fb6"; g.lineWidth = 1.5; g.beginPath();
+  seg.forEach((v, k) => { const x = X((i0 + k) / fps), y = Y(v); k ? g.lineTo(x, y) : g.moveTo(x, y); }); g.stroke();
+  g.strokeStyle = "#c0392b"; g.lineWidth = 2; g.beginPath(); g.moveTo(X(r.clip_t), 0); g.lineTo(X(r.clip_t), H); g.stroke();
+  g.fillStyle = "#c0392b"; g.font = "12px Segoe UI"; g.fillText(l === "S" ? "start 0.00" : "touch " + tfmt(r.video), X(r.clip_t) + 4, 14);
+  const t = ckV.currentTime || 0;
+  if (t >= a && t <= b) { const k = Math.round(t * fps) - i0; g.fillStyle = "#1f8a4c"; g.beginPath(); g.arc(X(t), Y(seg[Math.max(0, Math.min(seg.length - 1, k))] || 0), 5, 0, 7); g.fill(); }
+  $("#ckGl").textContent = l === "S" ? "Start: motion at the wall across all lanes from 5 s before to 5 s after the start (the dive). Red line = where the race clock is lined up to 0.00; green dot = where the video is."
+    : `Lane ${l}: motion at the wall from 5 s before to 5 s after the detected touch. Red line = detected touch; green dot = where the video is.`;
+}
+let ckStopAt = null;
+document.addEventListener("click", e => {
+  const mj = e.target.closest("[data-mark]"), um = e.target.closest("[data-unmark]"), sm2 = e.target.closest("[data-setmark]");
+  if (mj || um || sm2) {
+    e.preventDefault();
+    const f = $("#ckClip").value, I = ck.info || {};
+    if (mj) { const m = (I.marks || {})[mj.dataset.mark]; if (m) { ck.lane = +mj.dataset.mark; ckV.pause(); ckStopAt = null; pend = 0; ckV.currentTime = m.clip_t + FD / 2; ckShow(); } return; }
+    const lane = +(um || sm2).dataset[um ? "unmark" : "setmark"];
+    const at = um ? null : +(shown != null && Math.abs(shown - ckV.currentTime) < FD ? shown : ckV.currentTime).toFixed(3);
+    if (sm2) ckV.pause();
+    api("/api/video/touch", {file: f, lane, at}).then(j => { I.marks = j.marks; ck.lane = lane; ckShow(); }).catch(err => alert(err.message));
+    return;
+  }
+  const sj = e.target.closest("[data-start]");
+  if (sj) {
+    e.preventDefault();
+    const s0 = (((ck.info || {}).detect || {}).start_in_clip);
+    if (s0 == null) return;
+    pend = 0; ckStopAt = null; ck.lane = "S";
+    if (sj.dataset.play) { ckV.currentTime = Math.max(0, s0 - 1.5); ckV.playbackRate = +$("#ckSpd").value; ckStopAt = s0 + 1.0; ckV.play(); }
+    else { ckV.pause(); ckV.currentTime = Math.max(0, s0); }
+    ckShow(); $("#chk").scrollIntoView({behavior: "smooth", block: "start"});
+    return;
+  }
+  const bj = e.target.closest("[data-board]");
+  if (bj) {
+    e.preventDefault();
+    const l = +bj.dataset.board, r = (((ck.info || {}).detect || {}).lanes || {})[l];
+    if (r && r.board_clip_t != null) { ck.lane = l; ckV.pause(); ckStopAt = null; pend = 0; ckV.currentTime = r.board_clip_t + FD / 2; ckShow(); $("#chk").scrollIntoView({behavior: "smooth", block: "start"}); }
+    return;
+  }
+  const tj = e.target.closest("[data-tjump]");
+  if (tj) {                         // a lane's console / pad / button / timer time: stop the video there
+    e.preventDefault();
+    ck.lane = +tj.dataset.tln; ckV.pause(); ckStopAt = null; pend = 0;
+    ckV.currentTime = Math.max(0, +tj.dataset.tjump); ckShow(); $("#chk").scrollIntoView({behavior: "smooth", block: "start"});
+    return;
+  }
+  const j = e.target.closest("[data-jump]"), f = e.target.closest("[data-frame]");
+  if (!j && !f) return;
+  e.preventDefault();
+  const l = +(j || f).dataset[j ? "jump" : "frame"], r = (((ck.info || {}).detect || {}).lanes || {})[l];
+  if (!r || r.clip_t == null) return;
+  ck.lane = l;
+  if (f) { ckV.pause(); ckV.currentTime = r.clip_t; ckStopAt = null; }
+  else { ckV.currentTime = Math.max(0, r.clip_t - 1.5); ckV.playbackRate = +$("#ckSpd").value; ckStopAt = r.clip_t + 1.0; ckV.play(); }
+  ckShow(); $("#chk").scrollIntoView({behavior: "smooth", block: "start"});
+});
+// zoom: wheel zooms in on the spot under the mouse, drag moves around, double-click shows the whole picture again
+const ckW = $("#ckW"), ckZ = $("#ckZ"), zm = {s: 1, x: 0, y: 0};
+function zmApply() {
+  const w = ckW.clientWidth, h = ckW.clientHeight;
+  zm.s = Math.min(8, Math.max(1, zm.s));
+  zm.x = Math.min(0, Math.max(w - w * zm.s, zm.x)); zm.y = Math.min(0, Math.max(h - h * zm.s, zm.y));
+  ckZ.style.transform = `translate(${zm.x}px,${zm.y}px) scale(${zm.s})`;
+  const on = zm.s > 1.01;
+  $("#ckZl").textContent = zm.s.toFixed(1).replace(/\.0$/, "") + "x";
+  $("#ckZl").classList.toggle("hidden", !on); $("#ckZoomOut").classList.toggle("hidden", !on);
+  ckW.style.cursor = on ? "grab" : "zoom-in";
+}
+ckW.addEventListener("wheel", e => {
+  e.preventDefault();
+  const r = ckW.getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top;
+  const ns = Math.min(8, Math.max(1, zm.s * Math.exp(-e.deltaY * 0.0015)));
+  zm.x = px - (px - zm.x) * ns / zm.s; zm.y = py - (py - zm.y) * ns / zm.s; zm.s = ns; zmApply();
+}, {passive: false});
+let zmDrag = null;
+ckW.addEventListener("pointerdown", e => { if (zm.s <= 1.01 || e.button) return; zmDrag = {x: e.clientX - zm.x, y: e.clientY - zm.y}; ckW.setPointerCapture(e.pointerId); ckW.style.cursor = "grabbing"; });
+ckW.addEventListener("pointermove", e => { if (!zmDrag) return; zm.x = e.clientX - zmDrag.x; zm.y = e.clientY - zmDrag.y; zmApply(); });
+ckW.addEventListener("pointerup", () => { if (zmDrag) { zmDrag = null; zmApply(); } });
+function zmReset() { zm.s = 1; zm.x = zm.y = 0; zmApply(); }
+ckW.addEventListener("dblclick", zmReset);
+$("#ckZoomOut").onclick = zmReset;
+window.addEventListener("resize", zmApply);
+ckV.addEventListener("timeupdate", () => { if (ckStopAt != null && ckV.currentTime >= ckStopAt) { ckV.pause(); ckStopAt = null; } });
+ckV.addEventListener("loadedmetadata", ckDraw);
+ckV.addEventListener("seeked", () => { ckDraw(); ckGraph(); });
+ckV.addEventListener("play", () => { $("#ckPlay").textContent = "Pause"; });
+ckV.addEventListener("pause", () => { $("#ckPlay").textContent = "Play"; ckDraw(); ckGraph(); });
+(function loop() { if (!ckV.paused) { ckDraw(); ckGraph(); } requestAnimationFrame(loop); })();
+$("#ckPlay").onclick = () => { ckStopAt = null; ckV.paused ? (ckV.playbackRate = +$("#ckSpd").value, ckV.play()) : ckV.pause(); };
+// Frame stepping. The browser reports where the video is, not which frame is showing, and a recording's frame
+// times aren't exactly 1/30 s apart - so step from the frame actually on screen (requestVideoFrameCallback),
+// aiming at the middle of the next frame. Going back can take a moment (the browser decodes from the last
+// keyframe), so clicks made while it's still seeking add up instead of getting lost.
+const FPS = 30, FD = 1 / FPS;
+let shown = null, pend = 0;
+function watchFrames() { if (ckV.requestVideoFrameCallback) ckV.requestVideoFrameCallback((now, m) => { shown = m.mediaTime; watchFrames(); }); }
+watchFrames();
+ckV.addEventListener("emptied", () => { shown = null; pend = 0; });
+function stepFrames(n) {
+  ckV.pause(); ckStopAt = null; pend += n;
+  if (ckV.seeking) { ckBusy(); return; }
+  const k = pend; pend = 0;
+  // the frame on screen starts at `shown`; aim for the middle of the frame k away
+  const onFrame = shown != null && ckV.currentTime - shown >= -0.002 && ckV.currentTime - shown < FD;
+  const to = onFrame ? shown + k * FD + FD / 2 : ckV.currentTime + k * FD;
+  ckV.currentTime = Math.max(0, Math.min((ckV.duration || 1e9) - FD / 2, to));
+  ckBusy();
+}
+function ckBusy() { $("#ckClipT").textContent = ckV.seeking ? "finding frame…" : `clip ${tfmt(ckV.currentTime)}`; }
+ckV.addEventListener("seeked", () => { if (pend) { stepFrames(0); } ckBusy(); });
+$("#ckBack").onclick = () => stepFrames(-1);
+$("#ckFwd").onclick = () => stepFrames(1);
+$("#ckB1").onclick = () => stepFrames(-FPS);
+$("#ckF1").onclick = () => stepFrames(FPS);
+async function ckSetStart(at) {
+  const f = $("#ckClip").value; if (!f) return;
+  try { await api("/api/video/start", {file: f, at}); } catch (e) { return alert(e.message); }
+  clearInterval(ck.poll);
+  ck.poll = setInterval(async () => { await ckLoad(); if (!ck.info.detecting) clearInterval(ck.poll); }, 1500);
+  ckLoad();
+}
+$("#ckSetStart").onclick = () => { ckV.pause(); ckSetStart(+(shown != null && Math.abs(shown - ckV.currentTime) < FD ? shown : ckV.currentTime).toFixed(3)); };
+$("#ckAutoStart").onclick = () => ckSetStart(null);
+$("#ckBoardStart").onclick = () => {
+  ckV.pause();
+  // what the scoreboard in the picture reads on this frame: 1.0 normally (just press Enter), or any later
+  // reading when the clip begins after 1.0 - the first frame it changes to a new whole second is best
+  const ans = prompt("What does the scoreboard in the picture read on this frame?", "1.0");
+  if (ans == null) return;
+  const r = parseFloat(String(ans).replace(",", ".").replace(/^0*:/, ""));
+  if (!(r >= 0 && r < 600)) return alert("Type the time the scoreboard shows, e.g. 1.0 or 4.0");
+  const now = shown != null && Math.abs(shown - ckV.currentTime) < FD ? shown : ckV.currentTime;
+  ckSetStart(+(now - r).toFixed(3));
+};
+$("#ckStart").onclick = () => {
+  const s0 = (((ck.info || {}).detect || {}).start_in_clip);
+  if (s0 == null) return alert("Find touches first - that lines up the start.");
+  ckV.pause(); ckStopAt = null; pend = 0; ckV.currentTime = Math.max(0, s0);
+};
+document.addEventListener("keydown", e => {
+  if ($("#ckBody").classList.contains("hidden") || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
+  if (e.key === "ArrowLeft" || e.key === "ArrowRight") { e.preventDefault(); stepFrames((e.key === "ArrowLeft" ? -1 : 1) * (e.shiftKey ? FPS : 1)); }
+  else if (e.key === " ") { e.preventDefault(); $("#ckPlay").click(); }
+});
+$("#ckSpd").onchange = () => { ckV.playbackRate = +$("#ckSpd").value; };
+$("#ckZones").onchange = ckDraw;
+$("#ckClip").onchange = () => { ck.lane = null; ckLoad(); };
+$("#ckRun").onclick = async () => {
+  const f = $("#ckClip").value; if (!f) return;
+  try { await api("/api/video/detect", {file: f}); } catch (e) { return alert(e.message); }
+  clearInterval(ck.poll);
+  ck.poll = setInterval(async () => { await ckLoad(); if (!ck.info.detecting) { clearInterval(ck.poll); api("/api/video").then(j => { S = j; show(); }); } }, 2000);
+  ckLoad();
+};
+api("/api/video").then(j => {
+  S = j; if (S.geom && S.geom.finish) pts = {finish: S.geom.finish || [], turn: S.geom.turn || []};
+  show(); draw(); if (S.ffmpeg && S.camera) snap();
+  openFromLink();
+}).catch(e => { $("#err").textContent = e.message; });
+// Opened from MeetDeck (?event=&heat=&lane=): load that heat's recording and stop on the lane's touch
+async function openFromLink() {
+  const q = new URLSearchParams(location.search), ev = +q.get("event"), ht = +q.get("heat"), ln = +q.get("lane");
+  if (!ev || !ht) return;
+  const c = (S.recent || []).find(x => x.ok && x.event === ev && x.heat === ht);
+  $("#chk").scrollIntoView({block: "start"});
+  if (!c) { $("#ckSub").textContent = `No recording for event ${ev} heat ${ht}.`; return; }
+  $("#ckClip").value = c.file; ck.lane = ln || null;
+  await ckLoad();
+  const r = ((((ck.info || {}).detect || {}).lanes) || {})[ln];
+  if (r && r.clip_t != null) { ckV.pause(); ckV.currentTime = r.clip_t; ckShow(); }
+  $("#chk").scrollIntoView({block: "start"});
+}
+setInterval(() => api("/api/video").then(j => { S = j; show(); }).catch(() => {}), 5000);
+</script>
+</body>
+</html>

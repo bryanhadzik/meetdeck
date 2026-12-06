@@ -40,7 +40,7 @@ Function .onInit
   ask:
   IfSilent 0 +2
     Return
-  MessageBox MB_YESNO|MB_ICONQUESTION "Remove MeetDeck from this computer?$\r$\n$\r$\n$Dir$\r$\n$\r$\nYour meets and settings in Documents\MeetDeck are kept. (If meet-board was turned on, its own settings and video clips in that folder go too.)" IDYES +2
+  MessageBox MB_YESNO|MB_ICONQUESTION "Remove MeetDeck from this computer?$\r$\n$\r$\n$Dir$\r$\n$\r$\nYour meets and settings in Documents\MeetDeck are kept." IDYES +2
     Quit
 FunctionEnd
 

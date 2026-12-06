@@ -1026,7 +1026,7 @@ async function expState() {
   try {
     const r = await api("/api/meetboard/local");
     el.innerHTML = r.busy ? esc(r.busy) + "…" : r.error ? `<span style="color:var(--err)">meet-board didn't start: ${esc(r.error)}</span> <a href="#" id="sExpMbRetry">Try again</a>`
-      : r.running ? `<span class="badge ok">Running</span> on this PC &mdash; MeetDeck starts it with MeetDeck and stops it when you quit` : `Not running. <a href="#" id="sExpMbRetry">Start it</a>`;
+      : r.running ? `<span class="badge ok">Running</span> on this PC &mdash; MeetDeck starts it with MeetDeck and stops it when you quit. Its files: ${esc(r.data || "")}` : `Not running. <a href="#" id="sExpMbRetry">Start it</a>`;
     if (!expPoll && (r.busy || !r.running)) expPoll = setInterval(expState, 2000);
     if (expPoll && r.running && !r.busy) { clearInterval(expPoll); expPoll = null; }
   } catch (x) { el.textContent = ""; }

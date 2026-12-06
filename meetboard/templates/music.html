@@ -1,0 +1,1350 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>meet-board: Music{{ ' (speaker)' if speaker else '' }}</title>
+{% include '_admin_style.html' %}
+<style>
+  .wrap { max-width:760px; }
+  .now { background:#0b1618; color:#e8eeee; border-radius:12px; padding:16px 18px; margin:14px 0; }
+  .now .k { font-size:11px; letter-spacing:.14em; color:#8fa3a8; text-transform:uppercase; }
+  .now .t { font-size:22px; font-weight:700; margin:4px 0 10px; min-height:1.2em; }
+  .bar { height:8px; background:#26383c; border-radius:4px; overflow:hidden; }
+  .bar i { display:block; height:100%; width:0; background:#3ddc84; transition:width .4s linear; }
+  .times { display:flex; justify-content:space-between; font:12px Consolas, monospace; color:#8fa3a8; margin-top:4px; }
+  .transport { display:flex; gap:10px; align-items:center; margin-top:14px; flex-wrap:wrap; }
+  .tbtn { font:700 16px "Segoe UI", sans-serif; padding:12px 20px; border-radius:10px; border:0; cursor:pointer; background:#26383c; color:#e8eeee; min-width:110px; }
+  .tbtn.stop { background:#ff5a6e; color:#2a0508; }
+  .tbtn[disabled] { opacity:.4; cursor:default; }
+  .vol { display:flex; align-items:center; gap:8px; margin-left:auto; color:#8fa3a8; font-size:13px; }
+  .vol input { width:160px; }
+  .annvol { margin-left:auto; }
+  .noisevol { margin-left:0; } .noisevol input { width:120px; }
+  .songs { display:grid; grid-template-columns:repeat(auto-fill, minmax(220px, 1fr)); gap:10px; }
+  .song { position:relative; text-align:left; padding:16px 16px 16px 50px; border-radius:10px; border:1px solid var(--line);
+          background:#fff; cursor:pointer; font:600 16px "Segoe UI", sans-serif; color:var(--ink); min-height:64px; }
+  .song::before { content:'\25B6'; position:absolute; left:16px; top:50%; transform:translateY(-50%); color:var(--accent); font-size:18px; }
+  .song:hover { border-color:var(--accent); }
+  .song.anthem { background:#10233a; color:#fff; border-color:#10233a; grid-column:1 / -1; font-size:19px; }
+  .song.anthem::before { color:#ffd24d; }
+  .song.cur { border-color:#3ddc84; box-shadow:0 0 0 3px rgba(61,220,132,.35); }
+  .song.cur.playing::before { content:'\266B'; color:#3ddc84; }
+  .song .ttl { display:block; padding-right:44px; }
+  .song .art { display:block; font-size:13px; font-weight:500; color:var(--dim); margin-top:2px; }
+  .song.anthem .art { color:#bcd0e6; }
+  .song .len { position:absolute; right:12px; top:16px; font:600 13px Consolas, monospace; color:var(--dim); }
+  .song.anthem .len { color:#bcd0e6; }
+  .song .okst { display:inline-block; margin-top:6px; font:700 10px/1 "Segoe UI", sans-serif; letter-spacing:.08em;
+                padding:4px 7px; border-radius:999px; background:#3ddc84; color:#06240f; }
+  .song .acts { display:none; margin-top:8px; gap:6px; }
+  .editing .song .acts { display:flex; }
+  .editing .song::before { content:'\270E'; }
+  .song .acts span { font:600 12px "Segoe UI", sans-serif; padding:4px 9px; border-radius:6px; background:#eef3f4; color:var(--ink); }
+  .song.anthem .acts span { background:#1e3a58; color:#fff; }
+  .song .acts span.rm { color:#b3261e; }
+  dialog#ed { border:0; border-radius:12px; padding:20px 22px; width:min(460px, 92vw); box-shadow:0 20px 60px rgba(0,0,0,.35); }
+  dialog#ed::backdrop { background:rgba(11,22,24,.55); }
+  dialog#ed label { display:block; margin:10px 0 0; font-weight:600; font-size:14px; }
+  dialog#ed input[type=text] { width:100%; box-sizing:border-box; margin-top:4px; padding:8px 10px; font-size:15px; }
+  dialog#ed .row { display:flex; gap:8px; justify-content:flex-end; margin-top:18px; }
+  .ann { display:flex; gap:16px; align-items:center; flex-wrap:wrap; }
+  .ann .big { font:800 26px "Segoe UI", sans-serif; padding:18px 34px; border-radius:14px; border:0; cursor:pointer; background:#3ddc84; color:#04210f; min-width:220px; }
+  .ann .big[disabled] { opacity:.45; cursor:default; }
+  .ann .big.busy { background:#f0c96a; color:#2a1f00; }
+  .ann .what { flex:1; min-width:240px; }
+  .ann .what .k { font-size:12px; letter-spacing:.12em; text-transform:uppercase; color:#1f8a4c; font-weight:700; }
+  .ann .what .t { font:800 26px "Segoe UI", sans-serif; line-height:1.2; }
+  .ann .what .say { font-size:13px; }
+  /* what was said last: small, under the next one, so it's never mistaken for the one to announce */
+  .ann-now { margin-top:12px; padding-top:10px; border-top:1px solid #e3eaeb; color:#3b5054; }
+  .ann-now .k { font-size:11px; letter-spacing:.12em; text-transform:uppercase; color:#6f8a90; }
+  .ann-now .t { font:600 15px "Segoe UI", sans-serif; line-height:1.3; }
+  .ann-now .say { font-size:12px; }
+  .ann-now .say { color:#3b5054; margin-top:2px; }
+  [hidden] { display:none !important; }
+  .ann-extra { display:flex; gap:8px; flex-wrap:wrap; margin-top:12px; }
+  .ann-extra button { font:600 14px "Segoe UI", sans-serif; padding:9px 14px; border-radius:10px; border:1px solid #c9d6d8; background:#f3f8f8; cursor:pointer; }
+  .ann-extra button[disabled] { opacity:.45; cursor:default; }
+  .ann .what .say { font-size:13px; color:#5d7175; margin-top:3px; }
+  .ann .nav button { font:700 16px "Segoe UI", sans-serif; padding:8px 12px; border-radius:8px; border:1px solid #c9d6d8; background:#fff; cursor:pointer; }
+  .brkbar { display:flex; gap:12px; align-items:center; justify-content:space-between; margin-top:12px; padding:10px 14px;
+            border-radius:10px; background:#fff4d6; color:#5a4300; font-size:15px; }
+  .brkbar .mono { font-family:Consolas,monospace; font-size:18px; }
+  .ann-opts { display:flex; gap:16px; align-items:center; flex-wrap:wrap; margin-top:12px; font-size:14px; }
+  .alert { border-radius:8px; padding:10px 14px; margin:12px 0; font-size:14px; }
+  .alert.warn { background:#fff4d6; border:1px solid #f0c96a; }
+  .alert.ok { background:#e2f6ea; border:1px solid #9fdab5; }
+  .alert.bad { background:#fde3e6; border:1px solid #f1a1aa; }
+  .speaker-gate { position:fixed; inset:0; background:rgba(11,22,24,.92); display:flex; align-items:center; justify-content:center; z-index:100; }
+  .speaker-gate button { font:700 22px "Segoe UI", sans-serif; padding:24px 36px; border-radius:14px; border:0; background:#3ddc84; cursor:pointer; }
+  .speaker-gate p { color:#bfe6ec; text-align:center; max-width:520px; margin:18px auto 0; }
+  .small { font-size:13px; color:var(--dim); }
+  .smute { display:inline-flex; align-items:center; gap:6px; font:700 12px/1 "Segoe UI", sans-serif; letter-spacing:.08em;
+           padding:6px 10px; border-radius:999px; margin-left:10px; vertical-align:middle; }
+  .smute.on { background:#ff5a6e; color:#2a0508; }
+  .smute.live { background:#26383c; color:#bfe6ec; }
+  .smute.wait { background:#f0c96a; color:#2a1f00; }
+  .srcs label { display:flex; align-items:center; gap:8px; padding:6px 0; border-bottom:1px solid var(--line); }
+  .srcs label:last-child { border-bottom:0; }
+  .srcs .kind { color:var(--dim); font-size:12px; margin-left:auto; }
+  /* warm-up */
+  .wurow { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-bottom:6px; }
+  .wubtn { font-size:17px; padding:12px 22px; font-weight:700; }
+  .wubtn.on { background:#b3301f; border-color:#b3301f; color:#fff; }
+  .wusongs { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
+  .wuplay{border:1px solid #2a9fb3;background:#fff;color:#0a6b7c;border-radius:50%;width:26px;height:26px;line-height:22px;padding:0;margin-right:8px;cursor:pointer;flex:none}
+  .wuplay:hover{background:#0a6b7c;color:#fff}
+  .wusong { display:flex; align-items:center; gap:8px; padding:6px 10px; border:1px solid #d7dde0;
+            border-radius:8px; background:#fff; font-size:14px; }
+  .wusong.cur { border-color:#1d7a46; background:#eefaf2; font-weight:600; }
+  .wusong .rm { color:#b3301f; cursor:pointer; font-size:12px; }
+  .wusong .len { color:#6b7a80; font-size:12px; }
+  /* microphone */
+  .mic .top { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  .mic .onbtn { font-size:17px; padding:10px 22px; font-weight:700; }
+  .mic .onbtn.on { background:#1d7a46; border-color:#1d7a46; color:#fff; }
+  .mic .mute.on { background:#b3301f; border-color:#b3301f; color:#fff; }
+  .mic .meter { flex:1 1 200px; min-width:160px; height:14px; background:#26383c; border-radius:7px; overflow:hidden; position:relative; }
+  .mic .meter i { position:absolute; left:0; top:0; bottom:0; width:0; background:linear-gradient(90deg,#3ddc84 0 70%,#f0c96a 70% 88%,#ff5a6e 88%); transition:width .08s linear; }
+  .mic .duckflag { font:700 11px/1 "Segoe UI", sans-serif; letter-spacing:.08em; padding:4px 8px; border-radius:999px; background:#f0c96a; color:#2a1f00; visibility:hidden; }
+  .mic .duckflag.on { visibility:visible; }
+  .mic .gateflag { font:700 11px/1 "Segoe UI", sans-serif; letter-spacing:.08em; padding:4px 8px; border-radius:999px; background:#555; color:#ddd; visibility:hidden; }
+  .mic .gateflag.show { visibility:visible; }
+  .mic .gateflag.open { background:#1d7a46; color:#fff; }
+  .mic .meter { position:relative; }
+  .mic .meter b.gt { position:absolute; top:-3px; bottom:-3px; width:2px; background:#f0c96a; }
+  .mic .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(210px, 1fr)); gap:10px 22px; margin-top:14px; }
+  .mic .grid label { display:block; font-size:13px; font-weight:600; }
+  .mic .grid label span { float:right; font:600 12px Consolas, monospace; color:var(--dim); }
+  .mic .grid input[type=range] { width:100%; }
+  .mic .row2 { display:flex; gap:16px; align-items:center; flex-wrap:wrap; margin-top:12px; font-size:14px; }
+  .mic .status { font-size:13px; margin-top:8px; }
+  .mic .autobox { margin-top:12px; padding:10px 12px; border:1px solid #3ddc84; border-radius:10px; background:rgba(61,220,132,.08); font-size:14px; }
+  .mic .autobox .fb { color:#ff8d9b; font-weight:700; }
+  .mic .grid label.auto { opacity:.55; }
+</style>
+</head>
+<body>
+{% set active = 'music' %}{% include '_nav.html' %}
+<div class="wrap">
+  <div id="verBanner" hidden style="background:#b3301f;color:#fff;padding:10px 14px;border-radius:8px;margin-bottom:12px;font-weight:600">
+    meet-board was updated - this page is still running the old version. <button class="btn" type="button" onclick="location.reload()" style="margin-left:8px">Reload now</button>
+    {% if speaker %}<span style="font-weight:400"> (then click Enable sound again)</span>{% endif %}</div>
+  <h1>Music{% if speaker %} &mdash; speaker{% endif %}</h1>
+  <div id="speakerNote"></div>
+
+  <div class="now">
+    <div class="k"><span id="nowK">Now playing</span><span class="smute" id="smute" hidden></span></div>
+    <div class="t" id="nowT">&mdash;</div>
+    <div class="bar"><i id="barI"></i></div>
+    <div class="times"><span id="posT">0:00</span><span id="durT">0:00</span></div>
+    <div class="transport">
+      <button class="tbtn" id="pauseBtn" type="button" disabled>Pause</button>
+      <button class="tbtn" id="fadeBtn" type="button" disabled title="Turn the music down over 4 seconds, then pause it (Resume plays on at the old volume)">Fade out</button>
+      <button class="tbtn stop" id="stopBtn" type="button" disabled>Stop</button>
+      <label class="vol">Volume <input type="range" id="vol" min="0" max="100" value="80"> <span id="volT">80%</span></label>
+    </div>
+  </div>
+
+  <div class="card" id="outCard" style="margin-top:12px">
+    <div style="display:flex;flex-wrap:wrap;gap:14px;align-items:center">
+      <strong>Music plays on</strong>
+      <label><input type="radio" name="mout" value="speaker"> Speaker tab (this PC)</label>
+      <label><input type="radio" name="mout" value="wiim"> WiiM</label>
+      <label class="small">WiiM address <input type="text" id="wiimHost" placeholder="192.168.8.60" size="16" style="padding:5px 8px"></label>
+      <label class="small" title="Only needed when meet-board runs in Docker or behind NAT. Blank = automatic.">meet-board address for the WiiM <input type="text" id="wiimCb" placeholder="automatic" size="16" style="padding:5px 8px"></label>
+      <button class="btn" type="button" id="wiimTest">Test</button>
+      <span class="small" id="wiimMsg"></span>
+    </div>
+    <div id="wiimAnnRow" style="margin-top:8px" hidden>
+      <label class="vol">Announcement volume on the WiiM <input type="range" id="wiimAnnVol" min="0" max="100" value="70"> <span id="wiimAnnVolT">70%</span></label>
+    </div>
+    <div class="small" style="margin-top:6px">WiiM: the songs and announcements stream from meet-board to the WiiM over the network.
+      An announcement pauses the music, then the song carries on where it was. The mic stays on the speaker tab; the WiiM's music still dips while it is talking.
+      Only recorded announcement clips play on the WiiM (missing pieces are skipped).</div>
+  </div>
+
+  <h2>Announcements</h2>
+  <div class="card" id="annCard">
+    <div class="ann">
+      <button class="big" type="button" id="annBtn" disabled>Announce</button>
+      <div class="what">
+        <div class="k" id="annK">Next to announce</div>
+        <div class="t" id="annT">&mdash;</div>
+        <div class="say" id="annSay"></div>
+      </div>
+      <div class="nav"><button type="button" id="annPrev" title="Back one heat">&#9664;</button>
+        <button type="button" id="annNext" title="Skip ahead one heat">&#9654;</button></div>
+    </div>
+    <div class="ann-now">
+      <div class="k" id="annNowK">Last announced</div>
+      <div class="t" id="annNowT">Nothing announced yet</div>
+      <div class="say" id="annNowSay"></div>
+    </div>
+    <div class="ann-extra" id="annExtras"></div>
+    <div class="brkbar" id="annBrk" hidden><span>&#9201; <b id="annBrkT"></b> &mdash; the pool closes by announcement in <b class="mono" id="annBrkIn"></b></span>
+      <button class="btn" type="button" id="annBrkX">Cancel</button></div>
+    <div class="ann-opts">
+      <label style="font-weight:600"><input type="checkbox" id="annAuto"> Announce the next heat automatically</label><span class="small"> &middot; pauses at the break (Settings &rarr; Break slide, automatic after event N)</span>
+      <select id="annWhen" title="Near the finish: from each lane's 50 splits (or seed time before the first split), the board works out when the last swimmer has about 5 yards to go and announces then. Needs the event distance and seed times or splits; otherwise it waits for the race to end.">
+        <option value="end">when the race is over</option><option value="near">when the last swimmer has ~5 yards to go</option></select>
+      <label id="annDelayL">after <select id="annDelay"><option value="0">0 s</option><option value="3">3 s</option><option value="5">5 s</option>
+        <option value="10">10 s</option><option value="20">20 s</option><option value="30">30 s</option></select></label>
+      <button class="btn" type="button" id="annCancel" hidden>Cancel the automatic one</button>
+      <button class="btn" type="button" id="annTest" title="Plays announcements over and over (a test line, the first heats of the meet and the one-off announcements) so you can walk the deck and check the speakers. Press again to stop.">Test audio system</button>
+      <button class="btn" type="button" id="annOne" title="Says one announcement once on the pool speakers (the meet's first heat, or a sound-check line when no meet is loaded). Nothing is marked as announced.">Play one announcement</button>
+      <button class="btn" type="button" id="annNoise" title="Steady pink noise on the pool speakers at -20 dBFS (a standard reference level) for setting the mixer and amp gain and checking each speaker zone. The music dips while it plays. Press again to stop.">Pink noise</button>
+      <label class="vol noisevol" title="Pink noise only - music and announcements have their own volume. -20 dBFS is the usual reference level for setting gain.">Pink noise level <input type="range" id="noiseDb" min="-50" max="-10" step="1" value="-20"> <span id="noiseDbT">-20 dBFS</span></label>
+      <button class="btn" type="button" id="annTestHere" title="Plays the same test loop on this device instead of the pool PC - e.g. a phone connected to a Bluetooth speaker. Press again to stop.">Test on this device</button>
+      <label class="vol annvol" title="Announcements only - the music volume is separate. Over 100% boosts quiet clips.">Announcement volume <input type="range" id="annVol" min="0" max="150" value="100"> <span id="annVolT">100%</span></label>
+      <span class="small" id="annInfo"></span>
+    </div>
+  </div>
+
+  <h2>Microphone</h2>
+  <div class="card mic" id="micCard">
+    <div class="top">
+      <button class="btn onbtn" type="button" id="micOn">Mic off</button>
+      <button class="btn mute" type="button" id="micMute">Mute</button>
+      <div class="meter" title="Mic level (yellow line: where the noise gate opens)"><i id="micMeter"></i><b class="gt" id="micGateMark" hidden></b></div>
+      <span class="gateflag" id="micGate" title="Noise gate: the mic only passes sound when someone is talking">GATE CLOSED</span>
+      <span class="duckflag" id="micDuck">MUSIC DIPPED</span>
+    </div>
+    <div class="status small" id="micStatus"></div>
+    <div class="row2">
+      <label>Input <select class="form-control" id="micDevice" style="width:auto;display:inline-block;max-width:320px"></select></label>
+      <label title="Listens to the room and sets the gain, low cut and music dip by itself"><input type="checkbox" id="micAuto"> <b>Auto</b> (listens and adjusts)</label>
+      <label><input type="checkbox" id="micComp"> Compressor (evens out loud and soft)</label>
+      <label><input type="checkbox" id="micDuckOn"> Dip the music while someone talks</label>
+      <label title="Keeps the mic silent until someone talks, so an open mic doesn't hum or start to feed back"><input type="checkbox" id="micGateOn"> Noise gate</label>
+      <label title="Hears a howl starting and puts a very narrow cut on that one pitch"><input type="checkbox" id="micFbsOn"> Feedback suppressor</label>
+    </div>
+    <div class="small" id="micFbsLine" style="margin-top:6px">Feedback notches: <span id="micFbsList">none yet</span>
+      <button class="btn" type="button" id="micFbsClear" style="font-size:12px;padding:2px 8px;margin-left:6px">Clear notches</button></div>
+    <div class="row2 small" style="margin-top:8px">
+      <span>&#128241; <a href="/listen" target="_blank"><b>Check from the stands</b></a> &mdash; open this on your phone in the seats; it listens and sets the mic's level in the mix.</span>
+      <span id="standsLine" style="font-weight:600">{% if listen_last %}Stands {{ listen_last.at }}: announcer {{ '%+d'|format(listen_last.snr) }} dB over the room{% endif %}</span>
+    </div>
+    <div class="autobox" id="micAutoBox" hidden>
+      <div><b id="micAutoScene">Listening…</b> <span class="small" id="micAutoWhy"></span></div>
+      <div class="small" id="micAutoVals"></div>
+      <button class="btn" type="button" id="micAutoKeep" style="font-size:12px;padding:2px 8px;margin-top:6px"
+        title="Turn Auto off and keep these values as your manual settings">Keep these settings</button>
+    </div>
+    <div class="grid">
+      <label>Mic gain <span data-for="gain_db"></span><input type="range" data-k="gain_db" min="-20" max="30" step="0.5"></label>
+      <label>Mic level in the mix <span data-for="volume"></span><input type="range" data-k="volume" min="0" max="1" step="0.01"></label>
+      <label>Low cut (rumble, handling) <span data-for="low_cut_hz"></span><input type="range" data-k="low_cut_hz" min="0" max="300" step="10"></label>
+      <label>Bass (120 Hz) <span data-for="bass_db"></span><input type="range" data-k="bass_db" min="-15" max="15" step="0.5"></label>
+      <label>Mid <span data-for="mid_db"></span><input type="range" data-k="mid_db" min="-15" max="15" step="0.5"></label>
+      <label>Mid frequency <span data-for="mid_hz"></span><input type="range" data-k="mid_hz" min="250" max="4000" step="50"></label>
+      <label>Treble (6 kHz) <span data-for="treble_db"></span><input type="range" data-k="treble_db" min="-15" max="15" step="0.5"></label>
+      <label>Compressor threshold <span data-for="comp_threshold_db"></span><input type="range" data-k="comp_threshold_db" min="-60" max="0" step="1"></label>
+      <label>Compressor ratio <span data-for="comp_ratio"></span><input type="range" data-k="comp_ratio" min="1" max="20" step="0.5"></label>
+      <label>Music dips by <span data-for="duck_db"></span><input type="range" data-k="duck_db" min="0" max="30" step="1"></label>
+      <label>Talking above <span data-for="duck_threshold_db"></span><input type="range" data-k="duck_threshold_db" min="-70" max="-10" step="1"></label>
+      <label class="gatek">Noise gate opens above <span data-for="gate_threshold_db"></span><input type="range" data-k="gate_threshold_db" min="-80" max="-10" step="1"></label>
+      <label class="gatek">Gate stays open for <span data-for="gate_hold_ms"></span><input type="range" data-k="gate_hold_ms" min="50" max="2000" step="50"></label>
+      <label class="gatek">Gate turns the mic down by <span data-for="gate_depth_db"></span><input type="range" data-k="gate_depth_db" min="10" max="80" step="5"></label>
+    </div>
+    <p class="small" style="margin-top:10px">The mic plays through the speaker tab's output, mixed with the music. Start with the mic
+      level low: a mic near the PA speakers will howl (feedback) if it's too loud &mdash; turn the gain or treble down, or move
+      the mic away from the speakers. <button class="btn" type="button" id="micReset" style="font-size:12px;padding:2px 8px">Reset sound settings</button></p>
+  </div>
+
+  <div class="songs" id="songs"></div>
+  <p class="small" id="empty" hidden>No songs yet. Add MP3s below (or copy them into <span class="mono">{{ music_folder }}</span>).</p>
+
+  <h2>Warm-up music</h2>
+  <div class="card" id="wuCard">
+    <div class="wurow">
+      <button class="btn wubtn" type="button" id="wuBtn">Start warm-up</button>
+      <button class="btn" type="button" id="wuSkip" disabled>Skip</button>
+      <span class="small" id="wuMsg"></span>
+    </div>
+    <p class="small">A separate shuffled list, not the meet playlist above. Every song plays once
+      before any repeats. Tapping a song above, or Stop, ends the warm-up.</p>
+    <div class="wusongs" id="wusongs"></div>
+    <p class="small" id="wuEmpty" hidden>No warm-up songs yet. Add them below (or copy them into
+      <span class="mono">{{ warmup_folder }}</span>).</p>
+    <form id="wuUp" style="margin-top:10px">
+      <input type="file" name="songs" multiple accept="audio/*,.mp3,.m4a,.wav,.ogg,.flac">
+      <button class="btn primary" type="submit">Add warm-up songs</button>
+    </form>
+    <div id="wuUpMsg"></div>
+  </div>
+
+  <h2>Songs</h2>
+  <div class="card">
+    <form id="up"><input type="file" name="songs" multiple accept="audio/*,.mp3,.m4a,.wav,.ogg,.flac">
+      <button class="btn primary" type="submit">Add songs</button>
+      <button class="btn" type="button" id="editBtn">Edit songs&hellip;</button></form>
+    <p class="small" style="margin-top:10px">Files are kept in <span class="mono">{{ music_folder }}</span>. A file with
+      &ldquo;anthem&rdquo; or &ldquo;star spangled&rdquo; in its name is pinned to the top. Songs are ordered by file name, so
+      prefix them <span class="mono">01 &ndash; </span>, <span class="mono">02 &ndash; </span>&hellip; to set the order.</p>
+    <div id="upMsg"></div>
+  </div>
+
+  {% if streaming_off %}<style>#stream,#smCard{display:none}</style>{% endif %}
+  {% if not speaker %}
+  <h2 id="stream">Stream audio (OBS)</h2>
+  <div class="card" id="smCard">
+    <label style="display:flex;gap:8px;align-items:flex-start;font-weight:600">
+      <input type="checkbox" id="smOn" style="margin-top:3px">
+      <span>Mute the stream while music plays<br><span class="small" style="font-weight:400">Keeps copyrighted songs off
+        the stream: the OBS audio sources checked below are muted when a song starts and turned back on when it stops or
+        pauses. Sources you already had muted are left alone.</span></span></label>
+    <label style="display:flex;gap:8px;align-items:flex-start;font-weight:600;margin-top:10px">
+      <input type="checkbox" id="smAnn" style="margin-top:3px">
+      <span>Play announcements on the stream<br><span class="small" style="font-weight:400">The race overlay in OBS
+        (overlay/race) plays each announcement on the stream, and the sources checked below are muted while it plays, so
+        viewers hear the clean recording instead of the PA through the camera. In OBS, that browser source needs
+        <em>Control audio via OBS</em> turned on.</span></span></label>
+    <div class="srcs" id="smList" style="margin:10px 0 6px 26px"><span class="small">Loading OBS audio sources&hellip;</span></div>
+    <div style="margin-left:26px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+      <label class="small">Unmute <select id="smDelay">
+        <option value="0">right away</option><option value="1">1 s</option><option value="2" selected>2 s</option>
+        <option value="5">5 s</option><option value="10">10 s</option></select> after the music stops</label>
+      <button class="btn primary" type="button" id="smSave">Save</button>
+      <button class="btn" type="button" id="smReload">Refresh list</button>
+      <span class="small" id="smMsg"></span>
+    </div>
+  </div>
+
+  <p class="small">The music comes out of the <strong>speaker tab</strong>: on the streaming PC open
+    <a href="/music?speaker=1" target="_blank">/music?speaker=1</a> and click <em>Enable sound</em> once. Leave that tab open.
+    This page (on any phone, tablet or PC) is the remote.</p>
+  {% endif %}
+</div>
+
+{% if speaker %}
+<div class="speaker-gate" id="gate">
+  <div>
+    <button id="gateBtn" type="button">Enable sound on this PC</button>
+    <p>Browsers only allow sound after a click. Leave this tab open &mdash; music tapped on any Music page plays here,
+       through this PC's speakers / PA.</p>
+  </div>
+</div>
+<audio id="player" preload="auto"></audio>
+<audio id="annPlayer" preload="auto"></audio>
+{% endif %}
+
+<dialog id="ed">
+  <form method="dialog" id="edForm">
+    <h2 style="margin:0 0 4px">Song details</h2>
+    <div class="small mono" id="edFile"></div>
+    <label>Title <input type="text" id="edTitle" maxlength="80"></label>
+    <label>Artist / performer <input type="text" id="edArtist" maxlength="80" placeholder="e.g. U.S. Army Band"></label>
+    <label style="display:flex;gap:8px;align-items:flex-start;font-weight:600;margin-top:14px">
+      <input type="checkbox" id="edOk" style="margin-top:3px">
+      <span>OK on stream &mdash; don't mute the stream for this song<br>
+        <span class="small" style="font-weight:400">Only for recordings you know are public domain or licensed, such as a
+        U.S. military band recording of the national anthem. Commercial recordings can get the stream flagged.</span></span></label>
+    <label style="margin-top:10px">Level <select id="edLevel"></select></label>
+    <div class="small" id="edLevelNote">Songs are evened out automatically so none is much quieter or louder than the rest. Pick a level here to override it for this song.</div>
+    <div class="small" id="edLen" style="margin-top:10px"></div>
+    <div class="row">
+      <button class="btn" value="cancel" type="submit">Cancel</button>
+      <button class="btn primary" value="save" type="submit" id="edSave">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<script src="{{ url_for('static', filename='socket.io.4.8.3.min.js') }}"></script>
+<script src="{{ url_for('static', filename='mic_auto.js') }}"></script>
+<script src="{{ url_for('static', filename='mic_fbs.js') }}"></script>
+<script>
+(function () {
+"use strict";
+var SPEAKER = {{ 'true' if speaker else 'false' }};
+var songs = {{ songs | tojson }}, st = {status: "stopped", volume: 0.8, mode: "manual"};
+var warmup = {{ warmup | tojson }};
+var socket = io.connect(location.protocol + '//' + location.host + '/music');
+function $(id) { return document.getElementById(id); }
+function fmt(t) { t = Math.max(0, Math.floor(t || 0)); return Math.floor(t / 60) + ':' + ('0' + (t % 60)).slice(-2); }
+function titleOf(f) {
+  var list = st.mode === 'warmup' ? warmup : songs;
+  for (var i = 0; i < list.length; i++) if (list[i].file === f) return list[i].title;
+  for (var j = 0; j < songs.length; j++) if (songs[j].file === f) return songs[j].title;
+  return f || '';
+}
+// The two lists are served from different folders, so the player has to know
+// which one the current track came from.
+function trackUrl(track, mode) {
+  return (mode === 'warmup' ? '/warmup/file/' : '/music/file/') + encodeURIComponent(track);
+}
+function cmd(action, extra) { var d = extra || {}; d.action = action; socket.emit('music_cmd', d); }
+
+function renderSongs() {
+  var box = $('songs'); box.textContent = '';
+  $('empty').hidden = songs.length > 0;
+  songs.forEach(function (s) {
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'song' + (s.anthem ? ' anthem' : '') + (st.track === s.file ? ' cur' : '') +
+                  (st.track === s.file && st.status === 'playing' ? ' playing' : '');
+    var t = document.createElement('span'); t.className = 'ttl'; t.textContent = s.title; b.appendChild(t);
+    if (s.artist) { var a = document.createElement('span'); a.className = 'art'; a.textContent = s.artist; b.appendChild(a); }
+    if (s.duration) { var l = document.createElement('span'); l.className = 'len'; l.textContent = fmt(s.duration); b.appendChild(l); }
+    if (s.stream_ok) { var o = document.createElement('span'); o.className = 'okst'; o.textContent = 'OK ON STREAM';
+                       o.title = 'The stream is not muted while this song plays'; b.appendChild(o); }
+    var acts = document.createElement('span'); acts.className = 'acts';
+    var e = document.createElement('span'); e.textContent = 'Edit details';
+    e.addEventListener('click', function (ev) { ev.stopPropagation(); openEditor(s); });
+    var x = document.createElement('span'); x.className = 'rm'; x.textContent = 'Remove';
+    x.addEventListener('click', function (ev) {
+      ev.stopPropagation();
+      if (!confirm('Remove "' + s.title + '"?')) return;
+      fetch('/music/delete', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({file: s.file})});
+    });
+    acts.appendChild(e); acts.appendChild(x); b.appendChild(acts);
+    b.addEventListener('click', function () {
+      if (document.body.classList.contains('editing')) { openEditor(s); return; }
+      cmd('play', {track: s.file});
+    });
+    box.appendChild(b);
+  });
+}
+
+function renderWarmup() {
+  var on = st.mode === 'warmup';
+  var btn = $('wuBtn');
+  btn.textContent = on ? 'Stop warm-up' : 'Start warm-up';
+  btn.classList.toggle('on', on);
+  btn.disabled = !on && warmup.length === 0;
+  $('wuSkip').disabled = !on;
+  $('wuMsg').textContent = on
+    ? 'Shuffling ' + warmup.length + ' song' + (warmup.length === 1 ? '' : 's')
+    : (warmup.length ? warmup.length + ' song' + (warmup.length === 1 ? '' : 's') + ' ready' : '');
+  $('wuEmpty').hidden = warmup.length > 0;
+
+  var box = $('wusongs'); box.textContent = '';
+  warmup.forEach(function (w) {
+    var d = document.createElement('div');
+    d.className = 'wusong' + (on && st.track === w.file ? ' cur' : '');
+    var pb = document.createElement('button'); pb.type = 'button'; pb.className = 'wuplay'; pb.textContent = '\u25B6';
+    pb.title = 'Play this song now (the shuffle carries on after it)';
+    pb.addEventListener('click', function () { cmd('warmup_play', {track: w.file}); });
+    d.appendChild(pb);
+    var t = document.createElement('span'); t.textContent = w.title; d.appendChild(t);
+    if (w.duration) { var l = document.createElement('span'); l.className = 'len'; l.textContent = fmt(w.duration); d.appendChild(l); }
+    if (w.stream_ok) { var o = document.createElement('span'); o.className = 'okst'; o.textContent = 'OK ON STREAM'; d.appendChild(o); }
+    var x = document.createElement('span'); x.className = 'rm'; x.textContent = 'Remove';
+    x.addEventListener('click', function () {
+      if (!confirm('Remove "' + w.title + '" from the warm-up list?')) return;
+      fetch('/warmup/delete', {method: 'POST', headers: {'Content-Type': 'application/json'},
+                               body: JSON.stringify({file: w.file})});
+    });
+    d.appendChild(x);
+    box.appendChild(d);
+  });
+}
+
+$('wuBtn').addEventListener('click', function () {
+  cmd(st.mode === 'warmup' ? 'warmup_stop' : 'warmup_start');
+});
+$('wuSkip').addEventListener('click', function () { cmd('warmup_skip'); });
+
+$('wuUp').addEventListener('submit', function (ev) {
+  ev.preventDefault();
+  var fd = new FormData(ev.target);
+  $('wuUpMsg').textContent = 'Uploading...';
+  fetch('/warmup/upload', {method: 'POST', body: fd})
+    .then(function (r) { return r.json(); })
+    .then(function (d) {
+      if (d.warmup) { warmup = d.warmup; renderWarmup(); }
+      $('wuUpMsg').textContent = 'Added ' + (d.saved || []).length +
+        ((d.skipped || []).length ? ', skipped ' + d.skipped.length + ' (not audio)' : '');
+      ev.target.reset();
+    })
+    .catch(function () { $('wuUpMsg').textContent = 'Upload failed.'; });
+});
+
+var editing = null;
+function openEditor(s) {
+  editing = s;
+  $('edFile').textContent = s.file;
+  $('edTitle').value = s.title || '';
+  $('edArtist').value = s.artist || '';
+  $('edOk').checked = !!s.stream_ok;
+  var lv = $('edLevel'), auto = s.auto_db == null ? 'not measured yet' : (s.auto_db > 0 ? '+' : '') + s.auto_db + ' dB';
+  lv.innerHTML = '<option value="auto">Automatic (' + auto + ')</option>' +
+    [-9, -6, -3, 0, 3, 6, 9, 12].map(function (v) { return '<option value="' + v + '">' + (v > 0 ? '+' : '') + v + ' dB' + (v === 0 ? ' (as recorded)' : v > 0 ? ' louder' : ' quieter') + '</option>'; }).join('');
+  lv.value = s.level_db == null ? 'auto' : String(Math.round(s.level_db / 3) * 3);
+  $('edLen').textContent = s.duration ? 'Length: ' + fmt(s.duration) : 'Length: not known yet (filled in the first time it plays)';
+  $('ed').showModal();
+}
+$('ed').addEventListener('close', function () {
+  if ($('ed').returnValue !== 'save' || !editing) return;
+  fetch('/music/meta', {method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({file: editing.file, title: $('edTitle').value, artist: $('edArtist').value, stream_ok: $('edOk').checked,
+                          level_db: $('edLevel').value === 'auto' ? null : +$('edLevel').value})})
+    .then(function (r) { return r.json(); }).then(function (d) { if (d.songs) { songs = d.songs; renderSongs(); } });
+});
+
+function renderNow() {
+  var playing = st.status === 'playing', paused = st.status === 'paused';
+  $('nowK').textContent = playing ? 'Now playing' : paused ? 'Paused' : 'Stopped';
+  $('nowT').textContent = st.track && st.status !== 'stopped' ? titleOf(st.track) : '—';
+  $('pauseBtn').disabled = !(playing || paused);
+  $('pauseBtn').textContent = paused ? 'Resume' : 'Pause';
+  $('fadeBtn').disabled = !playing || !!st.fading;
+  $('fadeBtn').textContent = st.fading ? 'Fading…' : 'Fade out';
+  $('stopBtn').disabled = !(playing || paused);
+  if (document.activeElement !== $('vol')) { $('vol').value = Math.round(st.volume * 100); }
+  $('volT').textContent = Math.round(st.volume * 100) + '%';
+  progress(st.position, st.duration);
+  var n = $('speakerNote');
+  if (SPEAKER) { n.innerHTML = st.output === 'wiim' ? '<div class="alert ok">Music is playing on the WiiM; this tab only does the mic and announcements.</div>' : ''; }
+  else if (st.output === 'wiim') n.innerHTML = '<div class="alert ' + (/not reachable|could not/.test(st.wiim_status || '') ? 'bad' : 'ok') +
+      '">Music output: WiiM at ' + (st.wiim_host || '?') + (st.wiim_status ? ' &mdash; ' + st.wiim_status : '') + '</div>' +
+      (!st.speaker ? '<div class="alert warn"><strong>No speaker tab open</strong>, so the mic is off. Open ' +
+        '<a href="/music?speaker=1" target="_blank">/music?speaker=1</a> on the PC wired to the mixer and click Enable sound.</div>'
+      : !st.speaker_ready ? '<div class="alert warn">The speaker tab is open but its sound is not enabled yet &mdash; click <em>Enable sound</em> there (the mic needs it).</div>' : '');
+  else if (!st.speaker) n.innerHTML = '<div class="alert warn"><strong>No speaker connected.</strong> Open ' +
+      '<a href="/music?speaker=1" target="_blank">/music?speaker=1</a> on the streaming PC and click Enable sound.</div>';
+  else if (!st.speaker_ready) n.innerHTML = '<div class="alert warn">The speaker tab is open but its sound is not enabled yet &mdash; ' +
+      'click <em>Enable sound</em> on the streaming PC.</div>';
+  else n.innerHTML = '<div class="alert ok">Speaker ready on the streaming PC.</div>';
+}
+function renderOutput() {
+  var out = st.output === 'wiim' ? 'wiim' : 'speaker';
+  document.querySelectorAll('input[name=mout]').forEach(function (r) { r.checked = r.value === out; });
+  if (document.activeElement !== $('wiimHost') && !$('wiimHost').dataset.dirty) $('wiimHost').value = st.wiim_host || '';
+  if (document.activeElement !== $('wiimCb')) $('wiimCb').value = st.wiim_callback || '';
+  $('wiimAnnRow').hidden = out !== 'wiim';
+  var av = Math.round((st.wiim_ann_volume == null ? 0.7 : st.wiim_ann_volume) * 100);
+  if (document.activeElement !== $('wiimAnnVol')) $('wiimAnnVol').value = av;
+  $('wiimAnnVolT').textContent = av + '%';
+}
+$('wiimAnnVol').addEventListener('input', function () { $('wiimAnnVolT').textContent = this.value + '%'; });
+$('wiimAnnVol').addEventListener('change', function () { cmd('output', {wiim_ann_volume: this.value / 100}); });
+$('wiimCb').addEventListener('change', function () {
+  cmd('output', {output: st.output === 'wiim' ? 'wiim' : 'speaker', wiim_callback: this.value.trim()});
+});
+document.querySelectorAll('input[name=mout]').forEach(function (r) {
+  r.addEventListener('change', function () {
+    $('wiimHost').dataset.dirty = '';
+    cmd('output', {output: this.value, wiim_host: $('wiimHost').value.trim()});
+  });
+});
+$('wiimHost').addEventListener('input', function () { this.dataset.dirty = '1'; });
+$('wiimHost').addEventListener('change', function () {
+  this.dataset.dirty = '';
+  cmd('output', {output: st.output === 'wiim' ? 'wiim' : 'speaker', wiim_host: this.value.trim()});
+});
+$('wiimTest').addEventListener('click', function () {
+  $('wiimMsg').textContent = 'Checking...';
+  cmd('wiim_test', {wiim_host: $('wiimHost').value.trim()});
+});
+socket.on('wiim_test', function (d) {
+  $('wiimMsg').textContent = d.ok ? 'Found ' + d.name : 'No WiiM there (' + d.error + ')';
+});
+function renderMute() {
+  var m = st.stream_mute, b = $('smute');
+  if (!b) return;
+  if (!m || !m.enabled) { b.hidden = true; return; }
+  b.hidden = false;
+  if (m.muted_now && m.muted_now.length) {
+    b.className = 'smute ' + (m.unmute_in != null ? 'wait' : 'on');
+    b.textContent = m.unmute_in != null ? 'STREAM UNMUTES IN ' + Math.ceil(m.unmute_in) + ' S' : 'STREAM AUDIO MUTED';
+  } else {
+    var cur = (st.mode === 'warmup' ? warmup : songs).filter(function (x) { return x.file === st.track; })[0];
+    b.className = 'smute live';
+    b.textContent = 'STREAM AUDIO LIVE';
+    if (st.status === 'playing' && cur && cur.stream_ok) { b.className = 'smute live'; b.textContent = 'STREAM LIVE \u00b7 SONG OK ON STREAM'; }
+    else if (st.status === 'playing') { b.className = 'smute wait'; b.textContent = 'STREAM NOT MUTED'; }
+  }
+  if (m.last_error) b.title = m.last_error;
+}
+function progress(pos, dur) {
+  $('posT').textContent = fmt(pos); $('durT').textContent = fmt(dur);
+  $('barI').style.width = dur ? Math.min(100, pos / dur * 100) + '%' : '0';
+}
+
+var PAGE_VERSION = {{ app_version | default('') | tojson }};
+socket.on('music_state', function (d) {
+  if (d.version && PAGE_VERSION && d.version !== PAGE_VERSION) $('verBanner').hidden = false;
+  for (var k in d) if (d[k] !== null && d[k] !== undefined) st[k] = d[k];
+  if (d.songs) songs = d.songs;
+  if (d.warmup) warmup = d.warmup;
+  renderSongs(); renderWarmup(); renderNow(); renderMute(); renderMic(); renderOutput();
+  if (SPEAKER) { follow(); micFollow(); }
+});
+
+/* ---------------- microphone controls (every Music page) ---------------- */
+var MIC_DEFAULTS = {{ mic_defaults | tojson }};
+var AUTO_KEYS = ['gain_db', 'low_cut_hz', 'duck_db', 'duck_threshold_db'], AUTOINFO = null;
+function micUnit(k, v) {
+  v = +v;
+  if (k === 'volume') return Math.round(v * 100) + '%';
+  if (k === 'low_cut_hz') return v <= 0 ? 'off' : v + ' Hz';
+  if (k === 'mid_hz') return v >= 1000 ? (v / 1000).toFixed(v % 1000 ? 2 : 0) + ' kHz' : v + ' Hz';
+  if (k === 'comp_ratio') return v.toFixed(1) + ':1';
+  if (k === 'duck_db') return v ? '-' + v + ' dB' : 'no dip';
+  if (k === 'gate_hold_ms') return v >= 1000 ? (v / 1000).toFixed(v % 1000 ? 2 : 0) + ' s' : v + ' ms';
+  if (k === 'gate_depth_db') return v >= 80 ? 'silent' : '-' + v + ' dB';
+  return (v > 0 ? '+' : '') + v + ' dB';
+}
+function micSend(part) { cmd('mic', {mic: part}); }
+function renderMic() {
+  var m = st.mic || MIC_DEFAULTS;
+  $('micOn').textContent = m.on ? 'Mic ON' : 'Mic off';
+  $('micOn').classList.toggle('on', !!m.on);
+  $('micMute').textContent = m.muted ? 'Muted' : 'Mute';
+  $('micMute').classList.toggle('on', !!m.muted);
+  $('micComp').checked = !!m.comp; $('micDuckOn').checked = !!m.duck; $('micAuto').checked = !!m.auto; $('micGateOn').checked = !!m.gate; $('micFbsOn').checked = !!m.fbs; $('micFbsLine').style.opacity = m.fbs ? '' : '.45';
+  [].forEach.call(document.querySelectorAll('#micCard .gatek'), function (l) { l.style.opacity = m.gate ? '' : '.45'; });
+  var gm = $('micGateMark'); gm.hidden = !m.gate; gm.style.left = Math.max(0, Math.min(100, ((m.gate_threshold_db == null ? -50 : m.gate_threshold_db) + 60) / 60 * 100)) + '%';
+  [].forEach.call(document.querySelectorAll('#micCard input[data-k]'), function (inp) {
+    var k = inp.dataset.k, auto = !!m.auto && AUTO_KEYS.indexOf(k) >= 0;
+    var av = auto && AUTOINFO && AUTOINFO[k] != null ? AUTOINFO[k] : null;
+    if (document.activeElement !== inp) inp.value = av != null ? av : m[k];
+    inp.disabled = auto;
+    inp.parentNode.classList.toggle('auto', auto);
+    var lab = document.querySelector('#micCard span[data-for="' + k + '"]'); if (lab) lab.textContent = (auto ? 'auto ' : '') + micUnit(k, inp.value);
+  });
+  renderAuto();
+  var sel = $('micDevice'), devs = st.mic_devices || [], want = m.device || '';
+  if (document.activeElement !== sel) {
+    sel.innerHTML = '';
+    var o0 = document.createElement('option'); o0.value = ''; o0.textContent = 'Default input'; sel.appendChild(o0);
+    devs.forEach(function (d) { var o = document.createElement('option'); o.value = d.id; o.textContent = d.label || 'Input ' + (sel.options.length); sel.appendChild(o); });
+    if (want && !devs.some(function (d) { return d.id === want; })) { var ox = document.createElement('option'); ox.value = want; ox.textContent = '(saved input, not found)'; sel.appendChild(ox); }
+    sel.value = want;
+  }
+  var stx = !st.speaker ? 'No speaker tab open - open /music?speaker=1 on the pool PC.'
+          : (!st.speaker_ready ? 'Speaker tab is open but waiting for its "Enable sound" click.' : (st.mic_status || (m.on ? 'Starting the mic…' : 'Mic is off.')));
+  $('micStatus').textContent = stx;
+  if (!m.on) setMeter(-90, false);
+  $('micGate').classList.toggle('show', !!(m.on && m.gate));
+}
+function renderAuto() {
+  var m = st.mic || MIC_DEFAULTS, a = AUTOINFO;
+  $('micAutoBox').hidden = !m.auto;
+  if (!m.auto) return;
+  if (!m.on) { $('micAutoScene').textContent = 'Auto is on'; $('micAutoWhy').textContent = '- it starts listening when the mic is on.'; $('micAutoVals').textContent = ''; $('micAutoKeep').disabled = true; return; }
+  if (!a || !a.ready) { $('micAutoScene').textContent = 'Listening…'; $('micAutoWhy').textContent = '- give it a few seconds of the room.'; $('micAutoVals').textContent = ''; $('micAutoKeep').disabled = true; return; }
+  $('micAutoScene').textContent = a.scene_label || 'Listening…';
+  $('micAutoWhy').textContent = '- room noise ' + a.floor_db + ' dB' + (a.voice_db != null ? ', voice ' + a.voice_db + ' dB' : ', waiting to hear someone talk');
+  $('micAutoVals').innerHTML = 'Gain ' + micUnit('gain_db', a.gain_db) + ' &middot; low cut ' + micUnit('low_cut_hz', a.low_cut_hz) +
+    ' &middot; talking above ' + micUnit('duck_threshold_db', a.duck_threshold_db) + ' &middot; music dips ' + a.duck_db + ' dB' +
+    (a.feedback_cut_db ? ' &middot; <span class="fb">feedback: gain pulled down ' + a.feedback_cut_db + ' dB</span>' : '');
+  $('micAutoKeep').disabled = false;
+}
+function setMeter(db, ducking, gateOpen) {
+  var pct = Math.max(0, Math.min(100, (db + 60) / 60 * 100));
+  $('micMeter').style.width = pct + '%';
+  $('micDuck').classList.toggle('on', !!ducking);
+  var g = $('micGate'); g.classList.toggle('open', !!gateOpen); g.textContent = gateOpen ? 'GATE OPEN' : 'GATE CLOSED';
+}
+$('micOn').addEventListener('click', function () { micSend({on: !(st.mic && st.mic.on)}); });
+$('micMute').addEventListener('click', function () { micSend({muted: !(st.mic && st.mic.muted)}); });
+$('micComp').addEventListener('change', function () { micSend({comp: this.checked}); });
+$('micDuckOn').addEventListener('change', function () { micSend({duck: this.checked}); });
+$('micGateOn').addEventListener('change', function () { micSend({gate: this.checked}); });
+$('micFbsOn').addEventListener('change', function () { micSend({fbs: this.checked}); });
+$('micFbsClear').addEventListener('click', function () { micSend({fbs_epoch: Date.now()}); renderFbs([]); });
+function renderFbs(list) {
+  $('micFbsList').textContent = !list || !list.length ? 'none yet' : list.slice().sort(function (a, b) { return a.hz - b.hz; }).map(function (n) {
+    return (n.hz >= 1000 ? (n.hz / 1000).toFixed(2) + ' kHz' : n.hz + ' Hz') + ' ' + n.db + ' dB'; }).join(', ');
+}
+$('micAuto').addEventListener('change', function () { AUTOINFO = null; micSend({auto: this.checked}); });
+$('micAutoKeep').addEventListener('click', function () {
+  var a = AUTOINFO; if (!a || !a.ready) return;
+  var p = {auto: false};
+  AUTO_KEYS.forEach(function (k) { if (a[k] != null) p[k] = a[k]; });
+  micSend(p);
+});
+$('micDevice').addEventListener('change', function () { micSend({device: this.value}); });
+$('micReset').addEventListener('click', function () {
+  var keep = {on: (st.mic || {}).on, muted: (st.mic || {}).muted, device: (st.mic || {}).device}, d = {};
+  for (var k in MIC_DEFAULTS) d[k] = MIC_DEFAULTS[k];
+  for (var k2 in keep) d[k2] = keep[k2];
+  micSend(d);
+});
+[].forEach.call(document.querySelectorAll('#micCard input[data-k]'), function (inp) {
+  var t = null;
+  inp.addEventListener('input', function () {
+    var k = inp.dataset.k, lab = document.querySelector('#micCard span[data-for="' + k + '"]');
+    if (lab) lab.textContent = micUnit(k, inp.value);
+    clearTimeout(t); var v = +inp.value;
+    t = setTimeout(function () { var p = {}; p[k] = v; micSend(p); }, 60);   // live, but not a message per pixel
+  });
+});
+socket.on('listen_status', function (d) {
+  $('standsLine').textContent = 'Stands ' + d.at + ': announcer ' + (d.snr >= 0 ? '+' : '') + d.snr + ' dB over the room';
+});
+socket.on('mic_level', function (d) {
+  if (SPEAKER) return;
+  setMeter(d.db, d.ducking, d.gate_open);
+  if (d.fbs) renderFbs(d.fbs);
+  $('micGate').style.opacity = d.gate_open === undefined ? '.35' : '';
+  if (d.gate_open === undefined) $('micGate').textContent = 'GATE ? (reload speaker tab)';
+  if (d.auto) { var was = AUTOINFO && AUTOINFO.ready; AUTOINFO = d.auto; if (was) renderAutoLive(); else renderMic(); }
+});
+// cheap refresh while auto runs: the readout and the slider positions, not the whole card
+function renderAutoLive() {
+  renderAuto();
+  var m = st.mic || MIC_DEFAULTS; if (!m.auto || !AUTOINFO) return;
+  AUTO_KEYS.forEach(function (k) {
+    var inp = document.querySelector('#micCard input[data-k="' + k + '"]'), lab = document.querySelector('#micCard span[data-for="' + k + '"]');
+    if (inp && AUTOINFO[k] != null) { inp.value = AUTOINFO[k]; if (lab) lab.textContent = 'auto ' + micUnit(k, AUTOINFO[k]); }
+  });
+}
+var micFollow = function () {};
+socket.on('music_progress', function (d) { st.position = d.position; st.duration = d.duration; progress(d.position, d.duration); });
+socket.on('music_error', function (d) { alert('Music: ' + d.error); });
+
+if ($('smCard')) {
+  var smLoad = function () {
+    fetch('/api/music/stream_mute', {cache: 'no-store'}).then(function (r) { return r.json(); }).then(smShow)
+      .catch(function () { $('smList').innerHTML = '<span class="small">Could not reach meet-board.</span>'; });
+  };
+  var smShow = function (d) {
+    $('smOn').checked = !!d.enabled;
+    $('smAnn').checked = !!d.ann_on_stream;
+    $('smDelay').value = String(Math.round(d.delay || 0));
+    var chosen = d.chosen || [];
+    if (d.obs_error) {
+      $('smList').innerHTML = '<span class="small">OBS isn\'t connected (' + d.obs_error + '). Connect it on Settings &rarr; Stream (OBS), then Refresh list.' +
+        (chosen.length ? ' Saved: ' + chosen.join(', ') : '') + '</span>';
+      return;
+    }
+    if (!d.inputs.length) { $('smList').innerHTML = '<span class="small">OBS has no audio sources.</span>'; return; }
+    $('smList').innerHTML = d.inputs.map(function (i) {
+      var on = chosen.indexOf(i.name) >= 0;
+      return '<label><input type="checkbox" value="' + i.name.replace(/"/g, '&quot;') + '"' + (on ? ' checked' : '') + '> ' +
+        i.name.replace(/</g, '&lt;') + (i.muted ? ' <span class="small">(muted now)</span>' : '') +
+        '<span class="kind">' + i.kind.replace(/_/g, ' ') + '</span></label>';
+    }).join('');
+  };
+  $('smSave').addEventListener('click', function () {
+    var inputs = [].map.call(document.querySelectorAll('#smList input:checked'), function (x) { return x.value; });
+    fetch('/api/music/stream_mute', {method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({enabled: $('smOn').checked, ann_on_stream: $('smAnn').checked, inputs: inputs, delay: parseFloat($('smDelay').value)})})
+      .then(function (r) { return r.json(); }).then(function (d) {
+        smShow(d); $('smMsg').textContent = 'Saved.';
+        setTimeout(function () { $('smMsg').textContent = ''; }, 3000);
+      });
+  });
+  $('smReload').addEventListener('click', smLoad);
+  smLoad();
+}
+
+$('pauseBtn').addEventListener('click', function () { cmd(st.status === 'paused' ? 'resume' : 'pause'); });
+$('stopBtn').addEventListener('click', function () { cmd('stop'); });
+$('fadeBtn').addEventListener('click', function () { this.disabled = true; this.textContent = 'Fading…'; cmd('fade'); });
+$('vol').addEventListener('input', function () { $('volT').textContent = this.value + '%'; cmd('volume', {volume: this.value / 100}); });
+$('editBtn').addEventListener('click', function () {
+  document.body.classList.toggle('editing');
+  this.textContent = document.body.classList.contains('editing') ? 'Done editing' : 'Edit songs…';
+});
+$('up').addEventListener('submit', function (ev) {
+  ev.preventDefault();
+  var fd = new FormData(this);
+  $('upMsg').innerHTML = '<div class="alert">Uploading…</div>';
+  fetch('/music/upload', {method: 'POST', body: fd}).then(function (r) { return r.json(); }).then(function (d) {
+    $('upMsg').innerHTML = '<div class="alert ' + (d.skipped.length ? 'warn' : 'ok') + '">Added ' + d.saved.length + ' song(s)' +
+      (d.skipped.length ? '; skipped (not audio): ' + d.skipped.join(', ') : '') + '</div>';
+    $('up').reset();
+  }).catch(function () { $('upMsg').innerHTML = '<div class="alert bad">Upload failed.</div>'; });
+});
+
+
+/* ---------------- announcements (remote and speaker tab) ---------------- */
+{
+  var ANN = null;
+  var annPost = function (body) {
+    return fetch('/api/announce', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)})
+      .then(function (r) { return r.json(); }).then(function (d) { if (d.error) $('annInfo').textContent = d.error; annShow(d); });
+  };
+  var annAt = null;
+  var annAgo = function () {
+    var k = $('annNowK'); if (!k) return;
+    if (annAt == null) { k.textContent = 'Last announced'; return; }
+    var m = Math.floor((Date.now() - annAt) / 60000);
+    k.textContent = 'Last announced \u00b7 ' + (m < 1 ? 'just now' : m === 1 ? '1 min ago' : m + ' min ago');
+  };
+  setInterval(annAgo, 15000);
+  var annShow = function (d) {
+    if (!d) return; ANN = d;
+    var t = d.target;
+    var playing = !!(t && t.playing);
+    $('annBtn').disabled = !t || !d.speaker || playing;
+    $('annBtn').classList.toggle('busy', !!d.pending || playing);
+    $('annBtn').textContent = playing ? 'Announcing…' : d.pending ? 'Announcing soon…' : 'Announce';
+    $('annT').textContent = t ? ('Event ' + t.event + ' · ' + t.name + (t.heats > 1 ? ' · Heat ' + t.heat + ' of ' + t.heats : '')) : 'Nothing left to announce';
+    $('annK').textContent = playing ? 'Announcing now' : t && t.override ? 'Next to announce (picked)' : 'Next to announce';
+    var L = d.last;
+    $('annNowT').textContent = L ? ('Event ' + L.event + (L.name ? ' · ' + L.name : '') + (L.heats > 1 ? ' · Heat ' + L.heat + ' of ' + L.heats : '')) : 'Nothing announced yet';
+    $('annNowSay').textContent = L && L.text ? '"' + L.text + '"' : '';
+    if (d.now) { $('annNowT').textContent = d.now.title; $('annNowSay').textContent = '"' + d.now.text + '"'; }
+    annAt = d.ago == null ? null : Date.now() - 1000 * d.ago;
+    annAgo();
+    var ex = $('annExtras');
+    if (ex.children.length !== (d.extras || []).length) {
+      ex.innerHTML = '';
+      (d.extras || []).forEach(function (x) {
+        var b = document.createElement('button'); b.type = 'button'; b.textContent = x.label; b.title = x.text;
+        b.addEventListener('click', function () { $('annInfo').textContent = ''; annPost({action: 'extra', clip: x.clip}); });
+        ex.appendChild(b);
+      });
+    }
+    [].forEach.call(ex.children, function (b) { b.disabled = !d.speaker; });
+    $('annSay').textContent = t ? '"' + t.text + '"' : '';
+    $('annAuto').checked = !!d.auto; $('annDelay').value = String(d.delay);
+    $('annWhen').value = d.when || 'end'; $('annDelayL').style.display = d.when === 'near' ? 'none' : '';
+    var v = d.volume == null ? 100 : d.volume;
+    if (document.activeElement !== $('annVol')) { $('annVol').value = v; $('annVolT').textContent = v + '%'; }
+    window.annVolume = v / 100;
+    if (window.annApplyVolume) window.annApplyVolume();
+    $('annCancel').hidden = !d.pending;
+    var bk = d.break_close;
+    $('annBrk').hidden = !bk;
+    if (bk) { $('annBrkT').textContent = bk.label; annBrkEnd = Date.now() + bk['in'] * 1000; annBrkTick(); }
+    else annBrkEnd = 0;
+    $('annTest').textContent = d.test ? 'Stop audio test' : 'Test audio system';
+    $('annTest').classList.toggle('busy', !!d.test);
+    $('annTest').disabled = !d.speaker && !d.test;
+    $('annOne').disabled = !d.speaker;
+    $('annNoise').textContent = d.noise ? 'Stop pink noise' : 'Pink noise';
+    $('annNoise').classList.toggle('busy', !!d.noise);
+    $('annNoise').disabled = !d.speaker && !d.noise;
+    if (document.activeElement !== $('noiseDb') && d.noise_db != null) { $('noiseDb').value = d.noise_db; $('noiseDbT').textContent = d.noise_db + ' dBFS'; }
+    var info = [];
+    if (!d.speaker) info.push('No speaker tab open - open /music?speaker=1 on the pool PC.');
+    if (d.clips < d.clips_total) info.push(d.clips + ' of ' + d.clips_total + ' voice clips loaded; missing words use the PC voice.');
+    $('annInfo').textContent = info.join(' ');
+  };
+  $('annBtn').addEventListener('click', function () { $('annInfo').textContent = ''; annPost({action: 'play'}); });
+  $('annPrev').addEventListener('click', function () { annPost({action: 'prev'}); });
+  $('annNext').addEventListener('click', function () { annPost({action: 'next'}); });
+  $('annAuto').addEventListener('change', function () { annPost({action: 'settings', auto: this.checked}); });
+  $('annDelay').addEventListener('change', function () { annPost({action: 'settings', delay: +this.value}); });
+  $('annWhen').addEventListener('change', function () { annPost({action: 'settings', when: this.value}); });
+  $('annCancel').addEventListener('click', function () { annPost({action: 'cancel'}); });
+  var annBrkEnd = 0;
+  var annBrkTick = function () {
+    if (!annBrkEnd) return;
+    var left = Math.max(0, Math.round((annBrkEnd - Date.now()) / 1000));
+    $('annBrkIn').textContent = Math.floor(left / 60) + ':' + ('0' + left % 60).slice(-2);
+  };
+  setInterval(annBrkTick, 1000);
+  $('annBrkX').addEventListener('click', function () { annPost({action: 'break_cancel'}); });
+  // ---- sound test on THIS device (a phone on a Bluetooth speaker): the loop plays here, not on the pool PC ----
+  (function () {
+    var btn = $('annTestHere'), au = new Audio(), on = false, list = [], i = 0, q = [], timer = null;
+    au.preload = 'auto';
+    var SILENT = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
+    function vol() { return Math.max(0, Math.min(1, window.annVolume == null ? 1 : window.annVolume)); }
+    function step() {
+      if (!on) return;
+      var it = q.shift();
+      if (!it) {
+        if (!list.length) return;
+        var x = list[i++ % list.length]; q = x.items.slice();
+        timer = setTimeout(step, i === 1 ? 300 : 2500); return;
+      }
+      if (it.url) {
+        var done = false, next = function () { if (!done) { done = true; timer = setTimeout(step, 350); } };
+        au.onended = next;
+        au.onerror = function () { if (it.say) q.unshift({say: it.say}); next(); };
+        au.src = it.url; au.volume = vol();
+        var p = au.play(); if (p && p.catch) p.catch(function () { au.onerror(); });
+      } else if (it.say && window.speechSynthesis) {
+        var u = new SpeechSynthesisUtterance(it.say); u.rate = 0.95; u.volume = vol();
+        u.onend = function () { timer = setTimeout(step, 350); }; u.onerror = u.onend;
+        speechSynthesis.speak(u);
+      } else { timer = setTimeout(step, 50); }
+    }
+    function stop() {
+      on = false; clearTimeout(timer); q = [];
+      try { au.pause(); } catch (e) {}
+      if (window.speechSynthesis) speechSynthesis.cancel();
+      btn.textContent = 'Test on this device'; btn.classList.remove('busy');
+    }
+    btn.addEventListener('click', function () {
+      if (on) { stop(); return; }
+      // phones only allow sound that starts from a tap: unlock the player and the voice right here, in the tap
+      au.src = SILENT; var p = au.play(); if (p && p.catch) p.catch(function () {});
+      if (window.speechSynthesis) { var u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); }
+      on = true; i = 0; q = []; btn.textContent = 'Stop test on this device'; btn.classList.add('busy');
+      fetch('/api/announce/test_list', {cache: 'no-store'}).then(function (r) { return r.json(); })
+        .then(function (d) { list = d.list || []; if (!list.length) { stop(); $('annInfo').textContent = 'Nothing to play.'; return; } step(); })
+        .catch(function () { stop(); $('annInfo').textContent = 'Could not load the test announcements.'; });
+    });
+  })();
+  $('annTest').addEventListener('click', function () { $('annInfo').textContent = ''; annPost({action: 'test', on: !(ANN && ANN.test)}); });
+  var noiseT = null;
+  $('noiseDb').addEventListener('input', function () {
+    var v = +this.value; $('noiseDbT').textContent = v + ' dBFS';
+    clearTimeout(noiseT); noiseT = setTimeout(function () { annPost({action: 'settings', noise_db: v}); }, 150);
+  });
+  $('annNoise').addEventListener('click', function () { $('annInfo').textContent = ''; annPost({action: 'noise', on: !(ANN && ANN.noise)}); });
+  $('annOne').addEventListener('click', function () {
+    $('annInfo').textContent = '';
+    annPost({action: 'test_one'}).then(function () { if (ANN && ANN.said) $('annInfo').textContent = 'Playing on the speakers: "' + ANN.said + '"'; });
+  });
+  $('annVol').addEventListener('input', function () {
+    $('annVolT').textContent = this.value + '%';
+    window.annVolume = this.value / 100; if (window.annApplyVolume) window.annApplyVolume();   // hear it right away on the speaker tab
+  });
+  $('annVol').addEventListener('change', function () { annPost({action: 'settings', volume: +this.value}); });
+  socket.on('announce_state', annShow);
+  var annPoll = function () { fetch('/api/announce').then(function (r) { return r.json(); }).then(annShow).catch(function () {}); };
+  annPoll(); setInterval(annPoll, 4000);       // follows the board moving to the next heat
+}
+
+/* ---------------- speaker: the tab that makes sound ---------------- */
+function follow() {}
+if (SPEAKER) {
+  var player = $('player'), ready = false, loadedPlay = -1, lastReport = 0;
+  socket.on('connect', function () { socket.emit('speaker_hello', {ready: ready}); });
+  socket.on('speaker_standby', function () {
+    player.pause(); ready = false;
+    $('speakerNote').innerHTML = '<div class="alert warn">Another speaker tab took over. Reload this page to make it the speaker again.</div>';
+    socket.disconnect();
+  });
+  $('gateBtn').addEventListener('click', function () {
+    // Unlock audio with a user gesture; after this the remotes are in charge.
+    player.muted = true;
+    var p = player.play(); if (p && p.catch) p.catch(function () {});
+    player.pause(); player.muted = false;
+    ready = true; $('gate').style.display = 'none';
+    audioInit();
+    socket.emit('speaker_hello', {ready: true});
+    follow(); micFollow();
+  });
+
+
+  /* ---- announcements: play the clips one after another; the music dips under them ---- */
+  function annDuck(on) {
+    if (!ctx || !annDip) return;
+    annDip.gain.setTargetAtTime(on ? Math.pow(10, -18 / 20) : 1, ctx.currentTime, on ? 0.08 : 0.5);
+  }
+  function annStep() {
+    var it = annQueue.shift();
+    if (!it) {
+      annBusy = false;
+      if (!annTest.on && annId != null) { socket.emit('announce_done', {id: annId}); annId = null; }
+      if (annTest.on) { annTest.timer = setTimeout(annTestNext, 2500); return; }     // sound test: next one after a pause
+      setTimeout(function () { if (!annBusy) annDuck(false); }, 400); return;
+    }
+    if (it.url) {
+      annPlayer.src = it.url; annPlayer.volume = 1;
+      var done = false, next = function () { if (!done) { done = true; setTimeout(annStep, 350); } };
+      annPlayer.onended = next;
+      annPlayer.onerror = function () { if (it.say) { annQueue.unshift({say: it.say}); } next(); };
+      var p = annPlayer.play(); if (p && p.catch) p.catch(function () { annPlayer.onerror(); });
+    } else if (it.say && window.speechSynthesis) {
+      var u = new SpeechSynthesisUtterance(it.say); u.rate = 0.95; u.volume = Math.max(0, Math.min(1, annVol()));
+      u.onend = function () { setTimeout(annStep, 350); }; u.onerror = u.onend;
+      speechSynthesis.speak(u);
+    } else { annStep(); }
+  }
+  function annVol() { return window.annVolume == null ? 1 : window.annVolume; }
+  window.annApplyVolume = function () { if (ctx && annGain) annGain.gain.setTargetAtTime(annVol(), ctx.currentTime, 0.05); };
+  // ---- sound-system test: loop the list until the remote stops it ----
+  var annTest = {on: false, list: [], i: 0, timer: null};
+  function annTestNext() {
+    if (!annTest.on || !annTest.list.length) return;
+    var x = annTest.list[annTest.i++ % annTest.list.length];
+    window.annApplyVolume();
+    if (ctx && ctx.state === 'suspended') ctx.resume();
+    annQueue = x.items.slice(); annBusy = true; annDuck(true);
+    setTimeout(annStep, 350);
+  }
+  socket.on('announce_test', function (d) {
+    if (!ready || !d) return;
+    clearTimeout(annTest.timer);
+    annTest.on = !!d.on;
+    if (annTest.on) { annTest.list = d.list || []; annTest.i = 0; annTestNext(); return; }
+    annQueue = []; annBusy = false;                     // stop right away
+    try { annPlayer.pause(); } catch (e) {}
+    if (window.speechSynthesis) speechSynthesis.cancel();
+    annDuck(false);
+  });
+  // ---- pink noise test tone: looped, -20 dBFS RMS, straight to the output (music dips under it) ----
+  var noise = {src: null, gain: null, buf: null};
+  function noiseLevel(db) { return Math.pow(10, ((db == null ? -20 : db) + 20) / 20); }   // the buffer is -20 dBFS RMS
+  function pinkBuffer() {
+    var n = ctx.sampleRate * 10, buf = ctx.createBuffer(1, n, ctx.sampleRate), x = buf.getChannelData(0);
+    var b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0, sq = 0, i, w;
+    for (i = 0; i < n; i++) {             // Paul Kellet's pink filter on white noise
+      w = Math.random() * 2 - 1;
+      b0 = 0.99886 * b0 + w * 0.0555179; b1 = 0.99332 * b1 + w * 0.0750759; b2 = 0.96900 * b2 + w * 0.1538520;
+      b3 = 0.86650 * b3 + w * 0.3104856; b4 = 0.55000 * b4 + w * 0.5329522; b5 = -0.7616 * b5 - w * 0.0168980;
+      x[i] = b0 + b1 + b2 + b3 + b4 + b5 + b6 + w * 0.5362; b6 = w * 0.115926;
+      sq += x[i] * x[i];
+    }
+    var k = 0.1 / Math.sqrt(sq / n);       // 0.1 RMS = -20 dBFS
+    for (i = 0; i < n; i++) x[i] = Math.max(-1, Math.min(1, x[i] * k));
+    var f = Math.min(2000, n / 4);          // cross-fade the ends so the loop has no click
+    for (i = 0; i < f; i++) { var a = i / f; x[i] = x[i] * a + x[n - f + i] * (1 - a); }
+    return buf;
+  }
+  function noiseStop() {
+    if (!noise.src) return;
+    var s = noise.src, g = noise.gain; noise.src = null;
+    g.gain.setTargetAtTime(0, ctx.currentTime, 0.08);
+    setTimeout(function () { try { s.stop(); } catch (e) {} s.disconnect(); g.disconnect(); }, 600);
+    if (!annBusy) annDuck(false);
+  }
+  socket.on('pink_noise', function (d) {
+    if (!ready || !d) return;
+    if (!ctx) audioInit();
+    if (!ctx) return;
+    if (!d.on) { noiseStop(); return; }
+    if (noise.src) { noise.gain.gain.setTargetAtTime(noiseLevel(d.db), ctx.currentTime, 0.05); return; }
+    if (ctx.state === 'suspended') ctx.resume();
+    noise.buf = noise.buf || pinkBuffer();
+    noise.src = ctx.createBufferSource(); noise.src.buffer = noise.buf; noise.src.loop = true;
+    noise.src.loopEnd = noise.buf.duration - Math.min(2000, noise.buf.length / 4) / ctx.sampleRate;
+    noise.gain = ctx.createGain(); noise.gain.gain.value = 0;
+    noise.src.connect(noise.gain); noise.gain.connect(master);
+    noise.src.start(); noise.gain.gain.setTargetAtTime(noiseLevel(d.db), ctx.currentTime, 0.1);
+    annDuck(true);
+  });
+  socket.on('announce_play', function (d) {
+    if (!ready || !d || !d.items) return;
+    window.annApplyVolume();
+    if (ctx && ctx.state === 'suspended') ctx.resume();
+    annQueue = d.items.slice(); annBusy = true; annDuck(true); annId = d.id;
+    setTimeout(annStep, 350);            // let the music dip first
+  });
+  /* ---- the mixer: music and mic into one output ----
+     music: <audio> -> duck (dips while the mic is talking) -> master
+     mic:   input -> gain -> low cut -> bass -> mid -> treble -> compressor -> level -> master */
+  var annPlayer = $('annPlayer'), annDip = null, annGain = null, annQueue = [], annBusy = false, annId = null;
+  var ctx = null, master = null, duckGain = null, mic = {}, micStream = null, micSrc = null, micKey = '',
+      micBusy = false, lastVoice = 0, ducking = false, lastSent = 0,
+      auto = new MicAuto(), autoOut = null, autoWas = false, specBuf = null, appliedGain = 0;
+  function dbToGain(db) { return Math.pow(10, db / 20); }
+  // ---- even out song levels: each song's loudness is measured once (decoded here in the speaker tab, in the
+  // background) and stored; the song then plays at TARGET. A level set by hand in Edit details wins.
+  var songGain = null, limiter = null, TARGET_DB = -20, measuring = false, measureFailed = {};
+  function songOf(track, mode) { return ((mode === 'warmup' ? warmup : songs) || []).filter(function (x) { return x.file === track; })[0]; }
+  function songLevel() {
+    if (!songGain || !st.track) return;
+    var sg = songOf(st.track, st.mode) || {}, db = sg.level_db != null ? sg.level_db : (sg.auto_db != null ? sg.auto_db : 0);
+    songGain.gain.setTargetAtTime(dbToGain(db), ctx.currentTime, 0.2);
+    if (sg.file && sg.auto_db == null && sg.level_db == null) measureSong(sg.file, st.mode);
+  }
+  window.mbSongLevel = songLevel;
+  function measureSong(file, mode) {
+    var key = (mode || '') + '|' + file;
+    if (measuring || measureFailed[key] || !ctx) return;
+    measuring = true;
+    fetch(trackUrl(file, mode)).then(function (r) { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
+      .then(function (buf) { return new Promise(function (ok, bad) { ctx.decodeAudioData(buf, ok, bad); }); })
+      .then(function (ab) {
+        // gated loudness: mean power of the 0.4 s blocks above -50 dBFS (silence and fades don't count)
+        var n = ab.length, ch = ab.numberOfChannels, blk = Math.max(1, Math.round(ab.sampleRate * 0.4)), sum = 0, cnt = 0;
+        var data = []; for (var c = 0; c < ch; c++) data.push(ab.getChannelData(c));
+        for (var i = 0; i + blk <= n; i += blk) {
+          var p = 0; for (var c2 = 0; c2 < ch; c2++) { var d = data[c2]; for (var j = i; j < i + blk; j += 4) p += d[j] * d[j]; }
+          p /= (blk / 4) * ch;
+          if (p > 1e-5) { sum += p; cnt++; }
+        }
+        if (!cnt) throw new Error('silent');
+        var loud = 10 * Math.log10(sum / cnt), adj = Math.max(-12, Math.min(12, Math.round((TARGET_DB - loud) * 10) / 10));
+        console.log('level', file, loud.toFixed(1), 'dBFS ->', adj, 'dB');
+        return fetch('/music/meta', {method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({file: file, mode: mode === 'warmup' ? 'warmup' : '', auto_db: adj})})
+          .then(function () { var sg = songOf(file, mode); if (sg) sg.auto_db = adj; if (st.track === file) songLevel(); });
+      })
+      .catch(function (e) { console.log('level measure failed', file, e); measureFailed[key] = 1; })
+      .then(function () { measuring = false; });
+  }
+  function levelSweep() {                  // measure the rest a song at a time while things are quiet
+    var todo = (songs || []).map(function (x) { return [x, 'manual']; }).concat((warmup || []).map(function (x) { return [x, 'warmup']; }))
+      .filter(function (p) { return p[0].auto_db == null && p[0].level_db == null && !measureFailed[(p[1] === 'warmup' ? 'warmup' : 'manual') + '|' + p[0].file]; });
+    if (todo.length && !measuring) measureSong(todo[0][0].file, todo[0][1]);
+    setTimeout(levelSweep, todo.length ? 8000 : 60000);
+  }
+  function audioInit() {
+    if (ctx) return;
+    try {
+      ctx = new (window.AudioContext || window.webkitAudioContext)({latencyHint: 'interactive'});
+    } catch (e) { console.log('no Web Audio', e); return; }
+    master = ctx.createGain(); master.connect(ctx.destination);
+    annDip = ctx.createGain(); annDip.connect(master);
+    duckGain = ctx.createGain(); duckGain.connect(annDip);
+    // each song's level (evened out, or set by hand), then a limiter so a boosted song can't clip
+    limiter = ctx.createDynamicsCompressor();
+    limiter.threshold.value = -2; limiter.knee.value = 0; limiter.ratio.value = 20; limiter.attack.value = 0.003; limiter.release.value = 0.25;
+    limiter.connect(duckGain);
+    songGain = ctx.createGain(); songGain.connect(limiter);
+    ctx.createMediaElementSource(player).connect(songGain);
+    setTimeout(levelSweep, 5000);
+    annGain = ctx.createGain(); annGain.gain.value = window.annVolume == null ? 1 : window.annVolume; annGain.connect(master);
+    ctx.createMediaElementSource(annPlayer).connect(annGain);
+    mic.inGain = ctx.createGain();
+    mic.lowCut = ctx.createBiquadFilter(); mic.lowCut.type = 'highpass'; mic.lowCut.Q.value = 0.707;
+    mic.bass = ctx.createBiquadFilter(); mic.bass.type = 'lowshelf'; mic.bass.frequency.value = 120;
+    mic.mid = ctx.createBiquadFilter(); mic.mid.type = 'peaking'; mic.mid.Q.value = 1.0;
+    mic.treble = ctx.createBiquadFilter(); mic.treble.type = 'highshelf'; mic.treble.frequency.value = 6000;
+    mic.comp = ctx.createDynamicsCompressor(); mic.comp.attack.value = 0.005; mic.comp.release.value = 0.2; mic.comp.knee.value = 6;
+    mic.out = ctx.createGain(); mic.out.gain.value = 0;
+    mic.meter = ctx.createAnalyser(); mic.meter.fftSize = 1024;
+    mic.inGain.connect(mic.lowCut); mic.lowCut.connect(mic.bass); mic.bass.connect(mic.mid); mic.mid.connect(mic.treble);
+    mic.gate = ctx.createGain(); mic.gate.gain.value = 0;   // noise gate: starts closed so a freshly opened mic is silent
+    // feedback notches (narrow cuts, placed by the suppressor), then the compressor, gate, and a short safety dip
+    mic.notches = [];
+    var prev = mic.treble;
+    for (var ni = 0; ni < MicFbs.MAX; ni++) { var nf = ctx.createBiquadFilter(); nf.type = 'peaking'; nf.frequency.value = 1000; nf.Q.value = 30; nf.gain.value = 0; prev.connect(nf); prev = nf; mic.notches.push(nf); }
+    mic.fbsDip = ctx.createGain();
+    prev.connect(mic.comp); mic.comp.connect(mic.gate); mic.gate.connect(mic.fbsDip); mic.fbsDip.connect(mic.out); mic.out.connect(master);
+    mic.fbsMeter = ctx.createAnalyser(); mic.fbsMeter.fftSize = 8192; mic.fbsMeter.smoothingTimeConstant = 0;   // ~6 Hz bins
+    prev.connect(mic.fbsMeter);
+    mic.lowCut.connect(mic.meter);                       // level (and talking) measured after the low cut
+    mic.gateMeter = ctx.createAnalyser(); mic.gateMeter.fftSize = 256;   // ~5 ms window, so the gate opens fast
+    mic.lowCut.connect(mic.gateMeter);
+    setInterval(micTick, 50);
+    setInterval(gateTick, 10);
+    if (ctx.state === 'suspended') ctx.resume();
+  }
+  function micReport(status) {
+    var devs = [];
+    var done = function () { socket.emit('mic_report', {status: status, devices: devs}); };
+    if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) { done(); return; }
+    navigator.mediaDevices.enumerateDevices().then(function (list) {
+      list.forEach(function (d) { if (d.kind === 'audioinput' && d.deviceId !== 'default' && d.deviceId !== 'communications') devs.push({id: d.deviceId, label: d.label}); });
+      done();
+    }).catch(done);
+  }
+  function micClose() {
+    if (micSrc) { try { micSrc.disconnect(); } catch (e) {} micSrc = null; }
+    if (micStream) { micStream.getTracks().forEach(function (t) { t.stop(); }); micStream = null; }
+    micKey = '';
+  }
+  function micOpen(m) {
+    if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      micReport('This browser only allows a mic on http://localhost - open the speaker tab as http://localhost:5000/music?speaker=1 on this PC.');
+      return;
+    }
+    micBusy = true;
+    var want = m.device || '';
+    var cons = {echoCancellation: false, noiseSuppression: false, autoGainControl: false};
+    if (want) cons.deviceId = {exact: want};
+    navigator.mediaDevices.getUserMedia({audio: cons}).catch(function (e) {
+      // the saved input is gone (unplugged / renumbered): fall back to the default one
+      if (want && (e.name === 'OverconstrainedError' || e.name === 'NotFoundError')) {
+        delete cons.deviceId; return navigator.mediaDevices.getUserMedia({audio: cons});
+      }
+      throw e;
+    }).then(function (stream) {
+      micBusy = false;
+      micClose();
+      micStream = stream; micKey = want;
+      micSrc = ctx.createMediaStreamSource(stream); micSrc.connect(mic.inGain);
+      var tr = stream.getAudioTracks()[0];
+      micReport('Live: ' + ((tr && tr.label) || 'microphone') + (want && tr && tr.getSettings && tr.getSettings().deviceId !== want ? ' (the chosen input wasn\'t found, using the default)' : ''));
+      micApply();
+    }).catch(function (e) {
+      micBusy = false;
+      var why = e && e.name === 'NotAllowedError' ? 'The browser blocked the mic - allow microphone access for this page (lock icon in the address bar), then turn the mic off and on.'
+              : e && e.name === 'NotFoundError' ? 'No microphone found - check the USB mic is plugged in.'
+              : 'Mic error: ' + ((e && (e.name + ' ' + e.message)) || e);
+      micReport(why);
+    });
+  }
+  // the settings in force: the saved ones, with auto's values on top while Auto is on
+  function micEff() {
+    var m = st.mic || {}, out = {};
+    for (var k in m) out[k] = m[k];
+    if (m.auto && autoOut && autoOut.ready) AUTO_KEYS.forEach(function (k) { if (autoOut[k] != null) out[k] = autoOut[k]; });
+    return out;
+  }
+  function micApply() {
+    if (!ctx) return;
+    var m = micEff(), t = ctx.currentTime, k = 0.03;
+    appliedGain = m.gain_db || 0;
+    mic.inGain.gain.setTargetAtTime(dbToGain(appliedGain), t, st.mic && st.mic.auto ? 0.25 : k);   // auto glides
+    mic.lowCut.frequency.setTargetAtTime(m.low_cut_hz > 0 ? m.low_cut_hz : 10, t, k);
+    mic.bass.gain.setTargetAtTime(m.bass_db || 0, t, k);
+    mic.mid.gain.setTargetAtTime(m.mid_db || 0, t, k);
+    mic.mid.frequency.setTargetAtTime(m.mid_hz || 1000, t, k);
+    mic.treble.gain.setTargetAtTime(m.treble_db || 0, t, k);
+    mic.comp.threshold.setTargetAtTime(m.comp ? m.comp_threshold_db : 0, t, k);
+    mic.comp.ratio.setTargetAtTime(m.comp ? m.comp_ratio : 1, t, k);
+    mic.out.gain.setTargetAtTime(m.on && !m.muted && micSrc ? m.volume : 0, t, 0.02);
+  }
+  micFollow = function () {
+    if (!ready || !ctx) return;
+    if (ctx.state === 'suspended') ctx.resume();
+    var m = st.mic || {};
+    if (!m.on) {
+      if (micStream) { micClose(); micReport('Mic is off.'); }
+    } else if (!micBusy && (!micStream || micKey !== (m.device || ''))) {
+      micOpen(m);
+    }
+    micApply();
+  };
+  // feedback suppressor: listen after the notches; a new howl gets its own notch, a repeat deepens it
+  var fbs = new MicFbs(), fbsBuf = null, fbsEpoch = null, fbsShown = '', fbsDipNow = 0;
+  function fbsTick(m, live) {
+    if (fbsEpoch !== (m.fbs_epoch || 0)) { fbsEpoch = m.fbs_epoch || 0; fbs.reset(); fbsSet([]); }
+    if (!m.fbs) { if (fbs.notches.length) { fbs.reset(); fbsSet([]); } return; }
+    if (!live || !gateOpen) return;
+    if (!fbsBuf) fbsBuf = new Float32Array(mic.fbsMeter.frequencyBinCount);
+    mic.fbsMeter.getFloatFrequencyData(fbsBuf);
+    var r = fbs.step(fbsBuf, ctx.sampleRate / mic.fbsMeter.fftSize, Date.now());
+    if (r.hit) fbsSet(r.notches);
+    if (r.dip_db !== fbsDipNow) { fbsDipNow = r.dip_db; mic.fbsDip.gain.setTargetAtTime(dbToGain(-fbsDipNow), ctx.currentTime, fbsDipNow ? 0.005 : 0.3); }
+  }
+  function fbsSet(list) {
+    mic.notches.forEach(function (nf, i) {
+      var n = list[i], t = ctx.currentTime;
+      if (n) { nf.frequency.setValueAtTime(n.hz, t); nf.Q.setValueAtTime(n.q || 30, t); nf.gain.setTargetAtTime(n.db, t, 0.005); }
+      else nf.gain.setTargetAtTime(0, t, 0.05);
+    });
+    fbsShown = JSON.stringify(list.map(function (n) { return {hz: n.hz, db: n.db}; }));
+    if (!SPEAKER) return;
+    renderFbs(list);
+  }
+  // noise gate: open the instant the mic goes over the threshold, close smoothly after the hold time
+  var gateOpen = false, gateLast = 0, gateBuf = null;
+  function gateTick() {
+    var m = micEff(), now = Date.now();
+    if (!m.gate) {                                       // gate off: mic always passes
+      if (!gateOpen) { gateOpen = true; mic.gate.gain.cancelScheduledValues(ctx.currentTime); mic.gate.gain.setTargetAtTime(1, ctx.currentTime, 0.01); }
+      return;
+    }
+    if (!micSrc) {                                       // no mic yet: closed, so turning it on starts silent
+      if (gateOpen) { gateOpen = false; mic.gate.gain.cancelScheduledValues(ctx.currentTime); mic.gate.gain.setTargetAtTime(0, ctx.currentTime, 0.01); }
+      return;
+    }
+    if (!gateBuf) gateBuf = new Float32Array(mic.gateMeter.fftSize);
+    mic.gateMeter.getFloatTimeDomainData(gateBuf);
+    var pk = 0; for (var i = 0; i < gateBuf.length; i++) { var a = Math.abs(gateBuf[i]); if (a > pk) pk = a; }
+    var db = 20 * Math.log10(pk + 1e-9) - 3;              // peak, roughly matched to the meter's level
+    var thr = m.gate_threshold_db == null ? -50 : m.gate_threshold_db;
+    if (db > thr) gateLast = now;
+    // hysteresis: once open, it takes 4 dB below the threshold (plus the hold) to close
+    var want = db > thr || (gateOpen && (now - gateLast < (m.gate_hold_ms || 500) || db > thr - 4));
+    if (want !== gateOpen) {
+      gateOpen = want;
+      var floor = (m.gate_depth_db || 60) >= 80 ? 0 : dbToGain(-(m.gate_depth_db || 60));
+      mic.gate.gain.cancelScheduledValues(ctx.currentTime);
+      mic.gate.gain.setTargetAtTime(gateOpen ? 1 : floor, ctx.currentTime, gateOpen ? 0.003 : 0.08);   // fast attack, gentle release
+    }
+  }
+  // level meter + dipping the music while someone talks
+  function micTick() {
+    var m = st.mic || {}, db = -90;
+    if (micSrc) {
+      var buf = new Float32Array(mic.meter.fftSize); mic.meter.getFloatTimeDomainData(buf);
+      var sum = 0; for (var i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
+      db = Math.max(-90, 20 * Math.log10(Math.sqrt(sum / buf.length) + 1e-9));
+    }
+    // Auto: hear the room before the gain stage, let it set gain / low cut / dip
+    if (m.auto && m.on && micSrc) {
+      if (!autoWas) { auto.reset(m.gain_db || 0); autoWas = true; }
+      if (!specBuf) specBuf = new Float32Array(mic.meter.frequencyBinCount);
+      mic.meter.getFloatFrequencyData(specBuf);
+      autoOut = auto.step(db - appliedGain, specBuf, ctx.sampleRate / mic.meter.fftSize, Date.now());
+      if (autoOut.ready && (autoOut.gain_db !== appliedGain || autoOut.low_cut_hz !== mic._lc)) { mic._lc = autoOut.low_cut_hz; micApply(); }
+      AUTOINFO = autoOut;
+    } else if (autoWas) { autoWas = false; autoOut = null; AUTOINFO = null; micApply(); }
+    m = micEff();
+    var now = Date.now(), live = m.on && !m.muted && !!micSrc;
+    fbsTick(m, live);
+    if (live && db > (m.duck_threshold_db == null ? -40 : m.duck_threshold_db)) lastVoice = now;
+    var want = live && m.duck && now - lastVoice < 800;   // hold the dip through short pauses
+    if (want !== ducking) {
+      ducking = want;
+      duckGain.gain.setTargetAtTime(ducking ? dbToGain(-(m.duck_db || 0)) : 1, ctx.currentTime, ducking ? 0.06 : 0.4);
+    }
+    if (now - lastSent > 150) {
+      lastSent = now; setMeter(live ? db : -90, ducking, live && gateOpen && m.gate);
+      var msg = {db: live ? db : -90, ducking: ducking, talk: live && now - lastVoice < 800, gate_open: !!(live && gateOpen && m.gate), fbs: JSON.parse(fbsShown || '[]')};
+      if (autoOut && (st.mic || {}).auto) { msg.auto = autoOut; renderAutoLive(); }
+      socket.emit('mic_level', msg);
+    }
+  }
+  // ---- 2-second fades: in on every start/resume, out on stop, pause and
+  // song changes, and over the last 2 s of a song that plays to its end ----
+  var FADE_MS = 2000, gain = 1, fadeTimer = null, fadeKind = '';
+  function applyVol() {
+    var endFade = 1, d = player.duration;
+    if (isFinite(d) && d > 6) { var left = d - player.currentTime; if (left < 2) endFade = Math.max(0, left / 2); }
+    player.volume = Math.max(0, Math.min(1, (st.volume || 0) * gain * endFade));
+  }
+  function fade(kind, target, done) {
+    if (fadeKind === kind) return;                       // already doing this one
+    clearInterval(fadeTimer); fadeKind = kind;
+    var from = gain, t0 = Date.now(), dur = FADE_MS * Math.abs(target - from);
+    function finish() { clearInterval(fadeTimer); fadeTimer = null; fadeKind = ''; gain = target; applyVol(); if (done) done(); }
+    if (dur < 20) { finish(); return; }
+    fadeTimer = setInterval(function () {
+      var k = Math.min(1, (Date.now() - t0) / dur);
+      gain = from + (target - from) * k; applyVol();
+      if (k >= 1) finish();
+    }, 40);
+  }
+  function unload() {
+    if (!player.paused) player.pause();
+    if (player.getAttribute('src')) { player.removeAttribute('src'); player.removeAttribute('data-track'); player.load(); }
+  }
+  function playFromZeroGain() {
+    gain = 0; applyVol();
+    var p = player.play(); if (p && p.catch) p.catch(function (e) { console.log('play failed', e); });
+    fade('in', 1);
+  }
+  function startTrack() {                             // a new "play" tap: that song from the top
+    loadedPlay = st.play_id;
+    player.setAttribute('data-track', st.track);
+    player.src = trackUrl(st.track, st.mode);
+    player.currentTime = 0;
+    songLevel();
+    if (st.status === 'playing') playFromZeroGain();
+  }
+  var audible = function () { return !player.paused && !!player.getAttribute('src') && gain > 0; };
+  follow = function () {
+    if (!ready) return;
+    if (st.output === 'wiim') {                        // the WiiM has the music; this tab keeps the mic
+      loadedPlay = -1;                                 // switching back restarts the current song here
+      if (audible()) fade('stop', 0, unload);
+      else if (fadeKind !== 'stop') unload();
+      return;
+    }
+    applyVol();                                        // the volume slider
+    if (st.status === 'stopped') {
+      if (audible()) fade('stop', 0, unload);
+      else if (fadeKind !== 'stop') unload();
+      return;
+    }
+    if (st.play_id !== loadedPlay) {
+      if (fadeKind === 'switch') return;               // already fading out to change songs
+      if (audible()) { fade('switch', 0, startTrack); return; }
+      startTrack(); return;
+    }
+    if (st.status === 'playing') {
+      if (player.paused) playFromZeroGain();
+      else if (fadeKind === 'pause' || fadeKind === 'stop') fade('in', 1);   // resumed during a fade-out
+    } else if (st.status === 'paused' && !player.paused && fadeKind !== 'pause') {
+      fade('pause', 0, function () { player.pause(); });
+    }
+  };
+  function report(ended) {
+    socket.emit('speaker_report', {track: player.getAttribute('data-track'), position: player.currentTime || 0,
+                                   duration: isFinite(player.duration) ? player.duration : 0, ended: !!ended});
+  }
+  player.addEventListener('timeupdate', function () {
+    if (!fadeKind) applyVol();                         // the end-of-song fade
+    var now = Date.now(); if (now - lastReport > 900) { lastReport = now; report(false); }
+  });
+  player.addEventListener('ended', function () { report(true); });
+  player.addEventListener('error', function () {
+    if (!player.getAttribute('src')) return;
+    $('speakerNote').innerHTML = '<div class="alert bad">This PC could not play "' + titleOf(player.getAttribute('data-track')) +
+      '" (unsupported or damaged file).</div>';
+  });
+}
+renderSongs(); renderWarmup(); renderNow(); renderMic();
+})();
+</script>
+</body>
+</html>

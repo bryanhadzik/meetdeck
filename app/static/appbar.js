@@ -108,7 +108,7 @@
       item(MB + "/video", "Video timing", "video") +
       item(MB + "/touchwatch", "Touch watch (missed touches)", "touchwatch") +
       item(MB + "/meet_files", "Meet files (load by hand)", "files") +
-      item(MB + "/software_update", 'Meet board update <span class="badge" id="abUpdItem" style="display:none">new</span>', "update") +
+      '<span id="abUpdItem" style="display:none"></span>' +
       (C.debug ? item(MB + "/debug", "Debug", "debug") : "") +
     "</div></div></div>" +
     '<span class="st" id="abStatus" title="Checking…"><span class="dot" id="abDot"></span></span>';

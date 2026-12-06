@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>meet-board: Meet</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/admin.css') }}">
+</head>
+<body>
+{% set active = "files" %}{% include "_nav.html" %}
+<div class="container">
+<h1 class="pagetitle">Meet</h1>
+<p class="lead">Everything about this meet in one place: its name, and the start lists to load before warm-ups &mdash; a Meet
+  Manager <code>.hy3</code> entry file, or the CTS start lists (<code>.scb</code> files or a <code>.zip</code> of them).
+  Time standards and records are optional.</p>
+<h3>Meet name</h3>
+<section class="card">
+  <form action="/meet_files" method="POST" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0">
+    <input id="meet_title" name="meet_title" value="{{ meet_title }}" class="form-control" style="flex:1 1 320px;max-width:520px"
+           placeholder="e.g. Black and Blue Meet" oninput="document.getElementById('meet_title_submit').disabled=false;">
+    <button class="btn btn-primary" type="submit" id="meet_title_submit" disabled>Save</button>
+  </form>
+  <span class="help-block">Shown on the meet board, the warm-up slide and the stream. Blank = the meet name in the loaded .hy3.</span>
+</section>
+<h3>Meet Manager (Hytek/Active) data</h3>
+<section class="card">
+        <div class="row">
+            <div class="col-lg-8">
+                <form action="/meet_files" method="POST" enctype="multipart/form-data">
+                    <div class="input-group">
+                        <label for="meet_schedule">Meet Manager start lists: .hy3 entries, or CTS start lists (.scb files / .zip of them)</label>
+                        {% if schedule_error %}
+                        <div class="alert alert-danger" style="margin-bottom: 5px; padding: 6px 12px;">
+                            <strong>Upload failed:</strong> {{ schedule_error }}
+                        </div>
+                        {% endif %}
+                        {% if schedule_loaded %}
+                        <div class="alert alert-success" style="margin-bottom: 5px; padding: 6px 12px;">
+                            Schedule loaded{% if schedule_filename %}: {{ schedule_filename }}{% endif %}
+                        </div>
+                        {% else %}
+                        <div class="alert alert-warning" style="margin-bottom: 5px; padding: 6px 12px;">
+                            No schedule loaded
+                        </div>
+                        {% endif %}
+                        <div class="input-group">
+                            <input id="meet_schedule" name="meet_schedule" value="{{ meet_schedule }}"
+                                class="form-control" aria-label="..."
+                                oninput="document.getElementById('meet_schedule_submit').disabled=false; recordMtimes(this);" type="file" multiple
+                                accept=".hy3,.scb,.zip"></input>
+                            <span class="input-group-btn">
+                                <button class="btn btn-default" type="submit" id="meet_schedule_submit">Upload</button>
+                                <button class="btn btn-default" type="button"
+                                    onclick="location.href = '/schedule_clear';">Clear</button>
+                                <button class="btn btn-default" type="button"
+                                    onclick="location.href = '/schedule_preview';">Preview</button>
+                                {% if can_undo_schedule %}
+                                <button class="btn btn-warning" type="button" title="Restore: {{ schedule_prev_name }}"
+                                    onclick="location.href = '/schedule_undo';">Undo last load</button>
+                                {% endif %}
+                            </span>
+                        </div>
+                        <input type="hidden" name="file_mtimes" id="file_mtimes" value="{}">
+                        <label style="font-weight:normal; margin-top:4px;">
+                            <input type="checkbox" name="force_timestamps"> ignore timestamps
+                            <span class="text-muted">(.scb files more than 6 hours apart are refused &mdash; usually last week's export mixed in)</span>
+                        </label>
+                        <script>
+                        function recordMtimes(input) {
+                            var m = {};
+                            for (var i = 0; i < input.files.length; i++) m[input.files[i].name] = input.files[i].lastModified;
+                            document.getElementById('file_mtimes').value = JSON.stringify(m);
+                        }
+                        </script>
+                    </div>
+                </form>
+            </div>
+        </div>
+        <div class="row">
+            <div class="col-lg-8">
+                <form action="/meet_files" method="POST">
+                    <div class="input-group">
+                        <label for="scb_folder">CTS start list watch folder (optional)</label>
+                        <p class="help-block" style="margin:0 0 5px;">Point Meet Manager's
+                            <em>Export &gt; Start Lists for Scoreboard &gt; Start Lists for CTS</em> at this folder.
+                            Re-export after deck changes and the boards update within a few seconds.
+                            Leave blank to use uploads only.</p>
+                        {% if scb_watch_status %}
+                        <div class="alert alert-info" style="margin-bottom: 5px; padding: 6px 12px;">{{ scb_watch_status }}</div>
+                        {% endif %}
+                        <div class="input-group">
+                            <input id="scb_folder" name="scb_folder" value="{{ scb_folder }}" class="form-control"
+                                placeholder="C:\MeetManager\CTS"
+                                oninput="document.getElementById('scb_folder_submit').disabled=false;"></input>
+                            <span class="input-group-btn">
+                                <button class="btn btn-default" type="submit" id="scb_folder_submit" disabled>Update</button>
+                            </span>
+                        </div>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        <div class="row">
+            <div class="col-lg-8">
+                <form action="/meet_files" method="POST" enctype="multipart/form-data">
+                    <div class="input-group">
+                        <label for="time_standards_file">Hytek Time Standards (.st2)</label>
+                        {% if standards_error %}
+                        <div class="alert alert-danger" style="margin-bottom: 5px; padding: 6px 12px;">
+                            <strong>Upload failed:</strong> {{ standards_error }}
+                        </div>
+                        {% endif %}
+                        {% if standards_loaded %}
+                        <div class="alert alert-success" style="margin-bottom: 5px; padding: 6px 12px;">
+                            Time standards loaded{% if standards_filename %}: {{ standards_filename }}{% endif %}
+                        </div>
+                        {% else %}
+                        <div class="alert alert-warning" style="margin-bottom: 5px; padding: 6px 12px;">
+                            No time standards loaded
+                        </div>
+                        {% endif %}
+                        <div class="input-group">
+                            <input id="time_standards_file" name="time_standards_file"
+                                class="form-control" aria-label="..." type="file"
+                                accept=".st2"></input>
+                            <span class="input-group-btn">
+                                <button class="btn btn-default" type="submit" id="time_standards_submit">Upload</button>
+                                <button class="btn btn-default" type="button"
+                                    onclick="location.href = '/standards_clear';">Clear</button>
+                            </span>
+                        </div>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        {% if standards_loaded and std_tag_info %}
+        <div class="row">
+            <div class="col-lg-8">
+                <form action="/meet_files" method="POST" enctype="multipart/form-data">
+                    <table style="width: auto; border-collapse: separate; border-spacing: 2ch 2px;">
+                        <tr><th>Tag</th><th>Description</th><th></th></tr>
+                        {% for info in std_tag_info %}
+                        <tr>
+                            <td style="font-family: monospace;">{{ info.tag }}</td>
+                            <td>
+                                <input type="text" name="std_desc_{{ info.tag }}" maxlength="15"
+                                    value="{{ info.desc_override }}"
+                                    data-original="{{ info.original_desc }}"
+                                    class="form-control" style="width: 20ch; display: inline-block;">
+                            </td>
+                            <td>
+                                <button type="button" class="btn btn-default btn-xs"
+                                    onclick="var inp=this.closest('tr').querySelector('input');inp.value=inp.dataset.original;">Clear</button>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </table>
+                    <button class="btn btn-default" type="submit" style="margin-top: 4px;">Save Descriptions</button>
+                </form>
+            </div>
+        </div>
+        {% endif %}
+
+        <div class="row">
+            <div class="col-lg-6">
+                <form action="/meet_files" method="POST" enctype="multipart/form-data">
+                    <div class="input-group">
+                        <label for="records_file">Hytek Records (.rec)</label>
+                        {% if records_error %}
+                        <div class="alert alert-danger" style="margin-bottom: 5px; padding: 6px 12px;">
+                            <strong>Upload failed:</strong> {{ records_error }}
+                        </div>
+                        {% endif %}
+                        <div class="input-group">
+                            <input id="records_file" name="records_file"
+                                class="form-control" aria-label="..." type="file"
+                                accept=".rec"></input>
+                            <span class="input-group-btn">
+                                <button class="btn btn-default" type="submit" id="records_submit">Upload</button>
+                            </span>
+                        </div>
+                    </div>
+                </form>
+            </div>
+        </div>
+        {% if rec_set_info %}
+        <div class="row">
+            <div class="col-lg-10">
+                <table class="table table-condensed" style="margin-top: 8px; width: auto;">
+                    <thead>
+                        <tr>
+                            <th style="padding-right: 2ch;">Record Set Name</th>
+                            <th style="padding-right: 2ch;">Filename</th>
+                            <th style="padding-right: 2ch;">Team</th>
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for rs in rec_set_info %}
+                        <tr>
+                            <td style="padding-right: 2ch;">{{ rs.set_name or 'Unnamed' }}</td>
+                            <td style="padding-right: 2ch;">{{ rs.filename }}</td>
+                            <td style="padding-right: 2ch;">
+                                <form action="/meet_files" method="POST" style="display:inline;">
+                                    <select name="rec_team_{{ rs.set_id }}" class="form-control input-sm" style="width:auto;display:inline-block;"
+                                        onchange="this.form.submit();">
+                                        {% for val, label in team_tag_options %}
+                                        <option value="{{ val }}" {% if val == rs.team_tag %}selected{% endif %}>{{ label }}</option>
+                                        {% endfor %}
+                                    </select>
+                                </form>
+                            </td>
+                            <td>
+                                <button class="btn btn-default btn-sm" type="button"
+                                    onclick="location.href = '/records_remove/{{ rs.set_id }}';">Remove</button>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        {% elif not records_error %}
+        <div class="row">
+            <div class="col-lg-6">
+                <div class="alert alert-warning" style="margin-bottom: 5px; padding: 6px 12px;">
+                    No records loaded
+                </div>
+            </div>
+        </div>
+        {% endif %}
+
+        </section>
+
+</div>
+</body>
+</html>

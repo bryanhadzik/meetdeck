@@ -1,0 +1,66 @@
+[project]
+name = "meet-board"
+version = "0.2.0"
+description = "CTS (Colorado Time Systems) scoreboard overlay and spectator meet board"
+requires-python = ">=3.13"
+dependencies = [
+    "flask",
+    "flask-login",
+    "flask-socketio",
+    "pyserial",
+    "hytek-parser",
+    "transitions",
+    "mutagen>=1.48.1",
+    "cryptography>=50.0.2",
+    "segno",
+    "numpy",
+]
+
+[project.scripts]
+meet-board = "CTS_Scoreboard:main"
+cts-scoreboard = "CTS_Scoreboard:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["."]
+only-include = ["run.py", 
+    "announce.py",
+    "CTS_Scoreboard.py",
+    "ap.py",
+    "hytek_event_loader.py",
+    "hytek_rec_parser.py",
+    "hytek_st2_parser.py",
+    "race_state_machine.py",
+    "race_book.py",
+    "app_paths.py",
+    "scb_loader.py",
+    "https_server.py",
+    "startlist_json.py",
+    "meet_board.py",
+    "updater.py",
+    "_version.py",
+    "blackout.py",
+    "cts_signal.py",
+    "music.py",
+    "music_mute.py",
+    "wiim.py",
+    "stream_chapters.py",
+    "console_log.py",
+    "video_timing.py",
+    "underwater.py",
+    "video_detect.py",
+    "wall_watch.py",
+    "obs_client.py",
+    "serial_monitor.py",
+    "team_logos.py",
+]
+
+[dependency-groups]
+dev = [
+    "pyinstaller>=6.22.3",
+    "pytest>=9.1.1",
+    "websockets>=17.1",
+]

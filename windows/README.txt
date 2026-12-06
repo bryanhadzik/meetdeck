@@ -25,7 +25,8 @@ Updates: Setup > Updates in MeetDeck installs new versions from GitHub with one 
 
 Experimental: Setup > Experimental turns on parts still being tried out at one pool - Meet-board
          (spectator TVs, scoreboard overlay, screens, video check), and with it Streaming and Music.
-         MeetDeck then downloads meet-board, starts it with MeetDeck and stops it on Quit.
+         meet-board is part of MeetDeck (and updates with it): MeetDeck starts it and stops it on Quit.
+         Its files (settings, music, video clips) are in Documents\MeetDeck\meet-board.
          Off (the default), they're hidden everywhere.
 
 Remove:  Settings > Apps > MeetDeck > Uninstall (or "Uninstall MeetDeck.exe" in the program folder).

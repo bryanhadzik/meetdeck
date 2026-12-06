@@ -1,0 +1,707 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Meet Board</title>
+<!--
+  Spectator meet board for the lobby TVs. Left: the heat in the water (live
+  from the CTS console). Right: the heat that swims next, from the loaded
+  start lists only - it keeps working if the console link drops.
+  Kiosk URL: http://<timing-pc>:5000/web/meetboard
+  No external fonts or CDNs: the pool network may have no internet.
+-->
+<style>
+  html, body { margin:0; height:100%; background:#000; overflow:hidden; }
+  body { display:flex; align-items:center; justify-content:center; cursor:none; }
+  .board {
+    container-type:inline-size;
+    width:min(100vw, 177.78vh); aspect-ratio:16/9;
+    position:relative; overflow:hidden; background:#0b1618; color:#fff;
+    font-family:"Segoe UI", "Helvetica Neue", Arial, sans-serif;
+    display:flex; flex-direction:column;
+  }
+  .mono { font-family:Consolas, "Cascadia Mono", "DejaVu Sans Mono", "Courier New", monospace; }
+
+  .bhead { height:13%; background:#0a6b7c; display:flex; align-items:center; padding:0 1.6cqw; gap:1.4cqw; flex:0 0 auto; }
+  .evno { font-size:3.1cqw; font-weight:800; letter-spacing:-.02em; line-height:1; }
+  .evname { font-size:1.6cqw; font-weight:600; color:#c6e7ec; line-height:1.15; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:55cqw; }
+  .spacer { flex:1; }
+  .heatof { font-size:2.3cqw; font-weight:700; color:#e3f4f7; letter-spacing:.06em; text-align:right; white-space:nowrap; }
+  .clock { font-size:3.4cqw; font-weight:600; line-height:1; font-variant-numeric:tabular-nums; text-align:right; min-width:14cqw; }
+
+  .bbody { flex:1; display:flex; min-height:0; }
+  /* 75 / 25: the heat in the water is the main event; up next is a sidebar */
+  .colL { width:75%; display:flex; flex-direction:column; min-width:0; }
+  .colR { width:25%; display:flex; flex-direction:column; min-width:0; background:#101f22; border-left:.25cqw solid #24393e; }
+  .colR .ctitle { border-top:.35cqw solid #d9a441; padding-top:.7cqw; flex-direction:column; align-items:stretch; gap:.2cqw; padding-left:1.2cqw; padding-right:1.2cqw; }
+
+  .ctitle { display:flex; align-items:baseline; gap:.9cqw; padding:.85cqw 1.6cqw .5cqw; }
+  .ctitle .lbl { font-size:1.05cqw; letter-spacing:.18em; color:#77979e; white-space:nowrap; flex:0 0 auto; }
+  .colR .ctitle .lbl { font-size:1.9cqw; font-weight:700; letter-spacing:.18em; color:#f0c96a; }
+  .ctitle .sub { font-size:1.05cqw; color:#6f9099; margin-left:auto; letter-spacing:.08em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
+  .colR .ctitle .sub { margin-left:0; font-size:1.5cqw; font-weight:600; color:#c6dade; letter-spacing:.04em; }
+  .colR .ctitle .sub2 { font-size:1.15cqw; color:#6f9099; letter-spacing:.06em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .sub.warn { color:#f0a36a; }
+
+  .rows { flex:1; display:flex; flex-direction:column; min-height:0; }
+  .row { flex:1; display:flex; align-items:center; gap:1cqw; padding:0 1.8cqw 0 0; min-height:0; position:relative; }
+  .row:nth-child(odd) { background:rgba(255,255,255,.035); }
+  .stripe { width:.9cqw; align-self:stretch; flex:0 0 auto; background:var(--tc, transparent); }
+  .ln { width:3cqw; text-align:center; font-size:2.3cqw; font-weight:600; color:#7d9aa1; flex:0 0 auto; }
+  .nm { flex:1; font-size:2.95cqw; font-weight:600; letter-spacing:-.01em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
+  .nm.empty { color:#3d575d; font-weight:400; }
+  /* Relays: team + letter on top, the four legs' last names underneath */
+  .nm.relay { display:flex; flex-direction:column; justify-content:center; line-height:1.08; align-self:stretch; }
+  .nm.relay .nm1 { font-size:2.45cqw; overflow:hidden; text-overflow:ellipsis; }
+  .nm .legs { font-size:1.5cqw; font-weight:500; opacity:.78; letter-spacing:0; overflow:hidden; text-overflow:ellipsis; }
+  /* In the water: relay name on the left, the four legs' last names in the
+     space before the team column, two over two in a small font */
+  .colL .nm.relay { flex-direction:row; align-items:center; justify-content:flex-start; gap:1.1cqw; }
+  .colL .nm.relay .nm1 { flex:0 0 auto; font-size:2.6cqw; max-width:45%; }
+  .colL .nm .legs { flex:1; min-width:0; display:grid; grid-template-columns:repeat(2, minmax(0, max-content));
+                    gap:.15cqw 1.4cqw; font-size:1.35cqw; line-height:1.15; opacity:.85; }
+  .colL .nm .legs span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  /* Line the relays up as columns: alignLeft() sets these from the widest
+     relay name / leg in the heat, so every row's legs start at the same x */
+  .colL .nm.relay .nm1 { width:var(--rn, auto); }
+  .colL .nm .legs { grid-template-columns:var(--lg1, minmax(0, max-content)) var(--lg2, minmax(0, max-content)); }
+  /* lane number tucked in toward the stripe: more room for names */
+  .colL .ln { width:2.2cqw; margin-right:-.3cqw; text-align:left; padding-left:.15cqw; }
+  .colL .colhead .h-sp.lnsp { width:1.9cqw; }
+  .tm { font-size:1.5cqw; font-weight:700; letter-spacing:.06em; flex:0 0 auto; width:8cqw; color:var(--tc, #7d9aa1);
+        white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .tmr { font-size:2.95cqw; font-variant-numeric:tabular-nums; text-align:right; width:13cqw; padding-right:.5cqw; flex:0 0 auto; color:#dfe9ea; }
+  .pl { font-size:2.3cqw; font-weight:700; text-align:center; width:3cqw; flex:0 0 auto; color:#7d9aa1; }
+  .row.lead .tmr, .row.lead .pl { color:#7fe0ab; }
+  .tmr.seedpre { font-size:1.9cqw; color:#7fe0ab; }
+  .style-light .tmr.seedpre { color:#127a3f; }
+  .colhead .h-tmr.seed { color:#7fe0ab; } .style-light .colhead .h-tmr.seed { color:#127a3f; }
+  .style-lanes .row.has-team .tmr.seedpre { color:var(--ink); opacity:.75; }
+  /* beat the seed time: seconds dropped, beside the finish time */
+  .drop { flex:0 0 auto; width:7cqw; text-align:right; font-size:1.45cqw; font-weight:700; color:#7fe0ab; font-variant-numeric:tabular-nums; }
+  .drop:empty { visibility:hidden; }
+
+  /* school logo on a white tile (logos are drawn for white), ringed in the team color */
+  .logo { flex:0 0 auto; height:82%; aspect-ratio:1/1; background:#fff; border-radius:.55cqw; padding:.22cqw;
+          box-sizing:border-box; display:flex; align-items:center; justify-content:center;
+          box-shadow:0 0 0 .16cqw var(--tc, rgba(255,255,255,.2)); }
+  .logo img { max-width:100%; max-height:100%; object-fit:contain; display:block; }
+  .logo.none { visibility:hidden; }
+  .tm.school { font-family:"Segoe UI", "Helvetica Neue", Arial, sans-serif; font-size:1.3cqw; font-weight:800;
+               letter-spacing:.02em; width:10cqw; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .colR .logo { height:76%; border-radius:.4cqw; padding:.15cqw; box-shadow:0 0 0 .1cqw var(--tc, rgba(255,255,255,.2)); }
+
+  /* column headings above the in-the-water lanes */
+  .colhead { display:flex; align-items:flex-end; gap:1cqw; padding:0 1.8cqw .25cqw 0; flex:0 0 auto;
+             font-size:.95cqw; letter-spacing:.16em; color:#6f9099; }
+  .colhead > div { flex:0 0 auto; }
+  .colhead .h-ln { width:.9cqw; } .colhead .h-sp { width:3cqw; }
+  .colhead .h-nm { flex:1; }
+  .colhead .h-tm { width:10cqw; } .colhead .h-tm.code { width:8cqw; }
+  .colhead .h-drop { width:7cqw; text-align:right; color:#7fe0ab; }
+  .colhead .h-tmr { width:13cqw; text-align:right; padding-right:.5cqw; }
+  .colhead .h-pl { width:3cqw; text-align:center; }
+  .style-light .colhead { color:#51666d; } .style-light .colhead .h-drop { color:#127a3f; }
+  .style-lanes .row.has-team .drop { color:var(--ink); }
+  .style-light .drop { color:#127a3f; }
+
+  .colR .row { gap:.6cqw; padding-right:1.1cqw; }
+  .colR .stripe { width:.55cqw; }
+  .colR .nm { font-size:1.55cqw; }
+  .colR .nm.relay .nm1 { font-size:1.25cqw; }
+  /* narrow sidebar: legs may wrap to a second line */
+  .colR .nm .legs { font-size:.85cqw; white-space:normal; line-height:1.12; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
+  .colR .nm .legs span + span::before { content:'\00a0\00b7\00a0'; }
+  .colR .ln { font-size:1.2cqw; width:1.9cqw; }
+  .colR .tm { font-size:.95cqw; width:4.2cqw; text-align:right; }
+  .colR .seed { font-size:1cqw; color:#6f9099; width:4.4cqw; text-align:right; flex:0 0 auto; }
+  .noseed .seed { display:none; }
+
+  .then { border-top:.2cqw solid #24393e; padding:.7cqw 1.2cqw; display:flex; align-items:baseline; gap:.6cqw; flex:0 0 auto; }
+  .then .lbl { font-size:.85cqw; letter-spacing:.16em; color:#5d7d84; }
+  .donor { order:99; flex:0 0 auto; display:flex; align-items:center; justify-content:center; gap:.45cqw;
+           border-top:.2cqw solid #24393e; padding:.5cqw 1cqw; font-size:.95cqw; color:#8fa9af; letter-spacing:.05em; }
+  .donor img { height:1.7cqw; width:auto; }
+  .donor b { color:#e3f4f7; font-weight:700; letter-spacing:.04em; font-size:1.15cqw; }
+  .style-light .donor { color:#51666d; border-top-color:#c9d4d7; }
+  .style-light .donor b { color:#10202a; }
+  .then .txt { font-size:1cqw; font-weight:600; color:#b7cace; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+
+  /* last season's state cut for the event in the water (Meet Files > State qualifying times) */
+  .ctitle .cut { font-size:1.15cqw; font-weight:700; letter-spacing:.06em; color:#f0c96a; white-space:nowrap; flex:0 1 auto; min-width:0; overflow:hidden; margin-left:1.2cqw; }
+  .ctitle .cut b { font-weight:800; color:#fff; margin-left:.35cqw; }
+  .ctitle .cut i { font-style:normal; color:#c9a85a; margin-left:.9cqw; }
+  .ctitle .cut .nowsep { margin-left:1.4cqw; padding-left:1.1cqw; border-left:.12cqw solid #5d7d84; }
+  .style-light .ctitle .cut { color:#8a5d00; } .style-light .ctitle .cut b { color:#10202a; } .style-light .ctitle .cut i { color:#8a5d00; }
+  .q { flex:0 0 auto; width:6.2cqw; display:flex; justify-content:flex-end; }
+  .q span { font-size:1.15cqw; font-weight:800; letter-spacing:.08em; background:#f0c96a; color:#1c1404;
+            border-radius:.4cqw; padding:.2cqw .55cqw; white-space:nowrap; }
+  .q span.rk { background:transparent; color:#9fc3cc; border:.12cqw solid #3d5a61; font-weight:700; }
+  .style-light .q span.rk { color:#2b4a52; border-color:#9fb3b8; }
+  .q span.sb { background:#2fbf71; color:#04210f; font-size:.9cqw; white-space:normal; text-align:center; line-height:1.05; width:min-content; }   /* SEASON / BEST on two lines: fits the column */
+  .colhead .h-q { width:6.2cqw; text-align:right; color:#f0c96a; }
+  .style-light .colhead .h-q { color:#8a5d00; }
+
+  .empty-panel { flex:1; display:flex; align-items:center; justify-content:center; color:#5d7d84; font-size:1.3cqw; text-align:center; padding:1.5cqw; }
+
+  /* ================= styles (Settings > Team Colors, or ?style=) ================= */
+
+  /* LANES: each occupied lane is filled with its team color */
+  .style-lanes .rows { gap:.35cqw; padding:.2cqw 0; }
+  .style-lanes .row:nth-child(odd) { background:transparent; }
+  .style-lanes .row.has-team { background:var(--tc); color:var(--ink); }
+  .style-lanes .row.has-team .ln,
+  .style-lanes .row.has-team .tm,
+  .style-lanes .row.has-team .tmr,
+  .style-lanes .row.has-team .pl,
+  .style-lanes .row.has-team .seed { color:var(--ink); }
+  .style-lanes .row.has-team .ln { background:rgba(0,0,0,.16); align-self:stretch; display:flex; align-items:center; justify-content:center; }
+  .style-lanes .row.lead .tmr, .style-lanes .row.lead .pl { color:var(--ink); }
+  .style-lanes .row.lead { box-shadow:inset 0 0 0 .3cqw #ffffff, 0 0 1.2cqw rgba(255,255,255,.35); }
+  .style-lanes .row.lead .pl::after { content:''; }
+  .style-lanes .stripe { display:none; }
+  .style-lanes .row:not(.has-team) { background:rgba(255,255,255,.03); }
+
+  /* POOL: blue water, lane ropes between rows, team shown as a chip */
+  .style-pool .board { background:linear-gradient(180deg,#0d4f7a 0%,#0a3d63 100%); }
+  .style-pool .colR { background:rgba(4,30,52,.55); border-left-color:#0b2e4a; }
+  .style-pool .row:nth-child(odd) { background:transparent; }
+  .style-pool .rows .row + .row::before {
+    content:''; position:absolute; left:0; right:0; top:-.2cqw; height:.4cqw;
+    background:repeating-linear-gradient(90deg,#e53935 0 1.6cqw,#ffffff 1.6cqw 3.2cqw,#1e5bd8 3.2cqw 4.8cqw,#ffffff 4.8cqw 6.4cqw);
+    opacity:.85; border-radius:.2cqw;
+  }
+  .style-pool .stripe { display:none; }
+  .style-pool .ln { color:#cfe6f5; }
+  .style-pool .tm { background:var(--tc); color:var(--ink); border-radius:.5cqw; text-align:center; padding:.25cqw 0; }
+  .style-pool .row:not(.has-team) .tm { background:transparent; }
+  .style-pool .ctitle .lbl, .style-pool .ctitle .sub { color:#bfe0f5; }
+  .style-pool .nm.empty { color:#3f7aa3; }
+
+  /* LIGHT: for bright rooms / glare. Team colors become chips so pale tints still read */
+  .style-light .board { background:#f4f6f7; color:#10202a; }
+  .style-light .bhead { background:#0a6b7c; color:#fff; }
+  .style-light .colR { background:#e6ecee; border-left-color:#c9d4d7; }
+  .style-light .row:nth-child(odd) { background:rgba(0,0,0,.04); }
+  /* SEASON BEST: the whole row glows green, the time goes green and bold */
+  .row.sbrow, .style-light .row.sbrow:nth-child(odd) { background:linear-gradient(90deg, rgba(47,191,113,.34), rgba(47,191,113,.12)); }
+  .row.sbrow { box-shadow:inset .45cqw 0 0 #2fbf71, inset 0 0 0 .12cqw rgba(47,191,113,.7); }   /* team-colour lanes keep their colour, with the green edge */
+  .row.sbrow .tmr { color:#7fe0ab; font-weight:800; }
+  .style-light .row.sbrow .tmr { color:#0f7a3c; }
+  .row.sbrow .q span.sb { box-shadow:0 0 .8cqw rgba(47,191,113,.8); }
+  .style-light .ln { color:#51666d; }
+  .style-light .nm.empty { color:#b3c1c5; }
+  .style-light .tmr { color:#10202a; }
+  .style-light .pl { color:#51666d; }
+  .style-light .row.lead .tmr, .style-light .row.lead .pl { color:#127a3f; }
+  .style-light .tm { background:var(--tc); color:var(--ink); border-radius:.5cqw; text-align:center; padding:.25cqw 0; }
+  .style-light .row:not(.has-team) .tm { background:transparent; }
+  .style-light .stripe { width:1.2cqw; }
+  .style-light .ctitle .lbl { color:#51666d; }
+  .style-light .colR .ctitle .lbl { color:#9a6b12; }
+  .style-light .ctitle .sub, .style-light .colR .ctitle .sub { color:#51666d; }
+  .style-light .then { border-top-color:#c9d4d7; } .style-light .then .txt { color:#10202a; }
+
+  /* team scores (only when the console sends them) sit in the header */
+  .bhead .sc { display:flex; align-items:center; gap:1.4cqw; margin-right:1.6cqw; }
+  .scitem { display:flex; align-items:center; gap:.5cqw; }
+  .scdot { width:1cqw; height:1cqw; flex:0 0 auto; }
+  .scab { font-size:1.15cqw; font-weight:600; color:#c6e7ec; letter-spacing:.05em; }
+  .scpt { font-size:1.7cqw; font-weight:700; font-variant-numeric:tabular-nums; }
+</style>
+</head>
+<body>
+<div class="board" id="bd">
+  <div class="bhead">
+    <div style="min-width:0">
+      <div class="evno" id="evno">MEET BOARD</div>
+      <div class="evname" id="evname"></div>
+    </div>
+    <div class="spacer"></div>
+    <div class="sc" id="scores"></div>
+    <div>
+      <div class="heatof mono" id="heatof"></div>
+      <div class="clock mono" id="clock"></div>
+    </div>
+  </div>
+
+  <div class="bbody">
+    <div class="colL">
+      <div class="ctitle"><span class="lbl mono">IN THE WATER</span><span class="cut mono" id="cutL"></span><span class="sub mono" id="subL"></span></div>
+      <div class="colhead mono" id="headL"></div>
+      <div class="rows" id="rowsL"></div>
+    </div>
+    <div class="colR" id="colR">
+      <div class="ctitle"><span class="lbl mono">UP NEXT</span><span class="sub mono" id="subR"></span><span class="sub2 mono" id="subR2"></span></div>
+      <div class="rows" id="rowsR"></div>
+      <div class="then" id="then"><span class="lbl mono">THEN</span><span class="txt" id="thenTxt"></span></div>
+      <div class="donor">TVs donated by <img src="{{ url_for('static', filename='azureity-mark.png') }}" alt=""><b>Azureity</b></div>
+    </div>
+  </div>
+</div>
+
+<script src="{{ url_for('static', filename='socket.io.4.8.3.min.js') }}"></script>
+<script src="{{ url_for('static', filename='screen-reload.js') }}"></script>
+<script src="{{ url_for('static', filename='warmup-slide.js') }}"></script>
+<script src="{{ url_for('static', filename='results-qr.js') }}"></script>
+<script src="{{ url_for('static', filename='break-slide.js') }}"></script>
+<script src="{{ url_for('static', filename='uw-clip.js') }}"></script>
+<script>
+(function(){
+"use strict";
+var TEAM_TAGS = {{ team_tags | tojson }};   // [[score_key, team_code], ...]
+var s = {};                                   // merged server state
+var COLOR = {};
+var colorKey = '';
+
+/* ---------- OKLab distance for the team-color collision rule ---------- */
+function lin(c){ c/=255; return c<=0.04045 ? c/12.92 : Math.pow((c+0.055)/1.055,2.4); }
+function oklab(hex){
+  var r=lin(parseInt(hex.slice(1,3),16)), g=lin(parseInt(hex.slice(3,5),16)), b=lin(parseInt(hex.slice(5,7),16));
+  var l=Math.cbrt(0.4122214708*r+0.5363325363*g+0.0514459929*b),
+      m=Math.cbrt(0.2119034982*r+0.6806995451*g+0.1073969566*b),
+      q=Math.cbrt(0.0883024619*r+0.2817188376*g+0.6299787005*b);
+  return [0.2104542553*l+0.7936177850*m-0.0040720468*q,
+          1.9779984951*l-2.4285922050*m+0.4505937099*q,
+          0.0259040371*l+0.7827717662*m-0.8086757660*q];
+}
+function dE(a,b){ var A=oklab(a),B=oklab(b); return 100*Math.hypot(A[0]-B[0],A[1]-B[1],A[2]-B[2]); }
+var MIN_SEP = 15;
+
+/* Home team keeps its primary. Any team too close to an already-assigned
+   color falls back to its alternate if that clears; otherwise the primary
+   stands and the abbreviation beside every stripe carries identity. */
+function assignColors(){
+  var tc = s.team_colors || {}, codes = (s.meet_teams || []).slice();
+  Object.keys(tc).forEach(function(c){ if(codes.indexOf(c) < 0) codes.push(c); });
+  var key = JSON.stringify([tc, codes, s.home_team]);
+  if (key === colorKey) return;
+  colorKey = key; COLOR = {};
+  var home = s.home_team;
+  if (home && codes.indexOf(home) > 0){ codes.splice(codes.indexOf(home),1); codes.unshift(home); }
+  var taken = [];
+  // Only teams actually in the meet compete for separation
+  var inMeet = {}; (s.meet_teams || []).forEach(function(c){ inMeet[c] = 1; });
+  codes.forEach(function(code){
+    var t = tc[code]; if(!t || !/^#[0-9a-f]{6}$/i.test(t.color||'')) return;
+    var pick = t.color;
+    if (inMeet[code]) {
+      var clash = taken.some(function(c){ return dE(c, t.color) < MIN_SEP; });
+      if (clash && /^#[0-9a-f]{6}$/i.test(t.alt||'')){
+        if (taken.every(function(c){ return dE(c, t.alt) >= MIN_SEP; })) pick = t.alt;
+      } else if (clash && t.auto){
+        // Nobody chose this color: take the palette entry farthest from everything assigned
+        var best = pick, bestD = -1;
+        (s.color_palette || []).forEach(function(c){
+          var d = Math.min.apply(null, taken.map(function(x){ return dE(x, c); }));
+          if (d > bestD){ bestD = d; best = c; }
+        });
+        pick = best;
+      }
+      taken.push(pick);
+    }
+    COLOR[code] = pick;
+  });
+}
+function colorOf(team){ return COLOR[team] || '#7d9aa1'; }
+// Dark or light text on a team-colored background, whichever reads better
+function inkOf(hex){
+  if (!/^#[0-9a-f]{6}$/i.test(hex || '')) return '#ffffff';
+  var L = 0.2126*lin(parseInt(hex.slice(1,3),16)) + 0.7152*lin(parseInt(hex.slice(3,5),16)) + 0.0722*lin(parseInt(hex.slice(5,7),16));
+  return (L + 0.05) / 0.05 > 1.05 / (L + 0.05) ? '#0b1618' : '#ffffff';
+}
+function paint(row, team){
+  if (!team) return;
+  var c = colorOf(team);
+  row.classList.add('has-team');
+  row.style.setProperty('--tc', c);
+  row.style.setProperty('--ink', inkOf(c));
+}
+
+var STYLES = ['classic', 'lanes', 'pool', 'light'];
+var URL_STYLE = (new URLSearchParams(location.search).get('style') || '').toLowerCase();
+function applyStyle(){
+  var st = STYLES.indexOf(URL_STYLE) >= 0 ? URL_STYLE : (s.board_style || 'classic');
+  if (STYLES.indexOf(st) < 0) st = 'classic';
+  var cls = 'style-' + st;
+  if (document.body.className !== cls) document.body.className = cls;
+}
+
+function logoCell(team){
+  var v = team && s.team_logos ? s.team_logos[team] : null;
+  var d = el('div', 'logo' + (v ? '' : ' none'));
+  if (v) { var im = el('img'); im.alt = ''; im.src = '/team_logo/' + encodeURIComponent(team) + '?v=' + v; d.appendChild(im); }
+  return d;
+}
+function anyLogos(){ return s.team_logos && Object.keys(s.team_logos).length > 0; }
+function schoolName(team){
+  var t = (s.team_colors || {})[team];
+  return (t && t.name ? t.name : team || '').toUpperCase();
+}
+// In the water: give every relay name, and each column of leg names, the width
+// of the widest one in the heat, so the columns line up row to row. The name
+// may take at most 45% of the name cell; anything past that still ellipsizes.
+function alignLeft(box){
+  var col = box.closest('.colL') || box, rows = box.querySelectorAll('.nm.relay');
+  ['--rn', '--lg1', '--lg2'].forEach(function(k){ col.style.removeProperty(k); });
+  if (!rows.length) return;
+  var rn = 0, c1 = 0, c2 = 0, cell = 0;
+  rows.forEach(function(r){
+    var n = r.querySelector('.nm1');
+    if (n) rn = Math.max(rn, n.scrollWidth);
+    cell = Math.max(cell, r.clientWidth);
+    r.querySelectorAll('.legs span').forEach(function(sp, i){
+      if (i % 2) c2 = Math.max(c2, sp.scrollWidth); else c1 = Math.max(c1, sp.scrollWidth);
+    });
+  });
+  if (!cell) return;
+  var nameW = Math.min(rn + 2, cell * 0.45);
+  col.style.setProperty('--rn', nameW + 'px');
+  // what is left after the name and the gaps goes to the legs, shared in proportion
+  var gap = parseFloat(getComputedStyle(rows[0]).columnGap) || 0;
+  var lg = rows[0].querySelector('.legs'), lgGap = lg ? parseFloat(getComputedStyle(lg).columnGap) || 0 : 0;
+  var room = cell - nameW - gap - lgGap - 2;
+  if (c1 + c2 > room) {                // short column keeps its width, the long one gets the rest
+    var half = room / 2;
+    if (c1 <= half) c2 = room - c1; else if (c2 <= half) c1 = room - c2; else { c1 = half; c2 = half; }
+  }
+  col.style.setProperty('--lg1', Math.max(0, Math.floor(c1) + 1) + 'px');
+  col.style.setProperty('--lg2', Math.max(0, Math.floor(c2) + 1) + 'px');
+}
+window.addEventListener('resize', function(){ var b = document.getElementById('rowsL'); if (b) alignLeft(b); });
+// Name cell; relays get their legs' last names on a second, smaller line
+function nameCell(name, team, legs){
+  legs = (legs || []).filter(function(x){ return trim(x); });
+  if (!legs.length) return el('div', 'nm' + (name ? '' : ' empty'), name || (team ? '' : '\u2014'));
+  var d = el('div', 'nm relay');
+  d.appendChild(el('div', 'nm1', name));
+  var lg = el('div', 'legs');
+  legs.forEach(function(x){ lg.appendChild(el('span', '', x)); });
+  d.appendChild(lg);
+  return d;
+}
+// "Beat the seed": finished time under the entry seed time -> seconds dropped
+function secs(v){
+  var m = String(v == null ? '' : v).trim().match(/^(?:(\d+):)?(\d+(?:\.\d+)?)$/);
+  return m ? (m[1] ? +m[1] * 60 : 0) + parseFloat(m[2]) : NaN;
+}
+function dropOf(time, seed){
+  if (s.show_pr_tags === false) return '';
+  var t = secs(time), sd = Number(seed);
+  if (!(t > 0) || !(sd > 0) || t >= sd) return '';
+  return '\u2212' + (sd - t).toFixed(2);
+}
+function el(tag, cls, txt){ var e=document.createElement(tag); if(cls) e.className=cls; if(txt!=null) e.textContent=txt; return e; }
+function trim(v){ return (v == null ? '' : String(v)).trim(); }
+function fmtSeed(v){
+  if (v === '' || v == null) return '';
+  var t = Number(v); if (!isFinite(t) || t <= 0) return String(v);
+  var m = Math.floor(t/60), sec = t - m*60;
+  return m ? m + ':' + (sec < 10 ? '0' : '') + sec.toFixed(2) : sec.toFixed(2);
+}
+function numLanes(){
+  // Configured pool width, stretched if either heat has swimmers past it
+  var n = parseInt(s.num_lanes || {{ num_lanes }}, 10) || 8;
+  for (var i = 10; i > n; i--) if (trim(s['lane_name'+i]) || trim(s['lane_team'+i])) { n = i; break; }
+  (s.next_lanes || []).forEach(function(l){ if ((l.name || l.team) && l.lane > n) n = l.lane; });
+  return Math.max(1, Math.min(10, n));
+}
+
+function renderHeader(){
+  var ev = trim(s.current_event), ht = trim(s.current_heat);
+  var hasEvent = ev && ev !== '0';
+  // No event yet: the header carries the meet name (there's no footer any more)
+  document.getElementById('evno').textContent = hasEvent ? 'EVENT ' + ev : (trim(s.meet_title) || {{ meet_title | tojson }} || 'MEET BOARD');
+  document.getElementById('evname').textContent = hasEvent ? trim(s.event_name).toUpperCase() : '';
+  var hc = parseInt(s.heat_count, 10) || 0;
+  document.getElementById('heatof').textContent = hasEvent && ht ? 'HEAT ' + ht + (hc ? ' OF ' + hc : '') : '';
+  document.getElementById('clock').textContent = trim(s.running_time);
+}
+
+function stateLabel(){
+  var st = s.race_state || '';
+  if (holding) return 'RESULTS';
+  if (B.racing) return 'RACING';
+  if (st === 'Running') return 'RACING';
+  if (st === 'Finished') return 'RESULTS';
+  if (/PreRace$/.test(st)) return 'ON THE BLOCKS';
+  return '';
+}
+
+// Last season's state cut for this event, per classification of the teams
+// in the water: {label, items:[{cls, sex, time, seconds}], team_class:{code: cls}}
+function stateCut(){ var c = s.state_cut; return c && c.items && c.items.length ? c : null; }
+function renderCut(){
+  var c = stateCut(), box = document.getElementById('cutL'); box.textContent = '';
+  var now = (s.state_now || []).filter(function(x){ return x && x.line; });
+  if (!c && now.length){            // no last-season cut configured: this season's line alone
+    box.appendChild(document.createTextNode('EST. STATE QUALIFYING TIME'));   // this season's 32nd (relays 20th) in the class, utahswimcoach.com
+    now.forEach(function(x){ if (now.length > 1) box.appendChild(el('i', '', x.cls)); box.appendChild(el('b', '', fmtSecs(x.line))); });
+    fitCut(box);
+    return;
+  }
+  if (!c) return;
+  box.appendChild(document.createTextNode('LAST SEASON STATE QUALIFYING TIME'));
+  var classes = {}, sexes = {};
+  c.items.forEach(function(it){ classes[it.cls] = 1; sexes[it.sex] = 1; });
+  var multiC = Object.keys(classes).length > 1, multiS = Object.keys(sexes).length > 1;
+  c.items.forEach(function(it){
+    var tag = [multiC ? it.cls : '', multiS ? (it.sex || '').toUpperCase() : ''].filter(Boolean).join(' ');
+    if (tag) box.appendChild(el('i', '', tag));
+    box.appendChild(el('b', '', it.time));
+  });
+  // this season so far: the #32 time (#20 relays) in each class = who'd go to state today
+  if (now.length){
+    box.appendChild(el('span', 'nowsep', 'THIS SEASON'));
+    now.forEach(function(x){ if (multiC || now.length > 1) box.appendChild(el('i', '', x.cls)); box.appendChild(el('b', '', fmtSecs(x.line))); });
+  }
+  fitCut(box);
+}
+// The cut line has to fit beside IN THE WATER and the race state: shrink the type until it does
+// (down to 60%), so a third classification or a long relay time never gets cut off.
+function fitCut(box){
+  box.style.fontSize = '';
+  if (!box.firstChild) return;
+  var base = parseFloat(getComputedStyle(box).fontSize), f = base;
+  while (box.scrollWidth > box.clientWidth + 1 && f > base * 0.6){ f -= base * 0.04; box.style.fontSize = f + 'px'; }
+}
+function fmtSecs(v){ v = Math.round(Number(v) * 100) / 100; var m = Math.floor(v / 60), x = v - m * 60; return m ? m + ':' + (x < 10 ? '0' : '') + x.toFixed(2) : v.toFixed(2); }
+function renderCurrent(){
+  renderCut();
+  var box = document.getElementById('rowsL'); box.textContent = '';
+  var sub = document.getElementById('subL');
+  sub.textContent = connected ? stateLabel() : 'RECONNECTING';
+  sub.className = 'sub mono' + (connected ? '' : ' warn');
+  var n = numLanes(), logos = anyLogos(), anyTime = false;
+  // first pass: what each lane shows, so the STATE / DROP columns only take
+  // room (from the names) when something is in them
+  var lanes = [], drops = false, states = false;
+  laneView().slice(0, n).forEach(function(L){
+    L.dr = L.fin ? dropOf(L.t, s['lane_seed_time'+L.i]) : '';
+    L.st = false;   // the cut is shown in the header only, never tagged on a lane
+    // this season's class rank on the blocks; SEASON BEST once a finish beats it (utahswimcoach.com)
+    var u = s['lane_usc'+L.i], lpre = !L.t && !L.running && !B.racing && !holding && /PreRace$/.test(s.race_state || '');
+    L.q = ''; L.qc = '';
+    if (u && u.rank){
+      var ft = secs(L.t);
+      if (L.fin && ft > 0 && u.sb && ft < u.sb && s.show_pr_tags !== false){ L.q = 'SEASON BEST'; L.qc = 'sb'; }
+      else if (lpre){ L.q = u.cls + ' #' + u.rank; L.qc = 'rk'; }
+    }
+    if (L.q) states = true;
+    if (L.dr) drops = true;
+    if (L.t) anyTime = true;
+    lanes.push(L);
+  });
+  lanes.forEach(function(L){
+    var r = el('div', 'row' + (L.place === '1' && L.fin ? ' lead' : '') + (L.qc === 'sb' ? ' sbrow' : ''));
+    paint(r, L.team);
+    r.appendChild(el('div','stripe'));
+    r.appendChild(el('div','ln mono', String(L.i)));
+    if (logos) r.appendChild(logoCell(L.team));
+    r.appendChild(nameCell(L.name, L.team, s['lane_legs'+L.i]));
+    r.appendChild(logos ? el('div','tm school', L.team ? schoolName(L.team) : '') : el('div','tm mono', L.team));
+    if (states){
+      var q = el('div','q mono');
+      if (L.st) q.appendChild(el('span', '', 'STATE'));
+      else if (L.q) q.appendChild(el('span', L.qc, L.q));
+      r.appendChild(q);
+    }
+    if (drops) r.appendChild(el('div','drop mono', L.dr));
+    // On the blocks: show the entry seed where the finish time will go
+    var pre = !L.t && !L.running && !B.racing && !holding && /PreRace$/.test(s.race_state || '');
+    var sd = pre ? fmtSeed(s['lane_seed_time'+L.i]) : '';
+    r.appendChild(el('div','tmr mono' + (sd ? ' seedpre' : ''), L.t || sd));
+    r.appendChild(el('div','pl mono', L.fin ? L.place : ''));
+    box.appendChild(r);
+  });
+  alignLeft(box);
+  // Column headings: DROP = seconds under the seed time
+  var h = document.getElementById('headL'); h.textContent = '';
+  var pre = !B.racing && !holding && /PreRace$/.test(s.race_state || '');
+  h.appendChild(el('div','h-ln')); h.appendChild(el('div','h-sp lnsp'));
+  if (logos) { var lg = el('div','h-sp'); lg.style.width = '3.4cqw'; h.appendChild(lg); }
+  h.appendChild(el('div','h-nm', ''));
+  h.appendChild(el('div','h-tm' + (logos ? '' : ' code'), 'TEAM'));
+  if (states) h.appendChild(el('div','h-q', pre ? 'STATE RANK' : ''));
+  if (drops) h.appendChild(el('div','h-drop', 'DROP'));
+  h.appendChild(el('div','h-tmr' + (!anyTime && pre ? ' seed' : ''), anyTime ? 'TIME' : (pre ? 'SEED' : '')));
+  h.appendChild(el('div','h-pl', anyTime ? 'PL' : ''));
+}
+
+function renderNext(){
+  var col = document.getElementById('colR');
+  var box = document.getElementById('rowsR'); box.textContent = '';
+  var lanes = s.next_lanes || [];
+  var subR = document.getElementById('subR');
+  if (!lanes.length){
+    subR.textContent = ''; document.getElementById('subR2').textContent = '';
+    var msg = s.schedule_has_names === false || !s.meet_teams || !s.meet_teams.length
+      ? 'Waiting for start lists'
+      : (s.current_in_schedule === false ? 'Event ' + trim(s.current_event) + ' is not in the loaded start lists'
+                                         : 'Last heat of the session');
+    box.appendChild(el('div','empty-panel', msg));
+    document.getElementById('then').style.display = 'none';
+    return;
+  }
+  var nhc = parseInt(s.next_heat_count, 10) || 0;
+  var sameEvent = String(s.next_event) === trim(s.current_event);
+  subR.textContent = 'EVENT ' + s.next_event + ' · HEAT ' + s.next_heat + (nhc ? ' OF ' + nhc : '');
+  // New event coming: name it, since the header still shows the current one
+  document.getElementById('subR2').textContent = sameEvent ? '' : trim(s.next_event_name).toUpperCase();
+  // No seed times here: swimmer names get the room (seeds show in the main
+  // area once the heat is on the blocks)
+  var n = numLanes();
+  lanes.slice(0, n).forEach(function(l){
+    var r = el('div','row');
+    paint(r, l.team);
+    r.appendChild(el('div','stripe'));
+    r.appendChild(el('div','ln mono', String(l.lane)));
+    var lg = anyLogos();
+    if (lg) r.appendChild(logoCell(l.team));
+    r.appendChild(nameCell(l.name, l.team, l.legs));
+    // with logos the tile identifies the school; the code only where a team has no logo
+    if (!lg || !(s.team_logos || {})[l.team]) r.appendChild(el('div','tm mono', l.team || ''));
+    box.appendChild(r);
+  });
+  var then = document.getElementById('then');
+  if (s.then_event !== '' && s.then_event != null){
+    then.style.display = '';
+    document.getElementById('thenTxt').textContent =
+      'EV ' + s.then_event + ' · HEAT ' + s.then_heat +
+      (String(s.then_event) !== String(s.next_event) ? ' · ' + trim(s.then_event_name).toUpperCase() : '');
+  } else {
+    then.style.display = 'none';
+  }
+}
+
+function renderScores(){
+  var sc = document.getElementById('scores'); sc.textContent = '';
+  TEAM_TAGS.forEach(function(pair){
+    var pts = trim(s[pair[0]]), code = pair[1];
+    if (!pts || !code) return;
+    var it = el('div','scitem');
+    var d = el('div','scdot'); d.style.background = colorOf(code); it.appendChild(d);
+    it.appendChild(el('div','scab mono', code));
+    it.appendChild(el('div','scpt mono', pts));
+    sc.appendChild(it);
+  });
+}
+
+function fitNames(){
+  var cells = document.querySelectorAll('.nm:not(.relay), .nm.relay .nm1, .colL .tm');
+  for (var i = 0; i < cells.length; i++){
+    var c = cells[i]; c.style.fontSize = '';
+    if (c.scrollWidth <= c.clientWidth) continue;
+    var base = parseFloat(getComputedStyle(c).fontSize), f = base;
+    while (c.scrollWidth > c.clientWidth && f > base * 0.6){ f -= base * 0.03; c.style.fontSize = f + 'px'; }
+  }
+}
+window.addEventListener('resize', function(){ fitNames(); });
+
+// ---- race on / over / results held ----
+// The server keeps the race book (race_book.py) so every screen agrees and a
+// refresh keeps the results up: B = {racing, last: {lane: time}, hold}.
+// hold = the finished heat's results ({current_event, ..., heat_key, lanes:
+// {lane: {lane_name, lane_team, lane_legs, time, place}}}), kept until the
+// next race actually starts.
+var B = {racing: false, last: {}, hold: null}, holdUntil = 0, holding = false;
+function heatKey(o){ return trim(o.current_event) + '/' + trim(o.current_heat); }
+function heldLane(i){ return (B.hold && B.hold.lanes && B.hold.lanes[String(i)]) || null; }
+// What each lane shows right now: [{i, name, team, running, t, fin, place}]
+function laneView(){
+  var out = [], i;
+  if (holding){
+    for (i = 1; i <= 10; i++){
+      var h = heldLane(i);
+      // names come from the held heat (s is swapped to it while holding)
+      out.push({i: i, name: trim(s['lane_name'+i]), team: trim(s['lane_team'+i]), running: false,
+                t: h && h.time ? h.time : '', fin: !!(h && h.time), place: h && h.time ? h.place : ''});
+    }
+    return out;
+  }
+  for (i = 1; i <= 10; i++){
+    // racing: each lane's last touch (it stays up when the lane flips back to running);
+    // a lane the console has placed has finished - its place shows right away
+    var pl = B.racing && B.place ? (B.place[String(i)] || '') : '', lt = B.racing ? (B.last[String(i)] || '') : '';
+    out.push({i: i, name: trim(s['lane_name'+i]), team: trim(s['lane_team'+i]), running: !!s['lane_running'+i] && !pl,
+              t: lt, fin: !!(pl && lt), place: pl && lt ? pl : ''});
+  }
+  return out;
+}
+
+// While holding, the header and UP NEXT describe the held heat and the heat
+// now on the blocks
+function boardView(){
+  holding = !!B.hold && !B.racing && Date.now() < holdUntil;
+  if (!holding) return s;
+  var v = {}, k, i;
+  for (k in s) v[k] = s[k];
+  ['current_event', 'current_heat', 'heat_count', 'event_name', 'event_distance', 'event_is_relay']
+    .forEach(function(k){ v[k] = B.hold[k]; });
+  for (i = 1; i <= 10; i++){
+    var h = heldLane(i) || {};
+    v['lane_name'+i] = h.lane_name || ''; v['lane_team'+i] = h.lane_team || '';
+    v['lane_legs'+i] = h.lane_legs || []; v['lane_seed_time'+i] = h.lane_seed_time || ''; v['lane_usc'+i] = h.lane_usc || null;
+  }
+  var sameHeat = B.hold.heat_key === heatKey(s);
+  if (sameHeat){
+    // still on the finished heat (clock reset, event not moved yet): keep its names
+    for (i = 1; i <= 10; i++){ v['lane_name'+i] = s['lane_name'+i]; v['lane_team'+i] = s['lane_team'+i]; v['lane_legs'+i] = s['lane_legs'+i]; v['lane_seed_time'+i] = s['lane_seed_time'+i]; v['lane_usc'+i] = s['lane_usc'+i]; }
+    return v;
+  }
+  var n = Math.max(1, Math.min(10, parseInt(s.num_lanes, 10) || 8)), lanes = [];
+  for (i = 1; i <= 10; i++){
+    var nm = trim(s['lane_name'+i]), tm = trim(s['lane_team'+i]);
+    if (i <= n || nm || tm) lanes.push({lane: i, name: nm, team: tm, legs: s['lane_legs'+i] || []});
+  }
+  v.next_lanes = lanes;
+  v.next_event = trim(s.current_event); v.next_heat = trim(s.current_heat);
+  v.next_heat_count = s.heat_count; v.next_event_name = s.event_name;
+  v.then_event = s.next_event; v.then_heat = s.next_heat; v.then_event_name = s.next_event_name;
+  v.current_in_schedule = true;
+  return v;
+}
+
+var pending = false;
+function render(){
+  if (pending) return; pending = true;
+  requestAnimationFrame(function(){
+    pending = false;
+    var real = s;
+    var v = boardView();
+    s = v;
+    try { applyStyle(); assignColors(); renderHeader(); renderCurrent(); renderNext(); renderScores(); fitNames(); }
+    finally { s = real; }
+  });
+}
+
+var connected = false;
+var socket = io.connect(location.protocol + '//' + location.host + '/scoreboard');
+    if (window.mbAutoReload) window.mbAutoReload(socket);
+    if (window.mbBlackout) window.mbBlackout(socket);
+    if (window.mbNotice) window.mbNotice(socket);
+    if (window.mbBreakSlide) window.mbBreakSlide(socket);
+    if (window.mbUwClip) window.mbUwClip(socket);
+    if (window.mbWarmupSlide) window.mbWarmupSlide(socket, {mode: 'full'});
+    if (window.mbResultsQr) window.mbResultsQr({busy: function () { return B.racing || s.race_state === 'Running' || holding; }, dock: document.getElementById('colR')});
+socket.on('connect', function(){ connected = true; render(); });
+socket.on('disconnect', function(){ connected = false; render(); });
+socket.on('update_scoreboard', function(u){
+  for (var k in u) s[k] = u[k];
+  render();
+});
+socket.on('board_race', function(d){
+  B = d || {racing: false, last: {}, place: {}, hold: null};
+  if (!B.last) B.last = {};
+  if (!B.place) B.place = {};
+  holdUntil = B.hold ? Date.now() + 1000 * (B.expires_in == null ? 1200 : B.expires_in) : 0;
+  render();
+});
+render();
+
+// socket.io reconnects on its own; never reload (a failed reload leaves an error page on the TV).
+})();
+</script>
+</body>
+</html>

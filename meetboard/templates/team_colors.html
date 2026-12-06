@@ -1,0 +1,166 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>meet-board: Team Colors</title>
+{% include '_admin_style.html' %}
+</head><body>{% set active = "colors" %}{% include "_nav.html" %}<div class="wrap">
+<h1>Meet board &amp; team colors</h1>
+<p class="lead">Colors used on the spectator meet board. Teams in the loaded meet are listed first; anything marked
+<span class="tag">auto</span> got a placeholder color because nobody has set one yet. The team abbreviation is always
+shown beside the color, so two similar colors are never ambiguous.</p>
+<p><a href="/web/meetboard" target="_blank">Open meet board</a></p>
+{% if msg %}<div class="card" style="border-left:4px solid #d9a441">{{ msg }}</div>{% endif %}
+
+<div class="card">
+  <strong>School logos</strong>
+  <p style="margin:4px 0 8px;color:var(--dim);font-size:13px">Shown on a white tile beside each swimmer on the meet board and
+  stream overlay. Pick one or more images (PNG, JPG, WebP, GIF or SVG; square works best), then type the team code each one
+  is for &mdash; the file can be named anything. Files already named by code (<span class="mono">TOOEL.png</span>) fill in
+  by themselves; a .zip of files named that way works too. Stored in the <span class="mono">logos</span> folder next to meet-board.exe.</p>
+  <form method="POST" action="/team_logos/upload" enctype="multipart/form-data" style="margin:0" id="logoForm">
+    <input type="file" name="logos" id="logoFiles" multiple accept=".png,.jpg,.jpeg,.webp,.gif,.svg,.zip">
+    <span style="color:var(--dim);font-size:13px">{{ logos|length }} logo(s) loaded</span>
+    <table id="logoRename" style="display:none;margin:10px 0 6px">
+      <thead><tr><th></th><th>File</th><th>Save as team code</th></tr></thead><tbody></tbody>
+    </table>
+    <datalist id="logoCodes">{% for code in order %}<option value="{{ code }}">{{ colors[code].name }}</option>{% endfor %}</datalist>
+    <button class="btn" type="submit" id="logoGo" style="display:none">Upload logos</button>
+    <span id="logoMsg" style="color:#a3282d;font-size:13px;font-weight:600"></span>
+  </form>
+  <script>
+  (function(){
+    var files = document.getElementById('logoFiles'), tbl = document.getElementById('logoRename');
+    var body = tbl.querySelector('tbody'), go = document.getElementById('logoGo'), msg = document.getElementById('logoMsg');
+    var CODE = /^[A-Z0-9]{1,8}$/;
+    function guess(name){ var b = name.replace(/\.[^.]+$/, '').trim().toUpperCase(); return CODE.test(b) ? b : ''; }
+    files.addEventListener('change', function(){
+      body.textContent = ''; msg.textContent = '';
+      [].forEach.call(files.files, function(f){
+        var tr = document.createElement('tr'), zip = /\.zip$/i.test(f.name);
+        var td = document.createElement('td');
+        if (!zip){ var im = document.createElement('img'); im.src = URL.createObjectURL(f);
+          im.style.cssText = 'width:40px;height:40px;object-fit:contain;background:#fff;border-radius:6px;padding:2px;display:block;border:1px solid #d3dcde';
+          td.appendChild(im); }
+        tr.appendChild(td);
+        var tn = document.createElement('td'); tn.textContent = f.name; tn.style.fontSize = '13px'; tr.appendChild(tn);
+        var tc = document.createElement('td'), inp = document.createElement('input');
+        inp.name = 'logo_code'; inp.className = 'mono'; inp.style.width = '110px'; inp.maxLength = 8;
+        if (zip){ inp.type = 'hidden'; tc.appendChild(document.createTextNode('codes from the file names inside')); }
+        else { inp.setAttribute('list', 'logoCodes'); inp.placeholder = 'e.g. TIMP'; inp.value = guess(f.name);
+               inp.oninput = function(){ inp.value = inp.value.toUpperCase().replace(/[^A-Z0-9]/g, ''); }; }
+        tc.appendChild(inp); tr.appendChild(tc); body.appendChild(tr);
+      });
+      var any = files.files.length > 0;
+      tbl.style.display = any ? '' : 'none'; go.style.display = any ? '' : 'none';
+      var first = body.querySelector('input:not([type=hidden])'); if (first && !first.value) first.focus();
+    });
+    document.getElementById('logoForm').addEventListener('submit', function(e){
+      var bad = [].filter.call(body.querySelectorAll('input:not([type=hidden])'), function(i){ return !CODE.test(i.value); });
+      if (bad.length){ e.preventDefault(); msg.textContent = 'Type a team code for every logo (letters/numbers, up to 8).'; bad[0].focus(); }
+    });
+  })();
+  </script>
+</div>
+
+<input type="file" id="rowLogo" accept=".png,.jpg,.jpeg,.webp,.gif,.svg" style="display:none">
+<script>
+// "logo…" on a team row: pick an image and it is saved as that team's logo,
+// whatever the file is called
+(function(){
+  var inp = document.getElementById('rowLogo'), code = '';
+  window.pickLogo = function(c){ code = c; inp.value = ''; inp.click(); };
+  inp.addEventListener('change', function(){
+    if (!inp.files.length || !code) return;
+    var fd = new FormData(); fd.append('logos', inp.files[0]); fd.append('logo_code', code);
+    fetch('/team_logos/upload', {method:'POST', body: fd, redirect:'follow'})
+      .then(function(r){ location.href = r.url && r.url.indexOf('/team_colors') >= 0 ? r.url : '/team_colors'; })
+      .catch(function(){ alert('Could not upload the logo'); });
+  });
+})();
+</script>
+
+<div class="card">
+  <strong>Team names (scores)</strong>
+  <p style="margin:4px 0 8px;color:var(--dim);font-size:13px">The teams whose scores show on the scoreboard and meet board header,
+  in the console's score order. Clear a name to hide that team's score.</p>
+  {% for key, label, name, tag in score_teams %}
+  <form method="POST" action="/settings" style="display:flex;gap:8px;align-items:center;margin:4px 0">
+    <input type="hidden" name="return_to" value="/team_colors">
+    <span style="width:7ch;font-weight:600">{{ label }}</span>
+    <input type="text" name="{{ key }}" value="{{ name }}" maxlength="15" placeholder="Team name" style="width:20ch">
+    <input type="text" name="{{ key }}_tag" value="{{ tag }}" maxlength="5" placeholder="CODE" class="mono" style="width:8ch">
+    <button class="btn" type="submit">Save</button>
+    <button class="btn" type="submit" onclick="this.form.{{ key }}.value='';this.form.{{ key }}_tag.value='';">Clear</button>
+  </form>
+  {% endfor %}
+</div>
+
+<form method="POST">
+<div class="card">
+  <strong>Board style</strong>
+  <div style="margin:6px 0 4px">
+  {% for key, desc in board_styles.items() %}
+    <label style="display:block;margin:3px 0"><input type="radio" name="board_style" value="{{ key }}" {% if key == board_style %}checked{% endif %}>
+      {{ desc }} &middot; <a href="/web/meetboard?style={{ key }}" target="_blank">preview</a></label>
+  {% endfor %}
+  </div>
+  <span style="color:var(--dim);font-size:13px">Every TV switches when you save. To give one TV a different look, point it at
+  <span class="mono">/web/meetboard?style=lanes</span> (or classic, pool, light).</span>
+</div>
+<div class="card">
+  <label><strong>Home team</strong> (keeps its primary color when two teams clash):
+  <input type="text" name="board_home_team" value="{{ home_team }}" style="width:120px" class="mono"></label>
+</div>
+<div class="card">
+<table>
+  <thead><tr><th>Logo</th><th>Code</th><th>School</th><th>Also known as</th><th>Primary</th><th>Alternate</th><th>Preview</th><th></th></tr></thead>
+  <tbody>
+  {% for code in order %}{% set c = colors[code] %}
+  {% if c.alias_of %}
+  <tr style="opacity:.75">
+    <td>{% if code in logos %}<img src="/team_logo/{{ code }}?v={{ logos[code] }}" alt="" style="width:40px;height:40px;object-fit:contain;background:#fff;border-radius:6px;padding:2px;display:block">{% endif %}</td>
+    <td class="mono"><strong>{{ code }}</strong> {% if code in in_meet %}<span class="tag">in meet</span>{% endif %}</td>
+    <td colspan="6">Same school as <strong class="mono">{{ c.alias_of }}</strong> ({{ c.name }}) &mdash; uses its colors and logo. Edit the {{ c.alias_of }} row.</td>
+  </tr>
+  {% else %}
+  <tr>
+    <td>{% if code in logos %}<img src="/team_logo/{{ code }}?v={{ logos[code] }}" alt="" style="width:40px;height:40px;object-fit:contain;background:#fff;border-radius:6px;padding:2px;display:block">
+        {% else %}<span style="color:var(--dim);font-size:12px">none</span>{% endif %}
+        <div style="display:flex;gap:3px;margin-top:3px">
+        <button class="btn" type="button" style="font-size:11px;padding:1px 6px" onclick="pickLogo('{{ code }}')"
+                title="Choose an image file for {{ code }}">{{ 'change' if code in logos else 'logo…' }}</button>
+        {% if code in logos %}<button class="btn" type="submit" formaction="/team_logos/delete" name="logo_code" value="{{ code }}" style="font-size:11px;padding:1px 6px" onclick="return confirm('Remove the {{ code }} logo?')">remove</button>{% endif %}
+        </div></td>
+    <td class="mono"><input type="hidden" name="code" value="{{ code }}"><strong>{{ code }}</strong>
+      {% if code in in_meet %}<span class="tag">in meet</span>{% endif %}
+      {% if c.auto %}<span class="tag">auto</span>{% endif %}</td>
+    <td><input type="text" name="name_{{ code }}" value="{{ c.name }}"></td>
+    <td><input type="text" name="aliases_{{ code }}" value="{{ (c.aliases or [])|join(', ') }}" placeholder="other codes" class="mono" style="width:110px"
+         title="Other team codes Meet Manager uses for this school, e.g. SHS, STAN"></td>
+    <td><input type="color" name="color_{{ code }}" value="{{ c.color or '#7d9aa1' }}" oninput="pv(this)"></td>
+    <td><input type="color" name="alt_{{ code }}" value="{{ c.alt or '#9aa6ab' }}">
+        <label style="font-size:12px"><input type="checkbox" name="noalt_{{ code }}" {% if not c.alt %}checked{% endif %}> none</label></td>
+    <td><span class="swatch-preview" id="pv_{{ code }}"><i style="background:{{ c.color }}"></i><span style="color:{{ c.color }}" class="mono">{{ code }}</span> Swimmer</span></td>
+    <td><label style="font-size:12px"><input type="checkbox" name="reset_{{ code }}"> reset</label></td>
+  </tr>
+  {% endif %}
+  {% endfor %}
+  <tr>
+    <td></td>
+    <td><input type="text" name="new_code" placeholder="Add code" class="mono" style="width:90px"></td>
+    <td colspan="6"><input type="color" name="new_color" value="#7d9aa1"> <span style="color:var(--dim);font-size:13px">Add a team code that isn't in the list yet</span></td>
+  </tr>
+  </tbody>
+</table>
+</div>
+<button class="btn primary" type="submit">Save colors</button>
+<p style="color:var(--dim);font-size:13px;margin-top:14px"><strong>Same school, different code:</strong> Meet Manager codes
+change from meet to meet (Stansbury is SHS in one file, STAN in another). List the other codes under <em>Also known as</em>
+and they share this school's colors and logo. A code in a .hy3 whose school name matches one here is linked automatically.</p>
+<p style="color:var(--dim);font-size:13px">Tip: pick a lighter tint of dark school colors (navy, black) &mdash;
+the board background is near-black. "reset" drops your override and goes back to the built-in or auto color.</p>
+</form>
+<script>
+function pv(inp){ var code = inp.name.slice(6); var el = document.getElementById('pv_' + code);
+  if (!el) return; el.querySelector('i').style.background = inp.value; el.querySelector('span').style.color = inp.value; }
+</script>
+</div></body></html>

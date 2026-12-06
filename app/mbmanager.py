@@ -1,26 +1,28 @@
 """meet-board on this PC, run by MeetDeck (Setup > Experimental > Meet-board).
 
-MeetDeck.exe is the one program people start: when Meet-board is turned on it also starts meet-board.exe (and stops
-it on Quit). A new install downloads meet-board.exe from its GitHub releases into <MeetDeck folder>\\meet-board, where
-meet-board keeps its own settings and updates itself. A PC that already runs a meet-board.exe somewhere else (the
-pool's) keeps using that one: MeetDeck remembers its path (meetboard.json in the data folder) and starts it from there.
+meet-board is part of MeetDeck: its code is app\\meetboard (with its Python packages in app\\meetboard\\vendor), MeetDeck's
+own Python runs it (app\\meetboard\\run.py) on port 5000, and MeetDeck's updates update it. MeetDeck starts it when
+Meet-board is turned on and stops it on Quit.
+
+Its files (settings, team colors, music, video clips) live outside the program folder, so updates never touch them:
+Documents\\MeetDeck\\meet-board - or, on a PC that ran the separate meet-board.exe before, the folder that program kept
+them in (remembered in meetboard.json in MeetDeck's data folder). The old meet-board.exe is stopped for good the first
+time MeetDeck runs meet-board itself.
 Windows only; elsewhere (the Docker server) nothing here does anything.
 """
 import json
 import os
 import socket
-import ssl
 import subprocess
 import sys
 import threading
 import time
 import urllib.parse
-import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent           # the MeetDeck folder (app\.. )
 APP = Path(__file__).resolve().parent
-REPO = "bryanhadzik/meet-board"
+RUN = APP / "meetboard" / "run.py"
 PORT = 5000
 LOCAL_URL = f"http://127.0.0.1:{PORT}"
 _NOWIN = 0x08000000                                       # CREATE_NO_WINDOW
@@ -33,8 +35,8 @@ def _data() -> Path:
 
 
 def available() -> bool:
-    """This is a Windows MeetDeck install (the one that can run meet-board)."""
-    return sys.platform == "win32" and (ROOT / "python").exists()
+    """This is a Windows MeetDeck install with meet-board in it."""
+    return sys.platform == "win32" and (ROOT / "python").exists() and RUN.exists()
 
 
 def enabled(st: dict) -> bool:
@@ -59,8 +61,8 @@ def _own_ips() -> set:
 
 
 def runs_here(st: dict) -> bool:
-    """The meet board MeetDeck talks to is on this PC (or not set yet) - so this PC should run it. A MeetDeck that
-    uses a meet-board on another computer (a laptop next to the pool PC) doesn't start one of its own."""
+    """The meet board MeetDeck talks to is on this PC (or not set yet) - so this PC runs it. A MeetDeck that uses a
+    meet-board on another computer (a laptop next to the pool PC) doesn't start one of its own."""
     url = (st.get("meetboard_url") or "").strip()
     if not url:
         return True
@@ -68,19 +70,26 @@ def runs_here(st: dict) -> bool:
     return host in _own_ips()
 
 
-def _adopted_file() -> Path:
-    return _data() / "meetboard.json"
-
-
-def exe_path() -> Path:
-    """The meet-board.exe this PC runs: the one it already had (remembered), else MeetDeck's own copy."""
+def _remembered() -> dict:
     try:
-        p = Path(json.loads(_adopted_file().read_text()).get("exe") or "")
-        if p.name.lower() == "meet-board.exe" and p.exists():
-            return p
+        return json.loads((_data() / "meetboard.json").read_text())
     except (OSError, ValueError):
-        pass
-    return ROOT / "meet-board" / "meet-board.exe"
+        return {}
+
+
+def data_dir() -> Path:
+    """Where meet-board keeps its files on this PC."""
+    r = _remembered()
+    for k in ("data", "exe"):
+        p = Path(r.get(k) or "")
+        if k == "exe":
+            p = p.parent
+        if str(p) not in ("", ".") and (p / "settings.json").exists():
+            return p
+    old = ROOT / "meet-board"                  # MeetDeck 2026.12.06 downloaded meet-board.exe into the program folder
+    if (old / "settings.json").exists():
+        return old
+    return _data() / "meet-board"
 
 
 def running() -> bool:
@@ -89,82 +98,72 @@ def running() -> bool:
         return s.connect_ex(("127.0.0.1", PORT)) == 0
 
 
-def _procs() -> list:
-    """Full paths of the meet-board.exe programs running on this PC."""
+def _ps(cmd: str) -> str:
     try:
-        r = subprocess.run(["powershell", "-NoProfile", "-Command",
-                            "Get-CimInstance Win32_Process -Filter \"Name='meet-board.exe'\" | ForEach-Object { $_.ExecutablePath }"],
-                           capture_output=True, text=True, creationflags=_NOWIN, timeout=30)
-        return [ln.strip() for ln in r.stdout.splitlines() if ln.strip()]
+        return subprocess.run(["powershell", "-NoProfile", "-Command", cmd], capture_output=True, text=True,
+                              creationflags=_NOWIN, timeout=40).stdout
     except Exception:
-        return []
+        return ""
 
 
-def adopt():
-    """A meet-board already running from somewhere else (installed before MeetDeck ran it): remember where, so
-    MeetDeck starts that one - with its settings, clips and music - instead of downloading another."""
-    if exe_path() != ROOT / "meet-board" / "meet-board.exe":
-        return
-    for p in _procs():
-        q = Path(p)
-        # PyInstaller's inner process runs from the same exe path; anything not MeetDeck's own copy is the PC's
-        if q.exists() and q.resolve() != (ROOT / "meet-board" / "meet-board.exe").resolve():
-            _adopted_file().write_text(json.dumps({"exe": str(q), "at": time.strftime("%Y-%m-%d %H:%M")}))
-            return
+def _old_exes() -> list:
+    """The separate meet-board.exe programs running on this PC (from before meet-board was part of MeetDeck)."""
+    out = _ps("Get-CimInstance Win32_Process -Filter \"Name='meet-board.exe'\" | ForEach-Object { $_.ExecutablePath }")
+    return sorted({ln.strip() for ln in out.splitlines() if ln.strip()})
 
 
-def _ctx():
-    ca = APP / "cacert.pem"
-    return ssl.create_default_context(cafile=str(ca)) if ca.exists() else ssl.create_default_context()
-
-
-def download():
-    """The newest meet-board.exe from its GitHub releases into <MeetDeck folder>\\meet-board."""
-    dst = ROOT / "meet-board" / "meet-board.exe"
-    dst.parent.mkdir(parents=True, exist_ok=True)
-    req = urllib.request.Request(f"https://api.github.com/repos/{REPO}/releases/latest",
-                                 headers={"Accept": "application/vnd.github+json", "User-Agent": "MeetDeck"})
-    with urllib.request.urlopen(req, timeout=30, context=_ctx()) as r:
-        rel = json.load(r)
-    asset = next((a for a in rel.get("assets", []) if a.get("name") == "meet-board.exe"), None)
-    if not asset:
-        raise RuntimeError("the newest meet-board release has no meet-board.exe")
-    part = dst.with_suffix(".part")
-    STATE["busy"] = "downloading meet-board %s" % rel.get("tag_name", "")
-    with urllib.request.urlopen(urllib.request.Request(asset["browser_download_url"], headers={"User-Agent": "MeetDeck"}),
-                                timeout=60, context=_ctx()) as r, open(part, "wb") as f:
-        while True:
-            b = r.read(1 << 20)
-            if not b:
+def _retire_old():
+    """An older meet-board.exe is running: remember its folder (settings, clips, music stay there and MeetDeck's
+    meet-board uses them), stop it, and take its start-at-login shortcut away so it doesn't come back."""
+    exes = _old_exes()
+    if exes:
+        if not _remembered():
+            (_data() / "meetboard.json").write_text(json.dumps({"data": str(Path(exes[0]).parent), "exe": exes[0],
+                                                                "at": time.strftime("%Y-%m-%d %H:%M")}))
+            print("meet-board: using the files of", exes[0])
+        for _ in range(20):                          # until it's gone and port 5000 is free for MeetDeck's
+            subprocess.run(["taskkill", "/F", "/T", "/IM", "meet-board.exe"], capture_output=True, creationflags=_NOWIN, timeout=30)
+            time.sleep(1)
+            if not _old_exes() and not running():
                 break
-            f.write(b)
-    if asset.get("size") and part.stat().st_size != asset["size"]:
-        part.unlink(missing_ok=True)
-        raise RuntimeError("meet-board download was cut short - try again")
-    os.replace(part, dst)
+        time.sleep(1)
+    try:
+        startup = Path(os.environ["APPDATA"]) / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Startup"
+        for lnk in startup.glob("meet-board*.lnk"):
+            lnk.unlink()
+            print("meet-board: removed", lnk)
+    except (OSError, KeyError):
+        pass
 
 
 def start():
-    """Run meet-board (downloading it the first time). Nothing to do when it's already running."""
+    """Run meet-board. Nothing to do when MeetDeck's meet-board is already running."""
     if not available():
         return
     with _lock:
         STATE["error"] = ""
         try:
+            _retire_old()
             if running():
-                adopt()
                 return
-            exe = exe_path()
-            if not exe.exists():
-                download()
             STATE["busy"] = "starting meet-board"
-            # no console window; it lives on after MeetDeck restarts for an update (Quit stops it)
-            subprocess.Popen([str(exe)], cwd=str(exe.parent), creationflags=_NOWIN | 0x00000200,   # + new process group
-                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True)
+            data = data_dir()
+            data.mkdir(parents=True, exist_ok=True)
+            env = dict(os.environ, MEETBOARD_DATA=str(data))
+            # no window; it lives on after MeetDeck restarts for an update (Quit, or turning it off, stops it)
+            # "MeetDeck Server.exe" (pythonw under MeetDeck's name: the Windows Firewall rule that lets phones in to
+            # MeetDeck lets the meet board's TVs in too) when this install has it, else pythonw.exe
+            srv = ROOT / "python" / "MeetDeck Server.exe"
+            py = srv if srv.exists() else ROOT / "python" / "pythonw.exe"
+            subprocess.Popen([str(py), "-X", "utf8", str(RUN)], cwd=str(data), env=env,
+                             creationflags=_NOWIN | 0x00000200, stdin=subprocess.DEVNULL,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True)
             for _ in range(120):
                 if running():
                     break
                 time.sleep(0.5)
+            else:
+                STATE["error"] = "it didn't answer - see meet-board.log in " + str(data)
         except Exception as e:
             STATE["error"] = str(e)
             print("meet-board start:", e)
@@ -176,15 +175,18 @@ def stop():
     """Stop meet-board on this PC (Quit MeetDeck, or Meet-board turned off)."""
     if not available():
         return
+    _ps("Get-CimInstance Win32_Process -Filter \"Name='pythonw.exe' OR Name='python.exe' OR Name='MeetDeck Server.exe'\" | "
+        "Where-Object { $_.CommandLine -like '*meetboard*run.py*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }")
     try:
         subprocess.run(["taskkill", "/F", "/T", "/IM", "meet-board.exe"], capture_output=True, creationflags=_NOWIN, timeout=30)
-    except Exception as e:
-        print("meet-board stop:", e)
+    except Exception:
+        pass
 
 
 def status() -> dict:
-    return {"available": available(), "running": running() if available() else False, "exe": str(exe_path()),
-            "installed": exe_path().exists() if available() else False, **STATE}
+    ok = available()
+    return {"available": ok, "running": running() if ok else False, "data": str(data_dir()) if ok else "",
+            "installed": ok, **STATE}
 
 
 def autostart(settings_file: Path):

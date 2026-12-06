@@ -30,6 +30,20 @@ cp -r app/static "$B/MeetDeck/app/static"
 cp -r app/rules_seed "$B/MeetDeck/app/rules_seed"     # official rules documents + AO slides; every copy adds them
 mkdir -p "$B/MeetDeck/app/timing" && cp timing/*.py timing/README.txt "timing/Console emulator.bat" "$B/MeetDeck/app/timing/"
 cp windows/launcher.py "$B/MeetDeck/app/launcher.py"
+# meet-board (Setup > Experimental > Meet-board): its code and the Python packages it needs, in app\meetboard -
+# MeetDeck's own Python runs it, and app updates carry all of it (site-packages never changes after the first install)
+MBD="$B/MeetDeck/app/meetboard"
+mkdir -p "$MBD/vendor"
+cp meetboard/*.py "$MBD/" && cp -r meetboard/templates meetboard/static "$MBD/"
+cp app/static/appbar.js "$MBD/static/appbar.js"          # the one top bar both programs share
+# the exact versions meet-board is tested with (meetboard/uv.lock); cryptography: the newest with 32-bit Windows wheels
+docker run --rm -v "$PWD/meetboard:/w" -w /w ghcr.io/astral-sh/uv:python3.12-bookworm-slim sh -c "uv export --frozen --no-hashes --no-dev --no-emit-project -q" \
+  | sed -E 's/^cryptography==.*/cryptography>=46,<51/' > windows/cache/mb-req.txt
+rm -rf windows/cache/mbwheels && docker run --rm -v "$PWD/windows/cache:/w" python:3.12-slim sh -c \
+  "pip download -q --dest /w/mbwheels --platform win32 --python-version 3.12 --implementation cp --abi cp312 --only-binary=:all: -r /w/mb-req.txt"
+for w in windows/cache/mbwheels/*.whl; do python3 -c "import zipfile,sys;zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])" "$w" "$MBD/vendor"; done
+for d in "$MBD/vendor"/*.data/platlib "$MBD/vendor"/*.data/purelib; do [ -d "$d" ] && cp -r "$d"/. "$MBD/vendor"/ && rm -rf "$d"; done
+find "$MBD" -name __pycache__ -prune -exec rm -rf {} +
 mkdir -p "$B/MeetDeck/app/tools" && cp windows/MeetDeck-Launcher.ps1 "$B/MeetDeck/app/tools/"
 # SumatraPDF (free, GPLv3) for MeetDeck's "Print now": silent printing straight to the printer
 [ -f windows/cache/sumatra.zip ] || curl -sSfL -o windows/cache/sumatra.zip https://www.sumatrapdfreader.org/dl/rel/3.5.2/SumatraPDF-3.5.2.zip

@@ -1,0 +1,14 @@
+*.pyc
+__pycache__/
+.venv/
+settings.json
+build/
+dist/
+*.log
+music/
+warmup/
+/logos/
+captures/
+stream_log.json
+console_results.json
+video/

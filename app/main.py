@@ -120,26 +120,20 @@ def _write_settings(st: dict):
 DEFAULT_STREAM_URL = "https://customer-1zhj64jhwa95o9th.cloudflarestream.com/1ffbfff5a9a1afdf13e1c17059eb5a65/iframe"
 
 
-def _legacy_pool(st: dict) -> bool:
-    """Before the Experimental switches: "Pool features", or a PC already set up with a meet board."""
-    return bool(st.get("pool_features", bool(st.get("meetboard_url"))))
-
-
 def _pool(st: dict) -> bool:
-    """Experimental: Meet-board (Setup > Experimental). The meet board (spectator TVs, screens, scoreboard overlay,
-    video check) and the pool's own phone-results site as defaults. Off for everyone else; a PC that already had the
-    pool features keeps them."""
-    return bool(st.get("exp_meetboard", _legacy_pool(st)))
+    """Experimental: Meet-board (Setup > Experimental), off unless turned on. The meet board (spectator TVs, screens,
+    scoreboard overlay, video check) and the pool's own phone-results site as defaults."""
+    return bool(st.get("exp_meetboard", False))
 
 
 def _stream(st: dict) -> bool:
-    """Experimental: Streaming (needs Meet-board): the live stream, its overlay, race replays."""
-    return _pool(st) and bool(st.get("exp_stream", _legacy_pool(st)))
+    """Experimental: Streaming (needs Meet-board), off unless turned on: the live stream, its overlay, race replays."""
+    return _pool(st) and bool(st.get("exp_stream", False))
 
 
 def _music(st: dict) -> bool:
-    """Experimental: Music (needs Meet-board)."""
-    return _pool(st) and bool(st.get("exp_music", _legacy_pool(st)))
+    """Experimental: Music (needs Meet-board), off unless turned on."""
+    return _pool(st) and bool(st.get("exp_music", False))
 
 
 def _pub_repo(st: dict) -> str:
@@ -501,8 +495,6 @@ def put_settings(body: dict):
         if k in body:
             if k == "exp_meetboard" and bool(body[k]) != _pool(st):
                 mb_turned = bool(body[k])
-            if "exp_meetboard" not in st:            # first change: keep the other two as they were
-                st.setdefault("exp_stream", _stream(st)); st.setdefault("exp_music", _music(st))
             st[k] = bool(body[k])
     st.pop("pool_features", None)
     if mb_turned and not st.get("meetboard_url") and mbmanager.available():

@@ -1,8 +1,13 @@
 """MeetDeck for Windows: runs the MeetDeck server on this PC and opens it in the browser.
 
+MeetDeck.exe is the one program to start. It also runs meet-board when Setup > Experimental > Meet-board is on
+(app\\mbmanager.py), and Quit stops both.
+
+- The program lives in %LOCALAPPDATA%\\Programs\\MeetDeck (MeetDeck-Setup.exe puts it there; no administrator
+  needed). A copy unzipped somewhere else moves itself there once, on its first start after an update.
 - Data lives in Documents\\MeetDeck (first run copies the starter data that ships with the app).
 - The timing-console bridge runs inside the app, so the console just plugs into this laptop.
-- A tray icon (bottom-right) has Open MeetDeck, Open data folder and Quit.
+- A tray icon (bottom-right) has Open MeetDeck, Open meet board, Open data folder and Quit.
 """
 import os
 import re
@@ -17,11 +22,17 @@ import urllib.request
 import webbrowser
 from pathlib import Path
 
+import mbmanager            # app\mbmanager.py: meet-board on this PC (Setup > Experimental)
+
 ROOT = Path(__file__).resolve().parent.parent          # ...\MeetDeck
 APP = ROOT / "app"
 DATA = Path(os.environ.get("MEETDECK_DATA") or (Path(os.environ.get("USERPROFILE", str(Path.home()))) / "Documents" / "MeetDeck"))
 PORT = int(os.environ.get("MEETDECK_PORT", "8001"))
 BRIDGE_PORT = 8766
+HOME = Path(os.environ.get("LOCALAPPDATA") or (Path.home() / "AppData" / "Local")) / "Programs" / "MeetDeck"   # install folder
+# what a MeetDeck install is made of (an old unzipped copy may share its folder with the data: Documents\MeetDeck)
+PROGRAM = ("python", "app", "seed", "start.py", "MeetDeck.exe", "README.txt", "MeetDeck.bat", "MeetDeck (show log).bat",
+           "CTS console emulator.bat", "Uninstall MeetDeck.exe")
 URL = f"http://127.0.0.1:{PORT}/"
 
 DATA.mkdir(parents=True, exist_ok=True)
@@ -86,29 +97,24 @@ def port_free(p) -> bool:
 
 
 def shortcut():
-    """Desktop + Start menu shortcuts on first run."""
+    """Desktop + Start menu shortcuts: MeetDeck (MeetDeck.exe, the one program to start). The old separate
+    "MeetDeck Launcher" shortcuts go away - MeetDeck.exe does it all now."""
     try:
-        pyw = ROOT / "python" / "pythonw.exe"
-        start = ROOT / "start.py"
-        icon = APP / "static" / "meetdeck.ico"
+        exe = ROOT / "MeetDeck.exe"
+        if not exe.exists():
+            return
         for folder in (Path(os.environ["USERPROFILE"]) / "Desktop",
                        Path(os.environ["APPDATA"]) / "Microsoft" / "Windows" / "Start Menu" / "Programs"):
             if not folder.exists():
                 continue
-            lp = folder / "MeetDeck Launcher.lnk"      # the launcher window: MeetDeck Launcher.exe (has the icon)
-            lexe = ROOT / "MeetDeck Launcher.exe"
-            if lexe.exists() and (not lp.exists() or str(lexe) not in _lnk_target(lp)):
-                ps = (f"$s=(New-Object -ComObject WScript.Shell).CreateShortcut('{lp}');$s.TargetPath='{lexe}';"
-                      f"$s.WorkingDirectory='{ROOT}';$s.IconLocation='{lexe},0';$s.Description='Start, stop and update MeetDeck';$s.Save()")
-                import subprocess
-                subprocess.run(["powershell", "-NoProfile", "-Command", ps], creationflags=0x08000000, timeout=30)
+            old = folder / "MeetDeck Launcher.lnk"
+            if old.exists():
+                old.unlink()
             lnk = folder / "MeetDeck.lnk"
-            if lnk.exists() and str(ROOT) in _lnk_args(lnk):
+            if lnk.exists() and str(exe).lower() == _lnk_target(lnk).strip().lower() and not _lnk_args(lnk).strip():
                 continue
-            ps = (f"$s=(New-Object -ComObject WScript.Shell).CreateShortcut('{lnk}');$s.TargetPath='{pyw}';"
-                  f"$s.Arguments='-X utf8 \"{start}\"';$s.WorkingDirectory='{ROOT}';"
-                  + (f"$s.IconLocation='{icon}';" if icon.exists() else "") + "$s.Description='MeetDeck';$s.Save()")
-            import subprocess
+            ps = (f"$s=(New-Object -ComObject WScript.Shell).CreateShortcut('{lnk}');$s.TargetPath='{exe}';$s.Arguments='';"
+                  f"$s.WorkingDirectory='{ROOT}';$s.IconLocation='{exe},0';$s.Description='MeetDeck';$s.Save()")
             subprocess.run(["powershell", "-NoProfile", "-Command", ps], creationflags=0x08000000, timeout=30)
     except Exception:
         log("shortcut: " + traceback.format_exc())
@@ -126,9 +132,9 @@ def _lnk_target(lnk) -> str:
 
 
 def launcher_exe():
-    """Copy app/tools/MeetDeck Launcher.exe (updates bring it) to the MeetDeck folder when it's new or changed."""
+    """Copy app/tools/MeetDeck.exe (updates bring it) to the MeetDeck folder when it's new or changed."""
     try:
-        for name in ("MeetDeck Launcher.exe", "MeetDeck.exe"):
+        for name in ("MeetDeck.exe", "Uninstall MeetDeck.exe"):
             src, dst = APP / "tools" / name, ROOT / name
             if src.exists() and (not dst.exists() or dst.read_bytes() != src.read_bytes()):
                 shutil.copy2(src, dst)
@@ -147,20 +153,17 @@ def _lnk_args(lnk) -> str:
         return ""
 
 
-LAUNCHER_CMD = ('@echo off\r\nrem Start/stop MeetDeck and the CTS console tools.\r\n'
-                'start "" powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden '
-                '-File "%~dp0app\\tools\\MeetDeck-Launcher.ps1"\r\n')
-
-
 def refresh_start():
     """An update may bring a newer start.py (and the launcher); keep the MeetDeck folder's copies current."""
     try:
         src, dst = APP / "start.py", ROOT / "start.py"
         if src.exists() and (not dst.exists() or src.read_bytes() != dst.read_bytes()):
             shutil.copy2(src, dst)
-        cmd = ROOT / "MeetDeck Launcher.cmd"
-        if (APP / "tools" / "MeetDeck-Launcher.ps1").exists() and (not cmd.exists() or cmd.read_text(errors="ignore") != LAUNCHER_CMD):
-            cmd.write_text(LAUNCHER_CMD, newline="")
+        for old in ("MeetDeck Launcher.cmd", "MeetDeck Launcher.exe"):       # one program now: MeetDeck.exe
+            try:
+                (ROOT / old).unlink(missing_ok=True)
+            except OSError:
+                pass
     except Exception:
         log("start.py: " + traceback.format_exc())
 
@@ -259,10 +262,18 @@ def tray(stop):
         else:
             others = [pystray.MenuItem(f"Other devices: {u}", (lambda u: lambda: webbrowser.open(u))(u))
                       for u in (lan_urls() if lan else [])]
+        st = _settings()
+        mb = mbmanager.enabled(st) and mbmanager.runs_here(st)
+        tools = APP / "tools" / "MeetDeck-Launcher.ps1"
         menu = pystray.Menu(pystray.MenuItem("Open MeetDeck", lambda: webbrowser.open(URL), default=True),
                             *others,
+                            *([pystray.MenuItem("Open meet board", lambda: webbrowser.open(mbmanager.LOCAL_URL))] if mb else []),
                             pystray.MenuItem("Open data folder", lambda: os.startfile(DATA)),
-                            pystray.MenuItem("Quit MeetDeck", lambda icon: (icon.stop(), stop())))
+                            *([pystray.MenuItem("Console tools (testing)...", lambda: subprocess.Popen(
+                                ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", str(tools)],
+                                creationflags=0x08000000))] if st.get("debug_tools") and tools.exists() else []),
+                            pystray.MenuItem("Quit MeetDeck" + (" and meet board" if mb else ""),
+                                             lambda icon: (icon.stop(), mbmanager.stop() if mb else None, stop())))
         pystray.Icon("MeetDeck", img, "MeetDeck", menu).run()
     except Exception:
         log("tray: " + traceback.format_exc())
@@ -270,10 +281,109 @@ def tray(stop):
             time.sleep(3600)
 
 
+def _settings() -> dict:
+    try:
+        import json
+        return json.loads((DATA / "settings.json").read_text())
+    except Exception:
+        return {}
+
+
+def moved_to():
+    """This folder is an old copy that moved to the install folder: where it went (None otherwise)."""
+    f = ROOT / "MOVED.txt"
+    if not f.exists():
+        return None
+    for line in f.read_text(encoding="utf-8", errors="ignore").splitlines():
+        if line.startswith("MOVED:"):
+            p = Path(line[6:].strip())
+            if (p / "start.py").exists():
+                return p
+    return None
+
+
+def run_from(home: Path):
+    """Start the MeetDeck in `home` (same arguments) and leave this one."""
+    subprocess.Popen([str(home / "python" / "pythonw.exe"), "-X", "utf8", str(home / "start.py"), *sys.argv[1:]],
+                     cwd=str(home), creationflags=0x08000000)
+    os._exit(0)
+
+
+def move_home(force=False) -> bool:
+    r"""An unzipped copy (Documents, Desktop...) moves to %LOCALAPPDATA%\Programs\MeetDeck - where MeetDeck-Setup.exe
+    installs - once, on its first start after an update: the program files are copied there, this folder gets a
+    MOVED.txt pointing at it (its MeetDeck.exe forwards), and the shortcuts follow. The data stays in
+    Documents\MeetDeck. Not when it would cut phones and other laptops off: Windows Firewall lets in this copy's
+    Python by its path, and allowing the new one needs an administrator (Setup offers a Move button then)."""
+    try:
+        if ROOT.resolve() == HOME.resolve() or os.environ.get("MEETDECK_NO_MOVE") or not (ROOT / "python").exists():
+            return False
+        if not force and os.environ.get("MEETDECK_HOST", "0.0.0.0") != "127.0.0.1" and lan_open() is True:
+            (DATA / "move_pending.txt").write_text(f"{ROOT}\n{HOME}\n", encoding="utf-8")
+            log(f"not moving to {HOME}: Windows Firewall lets phones in to this copy only (an administrator has to allow the new one)")
+            return False
+        def ver(p):
+            try:
+                return tuple(int(x) for x in re.findall(r"\d+", (p / "app" / "VERSION").read_text()))
+            except (OSError, ValueError):
+                return ()
+        newer_there = (HOME / "start.py").exists() and ver(HOME) >= ver(ROOT)     # installed with Setup already
+        log(f"moving MeetDeck {ROOT} -> {HOME}" + (" (already installed there)" if newer_there else ""))
+        HOME.mkdir(parents=True, exist_ok=True)
+        for name in () if newer_there else PROGRAM:
+            src, dst = ROOT / name, HOME / name
+            if not src.exists():
+                continue
+            if src.is_dir():
+                shutil.copytree(src, dst, dirs_exist_ok=True, ignore=shutil.ignore_patterns("__pycache__"))
+            else:
+                shutil.copy2(src, dst)
+        (ROOT / "MOVED.txt").write_text(
+            f"MeetDeck moved to its install folder on {time.strftime('%Y-%m-%d %H:%M')}.\r\n"
+            f"MOVED: {HOME}\r\n\r\nStart MeetDeck from the desktop or Start menu shortcut. This folder's program files\r\n"
+            "(python, app, MeetDeck.exe...) aren't used any more and can be deleted. Your meets and settings are in\r\n"
+            "Documents\\MeetDeck - keep those.\r\n", encoding="utf-8", newline="")
+        (DATA / "move_pending.txt").unlink(missing_ok=True)
+        register_uninstall(HOME)
+        return True
+    except Exception:
+        log("move: " + traceback.format_exc())
+        return False
+
+
+def register_uninstall(home: Path):
+    """The Apps & features entry (per user, no administrator)."""
+    try:
+        import winreg
+        ver = (home / "app" / "VERSION").read_text().strip() if (home / "app" / "VERSION").exists() else ""
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Uninstall\MeetDeck") as k:
+            for n, v in (("DisplayName", "MeetDeck"), ("DisplayVersion", ver), ("Publisher", "MeetDeck"),
+                         ("InstallLocation", str(home)), ("DisplayIcon", str(home / "MeetDeck.exe")),
+                         ("UninstallString", f'"{home / "Uninstall MeetDeck.exe"}"')):
+                winreg.SetValueEx(k, n, 0, winreg.REG_SZ, v)
+            winreg.SetValueEx(k, "NoModify", 0, winreg.REG_DWORD, 1)
+            winreg.SetValueEx(k, "NoRepair", 0, winreg.REG_DWORD, 1)
+    except Exception:
+        log("uninstall entry: " + traceback.format_exc())
+
+
 def main():
+    if "--restart" in sys.argv:          # the MeetDeck that asked for the restart is still exiting
+        for _ in range(60):
+            if not running():
+                break
+            time.sleep(0.25)
+    home = moved_to()
+    if home:                            # an old copy: MeetDeck lives in the install folder now
+        run_from(home)
     if running():                      # already open: just show it
         webbrowser.open(URL)
         return
+    force = DATA / "move_force.txt"            # Setup > "Move now" (phones may need an administrator afterwards)
+    if move_home(force=force.exists()):
+        force.unlink(missing_ok=True)
+        run_from(HOME)
+    force.unlink(missing_ok=True)
     log("starting MeetDeck")
     first_run()
     launcher_exe()
@@ -291,6 +401,7 @@ def main():
         if running():
             break
         time.sleep(0.25)
+    mbmanager.autostart(DATA / "settings.json")        # meet-board too, when it's turned on (Setup > Experimental)
     if "--no-browser" not in sys.argv and "--restart" not in sys.argv:   # after an update the page reloads itself
         webbrowser.open(URL)
     tray(lambda: os._exit(0))

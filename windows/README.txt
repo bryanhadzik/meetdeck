@@ -1,26 +1,35 @@
 MeetDeck for Windows
 ====================
 
-First time (no administrator rights needed)
--------------------------------------------
-1. Unzip MeetDeck-Windows.zip into your Documents or Desktop - NOT Program Files. MeetDeck updates
-   itself by replacing files in its own folder, and a normal Windows account can't change
-   Program Files. (If it's there, MeetDeck says so and tells you to move it.)
-2. Double-click MeetDeck.exe. If Windows says "Windows protected your PC", click More info >
-   Run anyway (MeetDeck isn't signed by a paid certificate yet). If your school's IT blocks
-   programs it hasn't approved, ask them to allow the MeetDeck folder.
-3. Windows Firewall may ask about Python. Allow it on private networks if you can. Without an
+Install (no administrator rights needed)
+----------------------------------------
+1. Run MeetDeck-Setup.exe (from the GitHub release). It installs MeetDeck for you only, in
+   %LOCALAPPDATA%\Programs\MeetDeck, and puts MeetDeck on the desktop and in the Start menu.
+   If Windows says "Windows protected your PC", click More info > Run anyway (MeetDeck isn't signed
+   by a paid certificate yet). If your school's IT blocks programs it hasn't approved, ask them to
+   allow that folder.
+   (MeetDeck-Windows.zip is the same program to unzip by hand; the first start after an update
+   moves it into that folder by itself.)
+2. Windows Firewall may ask about Python. Allow it on private networks if you can. Without an
    administrator you can't - that's fine: MeetDeck still works on this PC, only phones and other
    laptops can't open it. The tray icon says "Only this PC can open MeetDeck" when that's the case.
-4. Timing console: the USB-to-serial cable needs its driver. Most get it from Windows Update by
+3. Timing console: the USB-to-serial cable needs its driver. Most get it from Windows Update by
    themselves; if Windows says the device has no driver, the cable maker's installer needs an
    administrator.
 
-Start:   double-click MeetDeck.exe (or MeetDeck.bat). The first start also puts MeetDeck and
-         MeetDeck Launcher shortcuts on the desktop. MeetDeck Launcher.exe opens the start / stop /
-         update / console-tools window.
+Start:   MeetDeck on the desktop or Start menu (MeetDeck.exe) - the one program to start.
          MeetDeck opens in your web browser. A blue "MD" icon sits in the tray (bottom-right, by the
          clock): Open MeetDeck / Open data folder / Quit MeetDeck.
+
+Updates: Setup > Updates in MeetDeck installs new versions from GitHub with one click.
+
+Experimental: Setup > Experimental turns on parts still being tried out at one pool - Meet-board
+         (spectator TVs, scoreboard overlay, screens, video check), and with it Streaming and Music.
+         MeetDeck then downloads meet-board, starts it with MeetDeck and stops it on Quit.
+         Off (the default), they're hidden everywhere.
+
+Remove:  Settings > Apps > MeetDeck > Uninstall (or "Uninstall MeetDeck.exe" in the program folder).
+         Your meets and settings in Documents\MeetDeck are kept.
 
 Network: MeetDeck also listens on this PC's network address, so a phone or another laptop on the
          same Wi-Fi can open it: the tray menu shows the address (http://<this PC's IP>:8001).

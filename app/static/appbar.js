@@ -66,7 +66,8 @@
     "@media (max-width:640px){#appbar{padding:4px 6px}#appbar a.ab,#appbar button.ab{padding:8px 8px}#appbar .main{font-size:14px}",
     "  #appbar .hide-sm{display:none}#appbar .pop{position:fixed;left:8px;right:8px;top:52px;min-width:0}}"
   ].join("\n");
-  css += "#appbar .abStream{display:contents}#appbar .abPool{display:contents}#appbar.nopool .abPool{display:none!important}";
+  css += "#appbar .abStream{display:contents}#appbar .abPool{display:contents}#appbar .abMusic{display:contents}" +
+    "#appbar.nopool .abPool{display:none!important}#appbar.nostream .abStream{display:none!important}#appbar.nomusic .abMusic{display:none!important}";
   var st = document.createElement("style"); st.textContent = css; document.head.appendChild(st);
 
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return {"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]; }); }
@@ -83,7 +84,7 @@
   var html =
     main("setup", "Set up meet", MD + "/#meets") +
     main("run", "Run meet", runHref) +
-    '<span class="abPool">' + main("music", "Music", MB + "/music") +
+    '<span class="abPool"><span class="abMusic">' + main("music", "Music", MB + "/music") + "</span>" +
     '<span class="abStream">' + main("stream", "Stream", MB + "/stream") + "</span></span>" +
     '<span class="sp"></span>' +
     '<div class="menu abPool" id="abScreens"><button class="ab" type="button">Screens <span class="hide-sm">&#9662;</span><span class="dot hidden" id="abScrOn" style="display:none;background:#ffd23f"></span></button><div class="pop">' +
@@ -105,6 +106,7 @@
       item(MB + "/team_colors", "Team colors &amp; logos", "colors") +
       item(MB + "/state_times", "State times", "state") +
       item(MB + "/video", "Video timing", "video") +
+      item(MB + "/touchwatch", "Touch watch (missed touches)", "touchwatch") +
       item(MB + "/meet_files", "Meet files (load by hand)", "files") +
       item(MB + "/software_update", 'Meet board update <span class="badge" id="abUpdItem" style="display:none">new</span>', "update") +
       (C.debug ? item(MB + "/debug", "Debug", "debug") : "") +
@@ -195,9 +197,18 @@
     if (POOL && !bar.dataset.scr) { bar.dataset.scr = "1"; initScreens(); }
     setH();
   }
-  if (POOL !== null) setPool(POOL);
-  else fetch(MD + "/api/settings", {cache: "no-store"}).then(function (r) { return r.json(); })
-    .then(function (s) { setPool(!!s.pool_features); poll(); }).catch(function () { setPool(false); });
+  // Setup > Experimental in MeetDeck: Meet-board (the pool parts), and Streaming and Music under it
+  function exp(s) {
+    bar.classList.toggle("nostream", s.exp_stream === false);
+    bar.classList.toggle("nomusic", s.exp_music === false);
+  }
+  function loadExp(first) {
+    return fetch(MD + "/api/settings", {cache: "no-store"}).then(function (r) { return r.json(); })
+      .then(function (s) { exp(s); if (C.app !== "meetboard" && typeof C.pool !== "boolean") setPool(!!(s.exp_meetboard != null ? s.exp_meetboard : s.pool_features)); if (first) poll(); })
+      .catch(function () { if (first && POOL === null) setPool(false); });
+  }
+  if (POOL !== null) { setPool(POOL); loadExp(false); }
+  else loadExp(true);
 
   // menus: click to open, click elsewhere to close
   [].forEach.call(bar.querySelectorAll(".menu"), function (m) {
@@ -219,6 +230,7 @@
       bar.querySelector("#abSetup > button").classList.toggle("on", active === "admin");
       [].forEach.call(bar.querySelectorAll("[data-page]"), function (a) { a.classList.toggle("on", a.dataset.page === page); });
     },
+    refresh: function () { return loadExp(false); },
     update: function (text) {
       document.getElementById("abUpd").style.display = "";
       var i = document.getElementById("abUpdItem"); i.style.display = ""; i.title = text || "";

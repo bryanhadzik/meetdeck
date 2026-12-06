@@ -14,6 +14,8 @@ from fastapi.responses import FileResponse, Response
 from hy3 import POOL_LANES, _list, checksum, clean_hy3, combine_plan, lane_plan, table_plan, table_has_open, parse_hy3, read_upload, seed_meet, validate
 
 from paths import DATA_ROOT
+import mbmanager
+import threading
 DATA = DATA_ROOT / "meets"
 DATA.mkdir(parents=True, exist_ok=True)
 STATIC = Path(__file__).parent / "static"
@@ -27,6 +29,15 @@ app = FastAPI(title="Swim Meet Entries")
 # send, print, publish or keep paperwork (they don't change the meet's results), and the lock itself.
 _LOCK_OK = ("/lock", "/send/", "/docs", "/db/print/", "/db/activity", "/meetboard/", "/backup", "/meetmobile",
             "/public/", "/db/video", "/db/exc-ack", "/scans")
+
+
+@app.middleware("http")
+async def _settings_cors(request: Request, call_next):
+    """meet-board's pages (port 5000) read MeetDeck's settings for the shared top bar (Experimental switches)."""
+    resp = await call_next(request)
+    if request.method == "GET" and request.url.path == "/api/settings":
+        resp.headers["Access-Control-Allow-Origin"] = "*"
+    return resp
 
 
 @app.middleware("http")
@@ -109,10 +120,26 @@ def _write_settings(st: dict):
 DEFAULT_STREAM_URL = "https://customer-1zhj64jhwa95o9th.cloudflarestream.com/1ffbfff5a9a1afdf13e1c17059eb5a65/iframe"
 
 
-def _pool(st: dict) -> bool:
-    """Pool features (Setup > Pool features): the meet board, music, stream and screens, and the pool's own phone-results
-    site and stream as defaults. Off for everyone else; PCs already set up with a meet board count as pool PCs."""
+def _legacy_pool(st: dict) -> bool:
+    """Before the Experimental switches: "Pool features", or a PC already set up with a meet board."""
     return bool(st.get("pool_features", bool(st.get("meetboard_url"))))
+
+
+def _pool(st: dict) -> bool:
+    """Experimental: Meet-board (Setup > Experimental). The meet board (spectator TVs, screens, scoreboard overlay,
+    video check) and the pool's own phone-results site as defaults. Off for everyone else; a PC that already had the
+    pool features keeps them."""
+    return bool(st.get("exp_meetboard", _legacy_pool(st)))
+
+
+def _stream(st: dict) -> bool:
+    """Experimental: Streaming (needs Meet-board): the live stream, its overlay, race replays."""
+    return _pool(st) and bool(st.get("exp_stream", _legacy_pool(st)))
+
+
+def _music(st: dict) -> bool:
+    """Experimental: Music (needs Meet-board)."""
+    return _pool(st) and bool(st.get("exp_music", _legacy_pool(st)))
 
 
 def _pub_repo(st: dict) -> str:
@@ -134,7 +161,7 @@ def _settings() -> dict:
     except ValueError:          # half-written file (PC switched off mid-save): start from defaults
         s = {}
     s.setdefault("season", season_of())
-    if not s.get("stream_url") and _pool(s):
+    if not s.get("stream_url") and _stream(s):
         s["stream_url"] = DEFAULT_STREAM_URL
     s.setdefault("time_tolerance", 0.30)   # seconds: pad / backup / timers differing by more than this is highlighted
     return s
@@ -424,7 +451,9 @@ def get_settings():
     pub["public_token_set"] = bool(st.get("public_token"))
     pub["public_domain"] = _pub_domain(st)
     pub["public_url"] = _pub_url(st)
-    pub["pool_features"] = _pool(st)
+    pub["pool_features"] = pub["exp_meetboard"] = _pool(st)
+    pub["exp_stream"], pub["exp_music"] = _stream(st), _music(st)
+    pub["meetboard_local"] = mbmanager.available()
     return {**pub, "current": cur, "seasons": sorted(seasons, reverse=True), "drive_write": bool(st.get("drive_url"))}
 
 
@@ -465,8 +494,19 @@ def put_settings(body: dict):
             raise HTTPException(400, str(e))
     if "meetboard_auto" in body:
         st["meetboard_auto"] = bool(body["meetboard_auto"])
-    if "pool_features" in body:
-        st["pool_features"] = bool(body["pool_features"])
+    if "pool_features" in body and "exp_meetboard" not in body:
+        body["exp_meetboard"] = body["pool_features"]
+    mb_turned = None
+    for k in ("exp_meetboard", "exp_stream", "exp_music"):
+        if k in body:
+            if k == "exp_meetboard" and bool(body[k]) != _pool(st):
+                mb_turned = bool(body[k])
+            if "exp_meetboard" not in st:            # first change: keep the other two as they were
+                st.setdefault("exp_stream", _stream(st)); st.setdefault("exp_music", _music(st))
+            st[k] = bool(body[k])
+    st.pop("pool_features", None)
+    if mb_turned and not st.get("meetboard_url") and mbmanager.available():
+        st["meetboard_url"] = mbmanager.LOCAL_URL         # the meet-board MeetDeck runs on this PC
     if "public_repo" in body:
         r = (body["public_repo"] or "").strip().removeprefix("https://github.com/").strip("/")
         if r and not re.fullmatch(r"[\w.-]+/[\w.-]+", r):
@@ -515,6 +555,8 @@ def put_settings(body: dict):
             raise HTTPException(400, "Paste the web app URL from Apps Script (it ends in /exec)")
         st["drive_url"] = u
     _write_settings(st)
+    if mb_turned is not None and mbmanager.available():      # Experimental > Meet-board: start or stop this PC's meet-board
+        threading.Thread(target=mbmanager.start if mb_turned else mbmanager.stop, daemon=True).start()
     return get_settings()
 
 
@@ -2452,7 +2494,7 @@ def db_get(mid: str):
         print("records broken:", x)
         broken = []
     return {"exists": True, "started": _meet_started(m), "records_broken": broken, "test": _is_test(_meta(d)), "missing_teams": missing, "championship": _is_champ(_meta(d), _db_teams(m)), "reseed": rs, "session_break": gap, "timeline": tl, "info": {k: v for k, v in info.items() if k not in ("hyb", "scoring", "scoring_stack")}, "meet_name": _meta(d)["name"],
-            "model": meetdb.json_safe(m), "watch_ask": _meta(d).get("watch_ask") or [], "exc_ack": _meta(d).get("exc_ack") or {}, "locked": _meta(d).get("locked"), "phone_watches": _meta(d).get("phone_watches") or {}, "meetboard_url": _settings().get("meetboard_url") or "", "video": _meta(d).get("video") or {}, "time_ok": _meta(d).get("time_ok") or {}, "record_watch": _record_watch(d, m), "problems": meetdb.check(m), "date_gap": _date_gap(d, m), "log": log[::-1],
+            "model": meetdb.json_safe(m), "watch_ask": _meta(d).get("watch_ask") or [], "exc_ack": _meta(d).get("exc_ack") or {}, "locked": _meta(d).get("locked"), "phone_watches": _meta(d).get("phone_watches") or {}, "meetboard_url": (_settings().get("meetboard_url") or "") if _pool(_settings()) else "", "video": (_meta(d).get("video") or {}) if _pool(_settings()) else {}, "time_ok": _meta(d).get("time_ok") or {}, "record_watch": _record_watch(d, m), "problems": meetdb.check(m), "date_gap": _date_gap(d, m), "log": log[::-1],
             "races": meetdb.race_numbers(m, info.get("races")), "race_overrides": info.get("races") or {},
             "scoring": scoring, "event_sigs": {str(v["ptr"]): meetdb.event_sig(m, v["ptr"]) for v in m["events"]},
             "scoring_methods": {k: {"name": c["name"], "ind_max": c["ind_max"], "rel_max": c["rel_max"]} for k, c in meetdb.SCORING.items()},
@@ -3506,7 +3548,7 @@ def _stream_link() -> dict | None:
     """The meet's live stream for the phone page: the player address (the stream_url setting) and whether
     OBS is streaming right now (from the meet-board). Off when the meet-board has streaming turned off."""
     st = _settings()
-    if not _pool(st) or not st.get("stream_url"):
+    if not _stream(st) or not st.get("stream_url"):
         return None                          # no stream on this PC's phone page
     out = {"url": st["stream_url"], "live": False}
     url = st.get("meetboard_url")
@@ -3940,7 +3982,7 @@ def _stream_log(st: dict) -> dict | None:
 def _replays(st: dict, meet: dict) -> dict:
     """{(event no, heat): [video id, seconds into the recording]} for this meet's races that were streamed."""
     import datetime as _dt
-    if not (_pool(st) and st.get("meetboard_url") and _lifecycle_url(st.get("stream_url") or "")):
+    if not (_stream(st) and st.get("meetboard_url") and _lifecycle_url(st.get("stream_url") or "")):
         return {}
     log, vids = _stream_log(st), _videos()
     if not log or not vids:
@@ -3990,7 +4032,7 @@ def _stream_watch():
         time.sleep(30)
         try:
             st = _settings()
-            if not (_pool(st) and st.get("public_auto") and st.get("public_token") and st.get("meetboard_url")):
+            if not (_stream(st) and st.get("public_auto") and st.get("public_token") and st.get("meetboard_url")):
                 prev = None
                 continue
             s = _stream_link() or {}
@@ -4015,7 +4057,7 @@ def _video_watch():
         time.sleep(10)
         try:
             st = _settings()
-            if _pool(st) and st.get("stream_url"):
+            if _stream(st) and st.get("stream_url"):
                 _note_video(st)
         except Exception as x:
             print("video watch:", x)
@@ -4322,7 +4364,7 @@ def db_report(mid: str, kind: str, download: int = 0, lane: int = 0):
         url = _pub_url(st)
         if not url:
             raise HTTPException(400, "Set up Phone results first (Setup > Phone results) - the sign points to that page")
-        pdf, label = heatsheet.qr_sign_pdf(m, url, stream=bool(_pool(st) and st.get("stream_url"))), "results sign"
+        pdf, label = heatsheet.qr_sign_pdf(m, url, stream=bool(_stream(st) and st.get("stream_url"))), "results sign"
     elif kind == "referee2":
         pdf, label = heatsheet.referee2_pdf(m, licensee), "referee program"
     elif kind in ("referee3a", "referee3b", "referee3c"):
@@ -4524,6 +4566,41 @@ def send_mark(mid: str, body: dict):
 
 # ---- meet-board (spectator TVs + stream overlay at the pool) ----------------
 import meetboard
+
+
+@app.get("/api/install")
+def install_info():
+    """Where this Windows MeetDeck runs from, and whether it still has to move to its install folder
+    (%LOCALAPPDATA%\\Programs\\MeetDeck): it moves by itself unless that would lock phones out (Windows Firewall)."""
+    f = DATA_ROOT / "move_pending.txt"
+    lines = f.read_text(encoding="utf-8").splitlines() if f.exists() else []
+    return {"root": str(mbmanager.ROOT), "windows": mbmanager.available(),
+            "move_pending": bool(lines) and mbmanager.available(), "to": lines[1] if len(lines) > 1 else ""}
+
+
+@app.post("/api/install/move")
+def install_move():
+    """Move to the install folder now (MeetDeck restarts). Phones and other laptops can't reach MeetDeck afterwards
+    until an administrator allows it through Windows Firewall."""
+    if not mbmanager.available():
+        raise HTTPException(400, "Only the Windows MeetDeck installs itself")
+    (DATA_ROOT / "move_force.txt").write_text("1")
+    threading.Thread(target=updater.restart, args=(1.0,), daemon=True).start()
+    return {"ok": True}
+
+
+@app.get("/api/meetboard/local")
+def meetboard_local():
+    """This PC's meet-board (Experimental > Meet-board): installed, running, starting/downloading, last error."""
+    return mbmanager.status()
+
+
+@app.post("/api/meetboard/local/start")
+def meetboard_local_start():
+    if not mbmanager.available():
+        raise HTTPException(400, "Only the Windows MeetDeck runs meet-board")
+    threading.Thread(target=mbmanager.start, daemon=True).start()
+    return mbmanager.status()
 
 
 def _meetboard_doc(mid: str) -> dict:

@@ -25,5 +25,5 @@ if [ -n "$COMMIT_TRAILER" ]; then git commit -q -m "MeetDeck $V" -m "$NOTES" -m 
 else git commit -q -m "MeetDeck $V" -m "$NOTES"; fi
 git push -q origin HEAD
 python3 windows/public_zip.py windows/dist/MeetDeck-Windows.zip windows/dist/public/MeetDeck-Windows.zip 2>/dev/null || { mkdir -p windows/dist/public && python3 windows/public_zip.py windows/dist/MeetDeck-Windows.zip windows/dist/public/MeetDeck-Windows.zip; }
-gh release create "v$V" "windows/dist/meetdeck-app-$V.zip" "windows/dist/public/MeetDeck-Windows.zip" --title "MeetDeck $V" --notes "$NOTES"
+gh release create "v$V" "windows/dist/meetdeck-app-$V.zip" "windows/dist/MeetDeck-Setup.exe" "windows/dist/public/MeetDeck-Windows.zip" --title "MeetDeck $V" --notes "$NOTES"
 echo "Released MeetDeck $V"

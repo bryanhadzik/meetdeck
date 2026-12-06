@@ -34,10 +34,14 @@ HOME = Path(os.environ.get("LOCALAPPDATA") or (Path.home() / "AppData" / "Local"
 PROGRAM = ("python", "app", "seed", "start.py", "MeetDeck.exe", "README.txt", "MeetDeck.bat", "MeetDeck (show log).bat",
            "CTS console emulator.bat", "Uninstall MeetDeck.exe")
 URL = f"http://127.0.0.1:{PORT}/"
+# the Python that runs the server: "MeetDeck Server.exe" (pythonw.exe under MeetDeck's name and icon, so Windows
+# Firewall and Task Manager say MeetDeck, not Python - source windows/launcher-exe/server.c), or pythonw.exe
+SERVER = ROOT / "python" / "MeetDeck Server.exe"
+PYW = ROOT / "python" / "pythonw.exe"
 
 DATA.mkdir(parents=True, exist_ok=True)
 LOG = open(DATA / "meetdeck.log", "a", encoding="utf-8", buffering=1)
-if sys.stdout is None or "pythonw" in sys.executable.lower():
+if sys.stdout is None or "pythonw" in sys.executable.lower() or "meetdeck server" in sys.executable.lower():
     sys.stdout = sys.stderr = LOG
 
 
@@ -134,10 +138,14 @@ def _lnk_target(lnk) -> str:
 def launcher_exe():
     """Copy app/tools/MeetDeck.exe (updates bring it) to the MeetDeck folder when it's new or changed."""
     try:
-        for name in ("MeetDeck.exe", "Uninstall MeetDeck.exe"):
-            src, dst = APP / "tools" / name, ROOT / name
-            if src.exists() and (not dst.exists() or dst.read_bytes() != src.read_bytes()):
-                shutil.copy2(src, dst)
+        for name, dst in (("MeetDeck.exe", ROOT / "MeetDeck.exe"), ("Uninstall MeetDeck.exe", ROOT / "Uninstall MeetDeck.exe"),
+                          ("MeetDeck Server.exe", SERVER)):
+            src = APP / "tools" / name
+            if src.exists() and dst.parent.exists() and (not dst.exists() or dst.read_bytes() != src.read_bytes()):
+                try:
+                    shutil.copy2(src, dst)
+                except OSError:          # in use (MeetDeck is running as it): next start
+                    log(f"launcher exe: {name} is in use, not replaced")
     except Exception:
         log("launcher exe: " + traceback.format_exc())
 
@@ -213,34 +221,92 @@ def lan_urls() -> list:
     return [f"http://{ip}:{PORT}/" for ip in ips]
 
 
-def lan_open() -> bool | None:
-    """Can phones / other laptops reach MeetDeck through Windows Firewall? True: an inbound Allow rule for this
-    MeetDeck's Python (or the firewall is off). False: none, or a Block rule - typical when the first-start
-    firewall prompt needed an administrator and was cancelled. None: couldn't tell."""
-    py = str(ROOT / "python").lower()
+_FW = {}
+
+
+def fw_rules() -> dict | None:
+    """Windows Firewall's enabled inbound rules by program: {program path (lower case): {"allow", "block"}}, plus
+    "*off*" when the firewall is off. None: couldn't tell. Read once per start (netsh takes a moment)."""
+    if "rules" in _FW:
+        return _FW["rules"]
+    out = None
     try:
         run = lambda *a: subprocess.run(["netsh", "advfirewall", *a], capture_output=True, text=True,
                                         creationflags=0x08000000, timeout=20).stdout
         prof = run("show", "currentprofile")
-        if re.search(r"^State\s+OFF\s*$", prof, re.M | re.I):
-            return True
-        out = run("firewall", "show", "rule", "name=all", "dir=in", "verbose")
-        if "Rule Name" not in out:
-            return None
-        allow = block = False
-        for blk in out.split("Rule Name:")[1:]:
-            f = dict((k.strip().lower(), v.strip()) for k, _, v in (ln.partition(":") for ln in blk.splitlines()) if _)
-            prog = (f.get("program") or "").lower()
-            if not prog.startswith(py) or f.get("enabled", "").lower() != "yes":
-                continue
-            if f.get("action", "").lower() == "block":
-                block = True
-            elif f.get("action", "").lower() == "allow":
-                allow = True
-        return allow and not block
+        txt = run("firewall", "show", "rule", "name=all", "dir=in", "verbose")
+        if "Rule Name" in txt:
+            out = {}
+            if re.search(r"^State\s+OFF\s*$", prof, re.M | re.I):
+                out["*off*"] = {"allow"}
+            for blk in txt.split("Rule Name:")[1:]:
+                f = dict((k.strip().lower(), v.strip()) for k, _, v in (ln.partition(":") for ln in blk.splitlines()) if _)
+                prog, act = (f.get("program") or "").lower(), f.get("action", "").lower()
+                if prog and f.get("enabled", "").lower() == "yes" and act in ("allow", "block"):
+                    out.setdefault(prog, set()).add(act)
     except Exception:
         log("firewall check: " + traceback.format_exc())
+    _FW["rules"] = out
+    return out
+
+
+def lets_in(exe: Path) -> bool | None:
+    """Does Windows Firewall let other devices reach this program? None: couldn't tell."""
+    r = fw_rules()
+    if r is None:
         return None
+    if "*off*" in r:
+        return True
+    acts = r.get(str(exe).lower(), set())
+    return "allow" in acts and "block" not in acts
+
+
+def lan_open() -> bool | None:
+    """Can phones / other laptops reach MeetDeck through Windows Firewall? True: an inbound Allow rule for the
+    program running MeetDeck (or the firewall is off). False: none, or a Block rule - typical when the first-start
+    firewall prompt needed an administrator and was cancelled. None: couldn't tell."""
+    return lets_in(Path(sys.executable))
+
+
+def server_exe() -> Path:
+    """Which program should run MeetDeck: "MeetDeck Server.exe" - except where Windows Firewall already lets
+    pythonw.exe in and not it yet (a PC set up before it existed): keep phones working, stay on pythonw.exe."""
+    if not SERVER.exists():
+        return PYW
+    if os.environ.get("MEETDECK_HOST", "0.0.0.0") != "127.0.0.1" and lets_in(PYW) is True and lets_in(SERVER) is not True:
+        return PYW
+    return SERVER
+
+
+def switch_exe():
+    """Running on the wrong one of pythonw.exe / MeetDeck Server.exe: start again on the right one (once)."""
+    if os.name != "nt" or os.environ.get("MEETDECK_SWITCHED") or "--console" in sys.argv:
+        return
+    me = Path(sys.executable)
+    if me.name.lower() not in ("pythonw.exe", "meetdeck server.exe"):
+        return
+    want = server_exe()
+    if not want.exists() or want.resolve() == me.resolve():
+        return
+    log(f"starting on {want.name} instead of {me.name}")
+    os.environ["MEETDECK_SWITCHED"] = "1"
+    subprocess.Popen([str(want), "-X", "utf8", str(ROOT / "start.py"), *sys.argv[1:]], cwd=str(ROOT), creationflags=0x08000000)
+    os._exit(0)
+
+
+def allow_lan():
+    """Tray > Let other devices connect: one administrator prompt adds MeetDeck's Windows Firewall rule
+    (private and work networks only - not public Wi-Fi)."""
+    try:
+        import ctypes
+        exe = sys.executable
+        cmd = (f'/c netsh advfirewall firewall delete rule name="MeetDeck" program="{exe}" & '
+               f'netsh advfirewall firewall add rule name="MeetDeck" dir=in action=allow program="{exe}" '
+               f'enable=yes profile=private,domain')
+        r = ctypes.windll.shell32.ShellExecuteW(None, "runas", "cmd.exe", cmd, None, 0)
+        log(f"firewall allow asked ({r})")
+    except Exception:
+        log("firewall allow: " + traceback.format_exc())
 
 
 def tray(stop):
@@ -257,8 +323,9 @@ def tray(stop):
         ok = lan_open() if lan else False
         if lan and ok is False:      # the firewall keeps other devices out: don't offer an address that won't work
             log("Windows Firewall has no Allow rule for MeetDeck: only this PC can open it")
-            others = [pystray.MenuItem("Only this PC can open MeetDeck (Windows Firewall blocks other devices; "
-                                       "an administrator can allow it)", None, enabled=False)]
+            others = [pystray.MenuItem("Only this PC can open MeetDeck (Windows Firewall blocks other devices)", None, enabled=False),
+                      pystray.MenuItem("Let other devices connect... (asks for an administrator, then restart MeetDeck)",
+                                       lambda: allow_lan())]
         else:
             others = [pystray.MenuItem(f"Other devices: {u}", (lambda u: lambda: webbrowser.open(u))(u))
                       for u in (lan_urls() if lan else [])]
@@ -384,9 +451,10 @@ def main():
         force.unlink(missing_ok=True)
         run_from(HOME)
     force.unlink(missing_ok=True)
-    log("starting MeetDeck")
-    first_run()
     launcher_exe()
+    switch_exe()
+    log(f"starting MeetDeck ({Path(sys.executable).name})")
+    first_run()
     load_env()
     os.environ["MEETDECK_DATA"] = str(DATA)
     os.environ.setdefault("FONT_DIR", fonts())

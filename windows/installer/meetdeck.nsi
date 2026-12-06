@@ -57,4 +57,48 @@ Section "MeetDeck"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\MeetDeck" "UninstallString" '"$INSTDIR\Uninstall MeetDeck.exe"'
   WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\MeetDeck" "NoModify" 1
   WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\MeetDeck" "NoRepair" 1
+  ; Windows Firewall: let phones and other laptops reach MeetDeck (one administrator prompt, private and work
+  ; networks only). Skipped when the rule is already there, and in silent installs. Without it Windows asks about
+  ; "MeetDeck" on the first start instead, and the tray menu offers the same step later.
+  nsExec::ExecToStack `netsh advfirewall firewall show rule name="MeetDeck" verbose`
+  Pop $0
+  Pop $1
+  StrCpy $2 "$INSTDIR\python\MeetDeck Server.exe"
+  Push $1
+  Push $2
+  Call StrContains
+  Pop $3
+  StrCmp $3 "" 0 fw_done
+  MessageBox MB_YESNO|MB_ICONQUESTION "Let phones and other laptops on this network open MeetDeck (results, timer entry, the meet board)?$\r$\n$\r$\nWindows will ask for an administrator once. This only opens MeetDeck on private and work networks, not public Wi-Fi." /SD IDNO IDNO fw_done
+  ExecShell "runas" "netsh.exe" `advfirewall firewall add rule name="MeetDeck" dir=in action=allow program="$2" enable=yes profile=private,domain` SW_HIDE
+  fw_done:
 SectionEnd
+
+; StrContains: Push haystack, Push needle, Call, Pop result (the needle when found, "" when not). Case-insensitive.
+Function StrContains
+  Exch $R1   ; needle
+  Exch
+  Exch $R2   ; haystack
+  Push $R3
+  Push $R4
+  Push $R5
+  StrLen $R3 $R1
+  StrCpy $R4 0
+  loop:
+    StrCpy $R5 $R2 $R3 $R4
+    StrCmp $R5 $R1 found
+    StrCmp $R5 "" notfound
+    IntOp $R4 $R4 + 1
+    Goto loop
+  found:
+    StrCpy $R1 $R1
+    Goto done
+  notfound:
+    StrCpy $R1 ""
+  done:
+  Pop $R5
+  Pop $R4
+  Pop $R3
+  Pop $R2
+  Exch $R1
+FunctionEnd

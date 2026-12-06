@@ -79,10 +79,6 @@
       <div class="row" style="margin:8px 0">
         <button id="ckPlay">Play</button><button id="ckBack" title="One frame back">&#9664; frame</button><button id="ckFwd" title="One frame forward">frame &#9654;</button>
         <button id="ckB1" title="One second back">−1 s</button><button id="ckF1" title="One second forward">+1 s</button>
-        <button id="ckStart" title="Stop on the frame where the race started - step back and forward to find the starter's strobe">Start</button>
-        <button id="ckSetStart" title="Use the frame showing now as the start (the first frame the strobe is lit), and find the touches again">Set start here</button>
-        <button id="ckBoardStart" title="Use when the clip begins after the start: stop on the first frame the scoreboard in the picture changes to a new second (1.0 if the clip has it), click, and say what it reads - the start is set that long before this frame">Board time here</button>
-        <button id="ckAutoStart" class="hidden" title="Go back to finding the start automatically">Automatic start</button>
         <label class="muted">Speed <select id="ckSpd"><option>0.1</option><option selected>0.25</option><option>0.5</option><option>1</option></select></label>
         <label class="muted"><input type="checkbox" id="ckZones" checked> show zones</label>
         <button id="ckZoomOut" class="hidden" title="Back to the whole picture (or double-click the video)">Zoom out</button>
@@ -304,7 +300,6 @@ function ckShow() {
   const I = ck.info || {}, D = I.detect || {};
   const SRCS = {strobe: "from the strobe flash", "set by hand": "set by hand", lanes: "from the lanes' times (no strobe flash)"};
   $("#ckSub").textContent = I.detecting ? "finding touches…" : D.error ? "couldn't: " + D.error : D.lanes ? `start ${SRCS[D.start_src] || "from the lanes' times"}, ${D.start_in_clip.toFixed(2)} s into the clip` : "not checked yet - click Find touches";
-  $("#ckAutoStart").classList.toggle("hidden", I.start_fixed == null);
   $("#ckRun").disabled = !!I.detecting;
   const lanes = D.lanes || {}, refs = I.refs || {};
   const all = [...new Set([...Object.keys(refs), ...Object.keys(lanes)])].map(Number).sort((a, b) => a - b);
@@ -325,12 +320,13 @@ function ckShow() {
       ${hasB ? `<td style="${num}">${r.board_clip_t != null ? `<a href="#" data-board="${l}" title="Stop on the frame where this lane's time showed up on the scoreboard. ${r.board_lag < 0 ? "That was before the pad time - the pad was probably late; the board showed the button's time first." : "The board normally runs 0.1-0.7 s behind the pad."}" style="${r.board_lag < 0 || r.board_lag > 0.9 ? "color:#c0392b;font-weight:700" : ""}">${r.board_lag >= 0 ? "+" : "−"}${Math.abs(r.board_lag).toFixed(2)} s</a>` : '<span class="muted">–</span>'}</td>` : ""}
       <td style="white-space:nowrap">${r.clip_t != null ? `<button class="tb" data-jump="${l}" title="Play from 1.5 s before the touch, slowly">Watch</button> <button class="tb" data-frame="${l}" title="Stop on the detected touch frame">Touch</button>` : ""} <button class="tb" data-setmark="${l}" title="Mark the frame showing now as this lane's touch (the first frame the hand is on the wall). Your marks teach the detection.">Set touch</button></td></tr>`;
   }).join("") || `<tr><td colspan="9" class="muted">No lanes.</td></tr>`;
-  // the start, first, with the same jump buttons as a lane
-  if (D.start_in_clip != null) {
-    const span = 2 + used.length;
-    $("#ckRows").insertAdjacentHTML("afterbegin", `<tr style="background:${ck.lane === "S" ? "#eef6ff" : "#f6f9fa"}"><td><b>Start</b></td><td colspan="${span - 1}" class="muted">${D.start_src === "strobe" ? "from the starter's strobe flash" : D.start_src === "set by hand" ? "set by hand" : "lined up from the lanes' times - check it against the strobe"}</td>
-      <td style="${num}"><a href="#" data-start="1" style="font-weight:700" title="at ${tfmt(s0)} in the clip">0.00</a></td><td></td><td></td>${hasB ? "<td></td>" : ""}
-      <td style="white-space:nowrap"><button class="tb" data-start="1" data-play="1" title="Play from 1.5 s before the start, slowly">Watch</button> <button class="tb" data-start="1" title="Stop on the start frame">Start</button></td></tr>`);
+  // the start, first: the one place to watch, find and set it (same buttons as a lane's touch)
+  {
+    const span = 2 + used.length, has = D.start_in_clip != null;
+    const how = !has ? "not found yet - stop on the strobe frame and click Set start" : D.start_src === "strobe" ? "from the starter's strobe flash" : D.start_src === "set by hand" ? "set by hand" : "lined up from the lanes' times - check it against the strobe";
+    $("#ckRows").insertAdjacentHTML("afterbegin", `<tr style="background:${ck.lane === "S" ? "#eef6ff" : "#f6f9fa"}"><td><b>Start</b></td><td colspan="${span - 1}" class="muted">${how}</td>
+      <td style="${num}">${has ? `<a href="#" data-start="1" style="font-weight:700" title="at ${tfmt(s0)} in the clip">0.00</a>` : '<span class="muted">–</span>'}</td><td></td><td></td>${hasB ? "<td></td>" : ""}
+      <td style="white-space:nowrap">${has ? `<button class="tb" data-start="1" data-play="1" title="Play from 1.5 s before the start, slowly">Watch</button> <button class="tb" data-start="1" title="Stop on the start frame">Start</button> ` : ""}<button class="tb" data-ckset="1" title="Use the frame showing now as the start (the first frame the strobe is lit), and find the touches again">Set start</button> <button class="tb" data-ckboard="1" title="Use when the clip begins after the start: stop on the first frame the scoreboard in the picture changes to a new second (1.0 if the clip has it), click, and say what it reads - the start is set that long before this frame">Board time here</button>${I.start_fixed != null ? ` <button class="tb" data-ckauto="1" title="Go back to finding the start automatically">Automatic</button>` : ""}</td></tr>`);
   }
   ckDraw(); ckGraph();
 }
@@ -500,9 +496,8 @@ async function ckSetStart(at) {
   ck.poll = setInterval(async () => { await ckLoad(); if (!ck.info.detecting) clearInterval(ck.poll); }, 1500);
   ckLoad();
 }
-$("#ckSetStart").onclick = () => { ckV.pause(); ckSetStart(+(shown != null && Math.abs(shown - ckV.currentTime) < FD ? shown : ckV.currentTime).toFixed(3)); };
-$("#ckAutoStart").onclick = () => ckSetStart(null);
-$("#ckBoardStart").onclick = () => {
+function ckSetStartHere() { ckV.pause(); ckSetStart(+(shown != null && Math.abs(shown - ckV.currentTime) < FD ? shown : ckV.currentTime).toFixed(3)); }
+function ckBoardStart() {
   ckV.pause();
   // what the scoreboard in the picture reads on this frame: 1.0 normally (just press Enter), or any later
   // reading when the clip begins after 1.0 - the first frame it changes to a new whole second is best
@@ -512,12 +507,13 @@ $("#ckBoardStart").onclick = () => {
   if (!(r >= 0 && r < 600)) return alert("Type the time the scoreboard shows, e.g. 1.0 or 4.0");
   const now = shown != null && Math.abs(shown - ckV.currentTime) < FD ? shown : ckV.currentTime;
   ckSetStart(+(now - r).toFixed(3));
-};
-$("#ckStart").onclick = () => {
-  const s0 = (((ck.info || {}).detect || {}).start_in_clip);
-  if (s0 == null) return alert("Find touches first - that lines up the start.");
-  ckV.pause(); ckStopAt = null; pend = 0; ckV.currentTime = Math.max(0, s0);
-};
+}
+// the Start row's buttons (the row is redrawn, so one listener for all of them)
+document.addEventListener("click", e => {
+  const b = e.target.closest && e.target.closest("[data-ckset],[data-ckboard],[data-ckauto]"); if (!b) return;
+  e.preventDefault();
+  if (b.dataset.ckset) ckSetStartHere(); else if (b.dataset.ckboard) ckBoardStart(); else ckSetStart(null);
+});
 document.addEventListener("keydown", e => {
   if ($("#ckBody").classList.contains("hidden") || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
   if (e.key === "ArrowLeft" || e.key === "ArrowRight") { e.preventDefault(); stepFrames((e.key === "ArrowLeft" ? -1 : 1) * (e.shiftKey ? FPS : 1)); }

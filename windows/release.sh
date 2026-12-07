@@ -27,3 +27,4 @@ git push -q origin HEAD
 python3 windows/public_zip.py windows/dist/MeetDeck-Windows.zip windows/dist/public/MeetDeck-Windows.zip 2>/dev/null || { mkdir -p windows/dist/public && python3 windows/public_zip.py windows/dist/MeetDeck-Windows.zip windows/dist/public/MeetDeck-Windows.zip; }
 gh release create "v$V" "windows/dist/meetdeck-app-$V.zip" "windows/dist/MeetDeck-Setup.exe" "windows/dist/public/MeetDeck-Windows.zip" --title "MeetDeck $V" --notes "$NOTES"
 echo "Released MeetDeck $V"
+windows/pool_update.sh "$V" || true     # the pool PC installs it too, while windows/.pool-auto exists

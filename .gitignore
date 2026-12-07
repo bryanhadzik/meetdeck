@@ -24,3 +24,4 @@ timing/emulator-capture.json
 timing/tap-capture.json
 .secrets/
 app/google_client.json
+windows/.pool-auto

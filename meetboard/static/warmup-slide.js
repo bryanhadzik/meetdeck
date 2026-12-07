@@ -336,6 +336,18 @@ window.mbWarmupSlide = function (socket, opts) {
     when.appendChild(el('span', 'wus-c', countdown()));
     return when;
   }
+  // a long address (pratt.meetdeck.org) gets smaller rather than running under the QR code
+  function fitWidth(e) {
+    function fit() {
+      if (!e.isConnected) return;
+      e.style.fontSize = '';
+      var w = e.parentNode.clientWidth, fs = parseFloat(getComputedStyle(e).fontSize);
+      for (var i = 0; i < 30 && e.scrollWidth > w + 1 && fs > 8; i++) { fs *= 0.95; e.style.fontSize = fs + 'px'; }
+    }
+    requestAnimationFrame(fit);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
+    window.addEventListener('resize', fit);
+  }
   function qrBlock(imageRight) {
     var url = data && data.results_url; if (!url) return null;
     var box = el('div', 'wus-qr');
@@ -343,7 +355,9 @@ window.mbWarmupSlide = function (socket, opts) {
     img.appendChild(im); if (!imageRight) box.appendChild(img);
     var t = el('div', 'wus-qrt');
     t.appendChild(el('span', 'wus-qk', data.stream ? 'RESULTS & LIVE STREAM' : 'LIVE RESULTS'));
-    t.appendChild(el('span', 'wus-qu', url.replace(/^https?:\/\//, '').replace(/\/$/, '')));
+    var qu = el('span', 'wus-qu', url.replace(/^https?:\/\//, '').replace(/\/$/, ''));
+    t.appendChild(qu);
+    fitWidth(qu);
     t.appendChild(el('span', 'wus-qs', data.stream
       ? (MODE === 'full' ? 'Scan for heats, lanes and results. Family can\u2019t make it? The live stream is on that page \u2014 send it to them.'
                          : 'Heats and results on your phone. Share the live stream link from that page.')

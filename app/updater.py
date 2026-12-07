@@ -153,9 +153,13 @@ def restart(delay=1.0):
             fn()
         except Exception:
             pass
-    pyw = ROOT / "python" / "pythonw.exe"
-    exe = str(pyw if pyw.exists() else sys.executable)
-    subprocess.Popen([exe, "-X", "utf8", str(ROOT / "start.py"), "--restart"], cwd=str(ROOT),
+    # the new MeetDeck starts on "MeetDeck Server.exe" (so Windows Firewall sees MeetDeck, not Python, and its
+    # rule still applies), else pythonw.exe; and decides for itself which one to stay on (MEETDECK_SWITCHED would
+    # stop it: it's inherited from this process)
+    srv, pyw = ROOT / "python" / "MeetDeck Server.exe", ROOT / "python" / "pythonw.exe"
+    exe = str(srv if srv.exists() else pyw if pyw.exists() else sys.executable)
+    env = {k: v for k, v in os.environ.items() if k != "MEETDECK_SWITCHED"}
+    subprocess.Popen([exe, "-X", "utf8", str(ROOT / "start.py"), "--restart"], cwd=str(ROOT), env=env,
                      creationflags=0x00000008 | 0x00000200)     # DETACHED_PROCESS | NEW_PROCESS_GROUP
     time.sleep(0.5)
     os._exit(0)

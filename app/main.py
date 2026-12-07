@@ -131,6 +131,18 @@ def _stream(st: dict) -> bool:
     return _pool(st) and bool(st.get("exp_stream", False))
 
 
+def _scoreboard(st: dict) -> bool:
+    """Experimental: Scoreboard integration (needs Meet-board): meet-board reads the console's scoreboard feed, and
+    MeetDeck cross-checks each heat against it. On unless turned off - the pool has used it all season."""
+    return _pool(st) and bool(st.get("exp_scoreboard", True))
+
+
+def _autotimes(st: dict) -> bool:
+    """Scoreboard integration > Automatically get times, off unless turned on: when the scoreboard moves on to the
+    next race, the meet page gets the finished heat's times from the console by itself."""
+    return _scoreboard(st) and bool(st.get("exp_autotimes", False))
+
+
 def _music(st: dict) -> bool:
     """Experimental: Music (needs Meet-board), off unless turned on."""
     return _pool(st) and bool(st.get("exp_music", False))
@@ -460,6 +472,7 @@ def get_settings():
     pub["public_url"] = _pub_url(st)
     pub["pool_features"] = pub["exp_meetboard"] = _pool(st)
     pub["exp_stream"], pub["exp_music"] = _stream(st), _music(st)
+    pub["exp_scoreboard"], pub["exp_autotimes"] = _scoreboard(st), _autotimes(st)
     pub["meetboard_local"] = mbmanager.available()
     return {**pub, "current": cur, "seasons": sorted(seasons, reverse=True), "drive_write": _drive_can_write(st)}
 
@@ -556,7 +569,7 @@ def put_settings(body: dict):
     if "pool_features" in body and "exp_meetboard" not in body:
         body["exp_meetboard"] = body["pool_features"]
     mb_turned = None
-    for k in ("exp_meetboard", "exp_stream", "exp_music"):
+    for k in ("exp_meetboard", "exp_stream", "exp_music", "exp_scoreboard", "exp_autotimes"):
         if k in body:
             if k == "exp_meetboard" and bool(body[k]) != _pool(st):
                 mb_turned = bool(body[k])
@@ -4864,25 +4877,31 @@ def meetboard_send(mid: str):
     return {**got, "summary": meetboard.summary(doc), "via": "server"}
 
 
-_CC = {"at": 0.0, "heats": None, "err": None}
+_CC = {"at": 0.0, "heats": None, "live": None, "err": None}
 
 
 @app.get("/api/meets/{mid}/console_check")
 def console_check(mid: str):
     """Cross-check each heat against what meet-board saw the console show (times and places). Read-only."""
     d = _dir(mid)
-    url = _settings().get("meetboard_url")
+    st = _settings()
+    url = st.get("meetboard_url")
+    if not _scoreboard(st):
+        return {"heats": {}, "off": True}
     if not url:
         return {"heats": {}, "error": "no meet-board set up"}
-    if time.time() - _CC["at"] > 8:
+    auto = _autotimes(st)
+    if time.time() - _CC["at"] > (3 if auto else 8):       # automatic times: notice the next race sooner
         try:
-            _CC.update(heats=meetboard.console_results(url), err=None)
+            heats, live = meetboard.console_results(url, with_live=True)
+            _CC.update(heats=heats, live=live, err=None)
         except (OSError, RuntimeError) as e:
-            _CC.update(heats=None, err=str(getattr(e, "reason", e)))
+            _CC.update(heats=None, live=None, err=str(getattr(e, "reason", e)))
         _CC["at"] = time.time()
     if _CC["heats"] is None:
-        return {"heats": {}, "error": _CC["err"]}
-    return {"heats": meetboard.console_check(meetdb.load(_dbfile(d)), _CC["heats"])}
+        return {"heats": {}, "error": _CC["err"], "autotimes": auto}
+    return {"heats": meetboard.console_check(meetdb.load(_dbfile(d)), _CC["heats"]), "live": _CC["live"],
+            "autotimes": auto}
 
 
 @app.post("/api/meetboard/test")

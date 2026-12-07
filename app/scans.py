@@ -7,6 +7,7 @@ never races the meet's meta.json)."""
 import base64
 import io
 import json
+import re
 import secrets
 import threading
 import time
@@ -334,7 +335,9 @@ TOOL = {
 
 
 def _codes_hint() -> str:
-    return "DQ codes this meet uses (code: meaning): " + "; ".join(f"{c['code']}: {c['desc']}" for c in dqcodes.CODES)
+    return ("DQ codes this meet uses (code: meaning): " + "; ".join(f"{c['code']}: {c['desc']}" for c in dqcodes.CODES)
+            + ". Referees may write codes from the older 2013 sheet (7H walking on bottom, 7J standing on bottom, 7K pulling "
+              "on lane line, 7L finish in wrong lane, 7M unsportsmanlike conduct): report the code exactly as written.")
 
 
 def _content(path: Path, ext: str) -> list:
@@ -496,11 +499,16 @@ def check(m: dict, idx: dict, d: Path | None = None) -> list:
                 for i, q in enumerate(h.get("dqs") or []):
                     lane = q.get("lane")
                     e = by_lane.get(lane)
-                    code = (q.get("code") or "").strip().upper().replace(" ", "")
-                    code2 = (q.get("code2") or "").strip().upper().replace(" ", "")
+                    written = (q.get("code") or "").strip().upper().replace(" ", "")
+                    code = dqcodes.normalize(written)          # the referee's 2013-sheet code -> Meet Manager's
+                    code2 = dqcodes.normalize(q.get("code2") or "")
                     item = f"{s['id']}:{p.get('page')}:{h.get('event')}:{h.get('heat')}:{lane}"
                     dd = {"item": item, "lane": lane, "code": code, "code2": code2, "infraction": q.get("infraction") or "",
                           "box": bool(q.get("box_checked")), "unsure": bool(q.get("unsure")), "state": marks.get(item, "")}
+                    note = " ".join(str(q.get(k) or "") for k in ("infraction", "code"))
+                    dd["ns_note"] = bool(re.search(r"no[\s-]*show|\bns\b|scratch|did\s*n[o']?t\s*swim|\bdns\b", note, re.I)) and code not in dqcodes.BY_CODE
+                    if written != code:
+                        dd["written"] = written
                     dd["code_ok"] = code in dqcodes.BY_CODE
                     dd["code2_ok"] = not code2 or code2 in dqcodes.BY_CODE
                     if dd["code_ok"]:
@@ -517,6 +525,10 @@ def check(m: dict, idx: dict, d: Path | None = None) -> list:
                         # the meet already has this DQ: same code, or the referee wrote no code / something that
                         # isn't a DQ code (a misread, or a number of their own) - the code in the results stands
                         if dd["meet_dq"] and (dd["meet_dq"] == code or not code or not dd["code_ok"]):
+                            dd["already"] = True
+                        # the referee wrote "no show" (or NS / scratch) in the DQ space: not a DQ - it agrees when the
+                        # meet has this lane as a no-show
+                        if dd["ns_note"] and dd["meet_ns"]:
                             dd["already"] = True
                     dqs.append(dd)
                 hh["dqs"] = dqs

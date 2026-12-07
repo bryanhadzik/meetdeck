@@ -69,7 +69,7 @@ for f in hosts hosts.json template rules settings.json; do [ -e data/$f ] && cp 
 python3 - "$B/MeetDeck/seed/settings.json" <<'PY'
 import json,sys
 p=sys.argv[1]; s=json.load(open(p))
-for k in ("drive_token","drive_url"): s.pop(k,None)       # Drive write access is set up per PC
+for k in ("drive_token","drive_url","drive_oauth","md_site","md_key","md_claimed"): s.pop(k,None)   # set up per PC
 json.dump(s,open(p,"w"),indent=1)
 PY
 [ "$1" = "--with-meets" ] && cp -r data/meets "$B/MeetDeck/seed/meets"

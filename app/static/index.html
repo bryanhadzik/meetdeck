@@ -459,14 +459,28 @@ a{color:var(--accent)}a:visited{color:var(--accent)}mark{background:#ffe066;colo
   </section>
   <section>
     <h2>Phone results</h2>
-    <div class="muted" style="font-size:13px">A public, phone-friendly results page for spectators (no login, works on cellular). MeetDeck publishes it to
-      a GitHub Pages site after each scored race; phones see it about a minute later. Put the address on the board.</div>
+    <div class="muted" style="font-size:13px">A public, phone-friendly results page for spectators (no login, works on cellular). MeetDeck updates it
+      after each scored race; phones see it within about a minute. Put the address or the QR code on the board.</div>
+    <div id="mdOff" class="hidden" style="margin-top:8px">
+      <div class="row" style="gap:6px;align-items:center;flex-wrap:wrap"><span style="font-size:14px">Your address:</span>
+        <span class="mono" style="font-size:15px">https://<input id="mdName" placeholder="yourpool" style="width:150px;font:inherit" autocomplete="off" spellcheck="false">.meetdeck.org</span>
+        <button class="small" id="mdClaim">Turn on phone results</button></div>
+      <div id="mdMsg" class="muted" style="font-size:13px;margin-top:4px">Pick a short name for your pool or school, like <i>pratt</i> or <i>riverton</i> &mdash; letters, numbers and dashes.</div>
+    </div>
+    <div id="mdOn" class="hidden" style="margin-top:8px">
+      <div class="row" style="gap:16px;align-items:center;flex-wrap:wrap"><div id="mdQr" style="width:120px;height:120px;background:#fff;border-radius:6px;padding:4px"></div>
+        <div><div style="font-size:15px">Spectators go to <a id="mdUrl" target="_blank" rel="noopener" style="font-weight:700"></a></div>
+          <div class="muted" style="font-size:12.5px;margin-top:4px">Print a sign with this QR code from the meet's print menu (<b>Results sign</b>).</div>
+          <button class="ghost small" id="mdForget" style="margin-top:6px">Stop publishing from this PC&hellip;</button></div></div>
+    </div>
+    <details id="pubGh" style="margin-top:8px"><summary class="muted" style="font-size:13px">Advanced: publish to your own GitHub Pages site instead</summary>
     <div class="row" style="margin-top:8px"><label>GitHub repository <input id="sPubRepo" placeholder="your-github-name/swim-results" style="width:220px"></label>
       <label>Short address <input id="sPubDom" placeholder="swim.example.org (optional)" style="width:200px"></label></div>
     <div class="row" style="margin-top:6px"><label>GitHub token <input id="sPubTok" type="password" placeholder="github_pat_…" style="width:260px" autocomplete="off"></label>
       <button class="small" id="sPubSave">Save</button><span class="muted" id="sPubMsg" style="font-size:13px"></span></div>
     <div class="muted" style="font-size:12.5px;margin-top:4px">Token: GitHub &rarr; Settings &rarr; Developer settings &rarr; Fine-grained tokens &rarr; only this repository,
       permission <b>Contents: read and write</b>. It stays on this computer.</div>
+    </details>
     <div class="streamOnly"><div class="row" style="margin-top:8px"><label>Live stream player <input id="sStream" placeholder="https://…/iframe" style="width:420px" autocomplete="off"></label>
       <button class="small" id="sStreamSave">Save</button><span class="muted" id="sStreamMsg" style="font-size:13px"></span></div>
     <div class="muted" style="font-size:12.5px;margin-top:4px">The embed (iframe) address of the stream player. The phone page shows it above the results while OBS is streaming.
@@ -485,6 +499,12 @@ a{color:var(--accent)}a:visited{color:var(--accent)}mark{background:#ffe066;colo
       after a swim, and each event's #1, state line (#32, #20 relays) and record. Start lists sent to meet-board carry the ranks for the blocks.</div>
     <label class="row" style="margin-top:6px;font-size:13.5px"><input type="checkbox" id="sUscOn"> Use state standings</label>
     <div class="row" style="margin-top:4px;font-size:13.5px"><span id="sUscStat" class="muted"></span><button class="ghost small" id="sUscRef">Check now</button></div>
+  </section>
+  <section id="remSec" class="hidden">
+    <h2>Other devices</h2>
+    <label style="display:flex;gap:8px;align-items:flex-start"><input type="checkbox" id="remOn" style="margin-top:3px">
+      <span>Allow other devices to connect<br><span class="muted" style="font-size:13px">Phones, other laptops and the meet board's TVs on this network open MeetDeck at this PC's address. Off: only this PC can open it, and Windows never asks about the firewall. Turning it on asks for an administrator once (Windows Firewall, private and work networks only), then MeetDeck restarts.</span></span></label>
+    <div id="remMsg" class="muted" style="font-size:13px;margin-top:6px"></div>
   </section>
   <section>
     <h2>Timing</h2>
@@ -542,6 +562,28 @@ const parseD = s => { s = String(s).trim(); if (!s) return {year: 0, month: 0, d
   m = s.match(/^'?(\d{2})$/); if (m) return {year: (+m[1] > 50 ? 1900 : 2000) + +m[1], month: 0, day: 0};
   return null; };
 const hostName = id => (HOSTS.find(h => h.id === id) || {}).name || id;
+
+// ---------------- other devices (Windows) ----------------
+async function remShow() {
+  let r; try { r = await api("/api/remote"); } catch (e) { return; }
+  if (!r.windows) return;
+  $("#remSec").classList.remove("hidden");
+  $("#remOn").checked = r.on; $("#remOn").disabled = r.fixed;
+  $("#remMsg").innerHTML = r.fixed ? "Set by MEETDECK_HOST in Documents\\MeetDeck\\meetdeck.env."
+    : !r.on ? "Only this PC can open MeetDeck."
+    : !r.listening ? "Restart MeetDeck to start listening for other devices."
+    : r.firewall === false ? '<span style="color:#c0392b">Windows Firewall is blocking other devices.</span> Turn this off and on again to fix the firewall rule (it asks for an administrator).'
+    : `Other devices open <b>${esc(r.url)}</b>`;
+}
+$("#remOn").onchange = async e => {
+  const on = e.target.checked;
+  if (!confirm(on ? "Let phones, laptops and TVs on this network connect?\n\nWindows will ask for an administrator, then MeetDeck restarts."
+                  : "Only this PC will be able to open MeetDeck (and the meet board). MeetDeck restarts.")) { e.target.checked = !on; return; }
+  try { await api("/api/remote", J("POST", {on})); } catch (err) { e.target.checked = !on; return alert(err.message); }
+  $("#remMsg").textContent = "MeetDeck is restarting…";
+  setTimeout(() => location.reload(), 9000);
+};
+remShow();
 
 // ---------------- tabs ----------------
 function tab(which) {
@@ -737,6 +779,7 @@ async function loadSetup() {
   expShow();
   $("#sGcLink").textContent = SET.goatcounter ? " open stats" : ""; $("#sGcLink").href = SET.goatcounter ? `https://${SET.goatcounter}.goatcounter.com` : "#";
   $("#sPubUrl").textContent = $("#sPubUrl").href = SET.public_url || "";
+  mdShow();
   gShow();
   bkLoad();
 }
@@ -1177,6 +1220,36 @@ async function uscShow(d) {
 $("#sUscOn").onchange = async () => uscShow(await api("/api/statecoach", J("POST", {on: $("#sUscOn").checked})));
 $("#sUscRef").onclick = async () => { $("#sUscStat").textContent = "Downloading…"; uscShow(await api("/api/statecoach", J("POST", {refresh: true, wait: true}))); };
 uscShow().catch(() => {});
+// ---- phone results at <name>.meetdeck.org ----
+function mdShow() {
+  const on = !!SET.md_on, gh = !on && !!(SET.public_token_set && SET.public_repo);
+  $("#mdOn").classList.toggle("hidden", !on); $("#mdOff").classList.toggle("hidden", on || gh);
+  $("#pubGh").classList.toggle("hidden", on); if (gh) $("#pubGh").open = true;
+  if (on) { $("#mdUrl").textContent = $("#mdUrl").href = SET.public_url;
+    api("/api/public/qr").then(r => { $("#mdQr").innerHTML = r.qr; const v = $("#mdQr svg"); if (v) { v.setAttribute("width", "100%"); v.setAttribute("height", "100%"); if (!v.getAttribute("viewBox")) v.setAttribute("viewBox", "0 0 160 160"); } }).catch(() => {}); }
+  $("#sPubUrl").parentElement.classList.toggle("hidden", on || !SET.public_url);
+}
+let mdT = null;
+$("#mdName").oninput = () => {
+  const n = $("#mdName").value = $("#mdName").value.toLowerCase().replace(/[^a-z0-9-]/g, "");
+  clearTimeout(mdT); if (!n) return;
+  mdT = setTimeout(async () => {
+    try { const r = await api("/api/public/md/check?name=" + encodeURIComponent(n));
+      if (r.name !== $("#mdName").value) return;
+      $("#mdMsg").innerHTML = r.free ? `<span style="color:var(--ok)">${esc(n)}.meetdeck.org is free</span>` : `<span style="color:var(--err)">${esc(r.reason === "taken" ? n + ".meetdeck.org is taken - try another" : r.reason)}</span>`; }
+    catch (e) { $("#mdMsg").innerHTML = `<span style="color:var(--err)">${esc(e.message)}</span>`; }
+  }, 400);
+};
+$("#mdClaim").onclick = async () => {
+  const n = $("#mdName").value.trim(); if (!n) { $("#mdName").focus(); return; }
+  if (!confirm(`Use https://${n}.meetdeck.org for your phone results? The name can't be changed later from here.`)) return;
+  try { SET = await api("/api/public/md/claim", J("POST", {name: n, school: SET.meetmobile_license || ""})); loadSetup(); }
+  catch (e) { $("#mdMsg").innerHTML = `<span style="color:var(--err)">${esc(e.message)}</span>`; }
+};
+$("#mdForget").onclick = async () => {
+  if (!confirm("Stop publishing phone results from this PC? The address stays reserved for you, but this PC forgets its key - write to MeetDeck to move it to another PC.")) return;
+  try { SET = await api("/api/public/md/forget", {method: "POST"}); loadSetup(); } catch (e) { alert(e.message); }
+};
 $("#sPubAuto").onchange = async () => {
   try { SET = await api("/api/settings", J("PUT", {public_auto: $("#sPubAuto").checked})); $("#sPubMsg").textContent = SET.public_auto ? "Auto-publish on" : "Auto-publish off"; }
   catch (e) { $("#sPubMsg").textContent = e.message; }

@@ -201,6 +201,7 @@ body:not(.meetPanels) #scBox, body:not(.meetPanels) #mbBox, body:not(.meetPanels
       <div class="prow"><span>Psych sheet <span class="muted" style="font-size:11px">(entries ranked by seed time)</span></span><button class="small" data-pr="psych">Print</button><button class="ghost small" data-pdf="psych">PDF</button></div>
       <div class="prow"><span>Lane assignments <span class="muted" style="font-size:11px">(NFHS 5-3, for the coaches)</span></span><button class="small" data-pr="lanes">Print</button><button class="ghost small" data-pdf="lanes">PDF</button></div>
       <div class="prow"><span>Results sign <span class="muted">(QR code to the phone page)</span></span><button class="small" data-pr="qrsign">Print</button><button class="ghost small" data-pdf="qrsign">PDF</button></div>
+      <div class="prow"><span>DQ codes <span class="muted" style="font-size:11px">(for the referee's clipboard)</span></span><button class="small" data-pr="dqcodes">Print</button><button class="ghost small" data-pdf="dqcodes">PDF</button></div>
       <div class="pgrp">Referee</div>
       <div class="prow"><span>Referee program</span><button class="small" data-pr="referee">Print</button><button class="ghost small" data-pdf="referee">PDF</button></div>
       <div class="prow"><span title="Referee program with DQ and order-of-finish boxes - landscape, one event per page">Referee DQ A <span class="muted" style="font-size:11px">(landscape, event per page)</span></span><button class="small" data-pr="referee3a">Print</button><button class="ghost small" data-pdf="referee3a">PDF</button></div>
@@ -970,10 +971,13 @@ function scEntryRec(e) {
   return ds.map(d => {
     const q = d.q, all = d.items.join(","), settled = q.already || q.state === "applied" || q.state === "dismissed";
     const same = isDq && (!q.code || (e.dq || "").toUpperCase() === q.code);
-    const code = q.code ? `<b>${esc(q.code)}</b>${q.code_ok ? ` <span class="muted">${esc(q.desc || "")}</span>` : ` <span style="color:var(--err)">(not a DQ code)</span>`}` : `<span style="color:var(--warn)">no code written</span>`;
+    const code = q.code ? `<b>${esc(q.code)}</b>${q.written ? ` <span class="muted" title="The referee wrote ${esc(q.written)} from the older code sheet; Meet Manager's code for it is ${esc(q.code)}">(written ${esc(q.written)})</span>` : ""}${q.code_ok ? ` <span class="muted">${esc(q.desc || "")}</span>` : ` <span style="color:var(--err)">(not a DQ code)</span>`}` : `<span style="color:var(--warn)">no code written</span>`;
     const code2 = q.code2 ? ` + <b>${esc(q.code2)}</b>` : "";
     let act, rec;
     if (q.problem) { act = ""; rec = `<span style="color:var(--warn)">${esc(q.problem)}</span>`; }
+    else if (q.ns_note && st === "R") { act = ""; rec = `<span style="color:var(--ok)">&#10003; no show - results agree</span>`; }
+    else if (q.ns_note && q.state !== "dismissed") { rec = `<b style="color:var(--warn)">Referee wrote no show - the results have a swim here</b>`;
+      act = `<button class="ghost small" data-scmark="${all}" data-st="dismissed" title="The referee's note is wrong for this lane - ignore it">Dismiss</button>`; }
     else if (same) { act = ""; rec = `<span style="color:var(--ok)">&#10003; results agree</span>`; }
     else if (q.state === "dismissed") { rec = `<span class="muted">dismissed</span>`; act = `<button class="ghost small" data-scmark="${all}" data-st="">Undo</button>`; }
     else if (q.state === "applied" || q.already) { rec = `<span class="badge" title="Dealt with, but the results don't show this DQ code">results differ</span>`; act = ""; }
@@ -984,10 +988,10 @@ function scEntryRec(e) {
       act = `${q.code_ok && q.code2_ok ? `<button class="small danger" data-scdq="${all}">Apply DQ ${esc(q.code)}</button>` : `<button class="small" data-dqedit="${e.key}">Enter DQ…</button>`}
         <button class="ghost small" data-scmark="${all}" data-st="dismissed" title="The referee's mark is wrong for this lane - ignore it">Dismiss</button>`;
     }
-    const bg = q.problem ? "background:var(--warn-bg)" : same || settled ? "" : "background:var(--err-bg)";
+    const bg = q.problem || (q.ns_note && st !== "R" && !settled) ? "background:var(--warn-bg)" : same || settled || (q.ns_note && st === "R") ? "" : "background:var(--err-bg)";
     return `<tr class="screc"><td></td><td colspan="40" style="padding:2px 8px 6px;${bg}">
       <div class="row" style="gap:8px;align-items:center;font-size:12.5px;flex-wrap:wrap">&#128196; <span class="muted">Referee ${d.reads.map(scLink).join("")}</span>
-        <span class="badge dq">DQ</span> ${code}${code2}${q.infraction ? ` <span>"${esc(q.infraction)}"</span>` : ""}${q.unsure && !settled ? ` <span class="badge" title="Hard to read - check the scan">check the scan</span>` : ""}
+        ${q.ns_note ? `<span class="badge">NS</span>` : `<span class="badge dq">DQ</span> ${code}${code2}`}${q.infraction ? ` <span>"${esc(q.infraction)}"</span>` : ""}${q.unsure && !settled ? ` <span class="badge" title="Hard to read - check the scan">check the scan</span>` : ""}
         <span>&rarr; ${rec}</span><span class="grow"></span>${act}</div></td></tr>`;
   }).join("");
 }
@@ -1036,7 +1040,7 @@ function scHeatAll(hn, reads) {
   }
   for (const d of dqs.values()) {
     const q = d.q, all = d.items.join(","), settled = q.already || q.state === "applied" || q.state === "dismissed";
-    const code = q.code ? `<b>${esc(q.code)}</b>${q.code_ok ? ` <span class="muted">${esc(q.desc || "")}</span>` : ` <span style="color:var(--err)">(not a DQ code)</span>`}` : `<span style="color:var(--warn)">no code written</span>`;
+    const code = q.code ? `<b>${esc(q.code)}</b>${q.written ? ` <span class="muted" title="The referee wrote ${esc(q.written)} from the older code sheet; Meet Manager's code for it is ${esc(q.code)}">(written ${esc(q.written)})</span>` : ""}${q.code_ok ? ` <span class="muted">${esc(q.desc || "")}</span>` : ` <span style="color:var(--err)">(not a DQ code)</span>`}` : `<span style="color:var(--warn)">no code written</span>`;
     const code2 = q.code2 ? ` + <b>${esc(q.code2)}</b>` : "";
     let act;
     if (q.problem) act = `<span style="color:var(--warn)">${esc(q.problem)}</span>`;
@@ -1535,7 +1539,7 @@ document.addEventListener("click", async ev => {
 // Video verify: touch time read off the pool camera - shown for reference, never used for a time
 const hasVid = () => !!(S && S.video && Object.keys(S.video).length);
 // the video runs a little off on average, so it "agrees" within the usual tolerance plus 0.3 s
-const vtol = () => 1.0 + 1e-9;   // video agrees when within 1 s of the time it is compared with
+const vtol = () => 2.0 + 1e-9;   // video agrees when within 2 s of the time it is compared with
 // a third timer's box shows once any lane in the meet has a timer 3 time (from a timer's phone)
 const T3 = () => !!(M && M.entries.some(e => +e.watch3 > 0));
 const vidOf = e => (S && S.video || {})[e.key];
@@ -2611,7 +2615,7 @@ function dqDesc(code, e) {
 }
 // Meet Manager's code list has two "Declared false start" codes (7B, 7P) and two "Did not finish" (7C, 7Q) - same meaning.
 // DFS has its own button, so the picker shows neither DFS code, and only 7C for did not finish.
-const DQ_HIDE = ["7B", "7P", "7Q"];
+const DQ_HIDE = ["7B", "7P", "7Q", "7K"];   // 7K: the old sheet's pulling on lane line, entered as 7W
 const dqText = e => [e.dq, e.dq2].filter(Boolean).map(c => `${c} ${dqDesc(c, e)}`).join(" / ");
 function dqGroupsFor(e) {
   const v = evOf(e.event), g = STROKE_GROUP[v.stroke];

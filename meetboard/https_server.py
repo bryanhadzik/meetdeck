@@ -161,7 +161,7 @@ def start(app, port, folder):
     try:
         cert, key = ensure_cert(folder)
         from werkzeug.serving import make_server
-        srv = make_server('0.0.0.0', int(port), app, threaded=True, ssl_context=(cert, key))
+        srv = make_server(os.environ.get('MEETBOARD_HOST', '0.0.0.0'), int(port), app, threaded=True, ssl_context=(cert, key))
     except (Exception, SystemExit) as e:    # port in use (werkzeug exits!), no cryptography, ...
         STATE.update(port=0, error=str(e))
         print('HTTPS listener not started:', e)

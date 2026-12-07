@@ -198,9 +198,9 @@ def serve():
     sys.path.insert(0, str(APP))
     os.chdir(ROOT)
     import main  # noqa: F401  (MeetDeck server)
-    # every network card (0.0.0.0), so phones / other laptops on the same network can open it at
-    # http://<this PC's IP>:8001 - MEETDECK_HOST=127.0.0.1 in meetdeck.env keeps it to this PC only
-    uvicorn.run(main.app, host=os.environ.get("MEETDECK_HOST", "0.0.0.0"), port=PORT, log_level="warning", log_config=None)
+    # this PC only, unless Setup > Other devices is on: then every network card (0.0.0.0), so phones / other
+    # laptops on the same network can open it at http://<this PC's IP>:8001
+    uvicorn.run(main.app, host="0.0.0.0" if remote_on() else "127.0.0.1", port=PORT, log_level="warning", log_config=None)
 
 
 def lan_urls() -> list:
@@ -221,44 +221,16 @@ def lan_urls() -> list:
     return [f"http://{ip}:{PORT}/" for ip in ips]
 
 
-_FW = {}
-
-
-def fw_rules() -> dict | None:
-    """Windows Firewall's enabled inbound rules by program: {program path (lower case): {"allow", "block"}}, plus
-    "*off*" when the firewall is off. None: couldn't tell. Read once per start (netsh takes a moment)."""
-    if "rules" in _FW:
-        return _FW["rules"]
-    out = None
-    try:
-        run = lambda *a: subprocess.run(["netsh", "advfirewall", *a], capture_output=True, text=True,
-                                        creationflags=0x08000000, timeout=20).stdout
-        prof = run("show", "currentprofile")
-        txt = run("firewall", "show", "rule", "name=all", "dir=in", "verbose")
-        if "Rule Name" in txt:
-            out = {}
-            if re.search(r"^State\s+OFF\s*$", prof, re.M | re.I):
-                out["*off*"] = {"allow"}
-            for blk in txt.split("Rule Name:")[1:]:
-                f = dict((k.strip().lower(), v.strip()) for k, _, v in (ln.partition(":") for ln in blk.splitlines()) if _)
-                prog, act = (f.get("program") or "").lower(), f.get("action", "").lower()
-                if prog and f.get("enabled", "").lower() == "yes" and act in ("allow", "block"):
-                    out.setdefault(prog, set()).add(act)
-    except Exception:
-        log("firewall check: " + traceback.format_exc())
-    _FW["rules"] = out
-    return out
-
-
 def lets_in(exe: Path) -> bool | None:
     """Does Windows Firewall let other devices reach this program? None: couldn't tell."""
-    r = fw_rules()
-    if r is None:
-        return None
-    if "*off*" in r:
-        return True
-    acts = r.get(str(exe).lower(), set())
-    return "allow" in acts and "block" not in acts
+    import winfw
+    return winfw.lets_in(exe)
+
+
+def remote_on() -> bool:
+    """Setup > Other devices (off unless turned on; MEETDECK_HOST in meetdeck.env overrides)."""
+    import winfw
+    return winfw.remote_on(_settings())
 
 
 def lan_open() -> bool | None:
@@ -273,7 +245,7 @@ def server_exe() -> Path:
     pythonw.exe in and not it yet (a PC set up before it existed): keep phones working, stay on pythonw.exe."""
     if not SERVER.exists():
         return PYW
-    if os.environ.get("MEETDECK_HOST", "0.0.0.0") != "127.0.0.1" and lets_in(PYW) is True and lets_in(SERVER) is not True:
+    if remote_on() and lets_in(PYW) is True and lets_in(SERVER) is not True:
         return PYW
     return SERVER
 
@@ -295,16 +267,17 @@ def switch_exe():
 
 
 def allow_lan():
-    """Tray > Let other devices connect: one administrator prompt adds MeetDeck's Windows Firewall rule
-    (private and work networks only - not public Wi-Fi)."""
+    """Tray > Let other devices connect: turns Setup > Other devices on, adds MeetDeck's Windows Firewall rule (one
+    administrator prompt, private and work networks only) and restarts MeetDeck so it listens on the network."""
     try:
-        import ctypes
-        exe = sys.executable
-        cmd = (f'/c netsh advfirewall firewall delete rule name="MeetDeck" program="{exe}" & '
-               f'netsh advfirewall firewall add rule name="MeetDeck" dir=in action=allow program="{exe}" '
-               f'enable=yes profile=private,domain')
-        r = ctypes.windll.shell32.ShellExecuteW(None, "runas", "cmd.exe", cmd, None, 0)
-        log(f"firewall allow asked ({r})")
+        import json, winfw, updater
+        st = _settings()
+        st["allow_remote"] = True
+        (DATA / "settings.json").write_text(json.dumps(st, indent=1))
+        if winfw.lets_in(Path(sys.executable)) is not True:
+            log(f"firewall allow asked ({winfw.allow(Path(sys.executable))})")
+        mbmanager.stop()
+        updater.restart(2.0)
     except Exception:
         log("firewall allow: " + traceback.format_exc())
 
@@ -319,16 +292,18 @@ def tray(stop):
         else:
             img = Image.new("RGB", (64, 64), (31, 111, 235))
             ImageDraw.Draw(img).text((14, 20), "MD", fill="white")
-        lan = os.environ.get("MEETDECK_HOST", "0.0.0.0") != "127.0.0.1"
+        lan = remote_on()
         ok = lan_open() if lan else False
-        if lan and ok is False:      # the firewall keeps other devices out: don't offer an address that won't work
+        if not lan:
+            others = [pystray.MenuItem("Let other devices connect... (phones, laptops, the meet board's TVs)", lambda: allow_lan())]
+        elif ok is False:      # the firewall keeps other devices out: don't offer an address that won't work
             log("Windows Firewall has no Allow rule for MeetDeck: only this PC can open it")
             others = [pystray.MenuItem("Only this PC can open MeetDeck (Windows Firewall blocks other devices)", None, enabled=False),
-                      pystray.MenuItem("Let other devices connect... (asks for an administrator, then restart MeetDeck)",
+                      pystray.MenuItem("Let other devices connect... (asks for an administrator, then MeetDeck restarts)",
                                        lambda: allow_lan())]
         else:
             others = [pystray.MenuItem(f"Other devices: {u}", (lambda u: lambda: webbrowser.open(u))(u))
-                      for u in (lan_urls() if lan else [])]
+                      for u in lan_urls()]
         st = _settings()
         mb = mbmanager.enabled(st) and mbmanager.runs_here(st)
         tools = APP / "tools" / "MeetDeck-Launcher.ps1"
@@ -385,7 +360,7 @@ def move_home(force=False) -> bool:
     try:
         if ROOT.resolve() == HOME.resolve() or os.environ.get("MEETDECK_NO_MOVE") or not (ROOT / "python").exists():
             return False
-        if not force and os.environ.get("MEETDECK_HOST", "0.0.0.0") != "127.0.0.1" and lan_open() is True:
+        if not force and remote_on() and lan_open() is True:
             (DATA / "move_pending.txt").write_text(f"{ROOT}\n{HOME}\n", encoding="utf-8")
             log(f"not moving to {HOME}: Windows Firewall lets phones in to this copy only (an administrator has to allow the new one)")
             return False

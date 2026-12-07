@@ -5198,7 +5198,7 @@ def main():
         socketio.start_background_task(target=blackout_worker)
         wiim_player.ann_volume = float(settings.get('wiim_ann_volume', 0.7) or 0)
         wiim_player.configure(_music_output_wiim(), settings.get('wiim_host', ''))
-        socketio.run(app, host="0.0.0.0", port=port, allow_unsafe_werkzeug=True)
+        socketio.run(app, host=os.environ.get("MEETBOARD_HOST", "0.0.0.0"), port=port, allow_unsafe_werkzeug=True)
     except:
         traceback.print_exc()
     finally:

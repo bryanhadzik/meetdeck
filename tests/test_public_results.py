@@ -27,7 +27,7 @@ def test_files_and_url():
     f = pr.files({"meet": {"name": "x"}, "updated": "now"}, "swim.example.org")
     assert set(f) == {"index.html", "results.json", ".nojekyll", "robots.txt", "CNAME"} and f["CNAME"] == "swim.example.org\n"
     assert "Disallow: /" in f["robots.txt"] and 'name="robots" content="noindex' in f["index.html"]
-    assert pr.site_url("bryanhadzik/swim-results") == "https://bryanhadzik.github.io/swim-results/" and pr.DEFAULT_DOMAIN == "pratt.meetdeck.org"
+    assert pr.site_url("bryanhadzik/swim-results") == "https://bryanhadzik.github.io/swim-results/" and pr.DEFAULT_DOMAIN == ""
     assert pr.site_url("a/b", "swim.example.org") == "https://swim.example.org/"
 
 

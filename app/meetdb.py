@@ -586,7 +586,7 @@ def op_dq(m, key, code, code2="", keep_time=True):
     otherwise no official time ('F', e.g. a declared false start)."""
     import dqcodes
     e = find(m, key)
-    code, code2 = (code or "").strip().upper(), (code2 or "").strip().upper()
+    code, code2 = dqcodes.normalize(code), dqcodes.normalize(code2)
     if code not in dqcodes.BY_CODE:
         raise ValueError(f"Unknown DQ code {code}")
     if code2 and code2 not in dqcodes.BY_CODE:

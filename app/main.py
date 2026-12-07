@@ -144,7 +144,18 @@ def _pub_domain(st: dict) -> str:
     return st.get("public_domain", public_results.DEFAULT_DOMAIN if _pool(st) else "")
 
 
+def _pub_md(st: dict) -> bool:
+    """Phone results go to <name>.meetdeck.org (claimed in Setup) rather than a GitHub Pages site."""
+    return bool(st.get("md_site") and st.get("md_key"))
+
+
+def _pub_ready(st: dict) -> bool:
+    return _pub_md(st) or bool(st.get("public_token"))
+
+
 def _pub_url(st: dict) -> str:
+    if _pub_md(st):
+        return public_results.md_url(st["md_site"])
     repo, dom = _pub_repo(st), _pub_domain(st)
     return public_results.site_url(repo, dom) if (repo or dom) else ""
 
@@ -438,18 +449,71 @@ def get_settings():
     cur = season_of()
     y = int(cur[:4])
     seasons = {f"{y + i}-{(y + i + 1) % 100:02d}" for i in (-1, 0, 1)} | {m["season"] for m in list_meets()} | {st["season"]}
-    pub = {k: v for k, v in st.items() if k not in ("drive_token", "public_token", "claude_key", "meetmobile_token", "drive_oauth")}
+    pub = {k: v for k, v in st.items() if k not in ("drive_token", "public_token", "claude_key", "meetmobile_token", "drive_oauth", "md_key")}
     pub["drive_google"] = _drive_google_pub(st)
     ck = st.get("claude_key") or ""
     pub["claude_key_set"], pub["claude_key_end"] = bool(ck), ck[-4:] if ck else ""
     pub["public_repo"] = _pub_repo(st)
     pub["public_token_set"] = bool(st.get("public_token"))
+    pub["md_on"] = _pub_md(st)
     pub["public_domain"] = _pub_domain(st)
     pub["public_url"] = _pub_url(st)
     pub["pool_features"] = pub["exp_meetboard"] = _pool(st)
     pub["exp_stream"], pub["exp_music"] = _stream(st), _music(st)
     pub["meetboard_local"] = mbmanager.available()
     return {**pub, "current": cur, "seasons": sorted(seasons, reverse=True), "drive_write": _drive_can_write(st)}
+
+
+# ---- phone results at <name>.meetdeck.org ----
+@app.get("/api/public/md/check")
+def md_check(name: str = ""):
+    try:
+        return public_results.md_check(name.strip().lower())
+    except RuntimeError as e:
+        raise HTTPException(502, str(e))
+
+
+@app.post("/api/public/md/claim")
+def md_claim(body: dict):
+    st = _settings()
+    if _pub_md(st):
+        raise HTTPException(400, f"This MeetDeck already publishes to {public_results.md_url(st['md_site'])}")
+    try:
+        r = public_results.md_claim(str(body.get("name") or "").strip().lower(), str(body.get("school") or ""),
+                                    (Path(__file__).parent / "VERSION").read_text().strip() if (Path(__file__).parent / "VERSION").exists() else "")
+    except RuntimeError as e:
+        raise HTTPException(400, str(e))
+    st = _settings()
+    st.update(md_site=r["name"], md_key=r["key"], md_claimed=time.strftime("%Y-%m-%d %H:%M"))
+    st.setdefault("public_auto", True)
+    _write_settings(st)
+    return get_settings()
+
+
+@app.get("/api/public/qr")
+def public_qr():
+    """The phone results address as a QR code (SVG) for Setup."""
+    url = _pub_url(_settings())
+    if not url:
+        return {"url": "", "qr": ""}
+    from reportlab.graphics.barcode.qr import QrCodeWidget
+    from reportlab.graphics.shapes import Drawing
+    from reportlab.graphics import renderSVG
+    w = QrCodeWidget(url)
+    b = w.getBounds()
+    dr = Drawing(160, 160, transform=[160. / (b[2] - b[0]), 0, 0, 160. / (b[3] - b[1]), 0, 0])
+    dr.add(w)
+    return {"url": url, "qr": renderSVG.drawToString(dr)}
+
+
+@app.post("/api/public/md/forget")
+def md_forget():
+    """Stop publishing to the claimed name on this PC (the name stays reserved; its key is gone from here)."""
+    st = _settings()
+    for k in ("md_site", "md_key", "md_claimed"):
+        st.pop(k, None)
+    _write_settings(st)
+    return get_settings()
 
 
 @app.post("/api/claude/test")
@@ -2863,7 +2927,7 @@ def dq_rules():
 @app.get("/api/dqcodes")
 def dq_codes():
     import dqcodes
-    return {"groups": dqcodes.GROUPS, "codes": dqcodes.CODES, "no_time": sorted(dqcodes.NO_TIME)}
+    return {"groups": dqcodes.GROUPS, "codes": dqcodes.CODES, "no_time": sorted(dqcodes.NO_TIME), "aliases": dqcodes.ALIASES}
 
 
 def _jet3(db: Path) -> bool:
@@ -3751,10 +3815,10 @@ def _public_doc(mid: str, stream: bool = True) -> dict:
 
 def _public_job(mid: str, top: bool = True):
     st = _settings()
-    if not st.get("public_token"):
-        raise RuntimeError("Add a GitHub token in Setup > Phone results first")
+    if not _pub_ready(st):
+        raise RuntimeError("Turn on phone results in Setup > Phone results first")
     doc = _public_doc(mid)
-    if not _pub_repo(st):
+    if not _pub_md(st) and not _pub_repo(st):
         raise RuntimeError("Add your GitHub repository in Setup > Phone results first")
     meta = _meta(_dir(mid))
     arch = None
@@ -3767,7 +3831,10 @@ def _public_job(mid: str, top: bool = True):
         arch = (slug, adoc)
     if not top and not arch:
         raise RuntimeError("A test meet doesn't get a kept copy")
-    out = public_results.publish(doc, _pub_repo(st), st["public_token"], _pub_domain(st), archive=arch, top=top)
+    if _pub_md(st):
+        out = public_results.md_publish(doc, st["md_site"], st["md_key"], archive=arch, top=top)
+    else:
+        out = public_results.publish(doc, _pub_repo(st), st["public_token"], _pub_domain(st), archive=arch, top=top)
     if not top:
         meta = _meta(_dir(mid))
         meta["pub_slug"], meta["archive_url"] = arch[0], out.get("archive_url")
@@ -3793,7 +3860,7 @@ def _pub_slug(meta: dict) -> str:
 def _public_auto(mid: str):
     _mm_auto(mid)
     st = _settings()
-    if st.get("public_auto") and st.get("public_token"):
+    if st.get("public_auto") and _pub_ready(st):
         try:
             public_results.PUBLISHER.request(mid, lambda: _public_job(mid))
         except Exception as x:
@@ -4160,7 +4227,7 @@ def _stream_watch():
         time.sleep(30)
         try:
             st = _settings()
-            if not (_stream(st) and st.get("public_auto") and st.get("public_token") and st.get("meetboard_url")):
+            if not (_stream(st) and st.get("public_auto") and _pub_ready(st) and st.get("meetboard_url")):
                 prev = None
                 continue
             s = _stream_link() or {}
@@ -4198,7 +4265,7 @@ def _pub_watch():
         time.sleep(45)
         try:
             st = _settings()
-            if not (st.get("public_auto") and st.get("public_token")):
+            if not (st.get("public_auto") and _pub_ready(st)):
                 continue
             last = public_results.PUBLISHER.last
             mid = max(last, key=last.get) if last and time.time() - max(last.values()) < 12 * 3600 else None
@@ -4272,7 +4339,7 @@ def public_status(mid: str):
         except HTTPException:
             pass
     return {"last": public_results.PUBLISHER.status.get(mid), "queued": bool(t), "auto": bool(st.get("public_auto")),
-            "token": bool(st.get("public_token")), "url": url, "live": live, "other_meet": other, "changed": changed,
+            "token": _pub_ready(st), "url": url, "live": live, "other_meet": other, "changed": changed,
             "archive_url": _meta(_dir(mid)).get("archive_url"), "test": _is_test(_meta(_dir(mid)))}
 
 
@@ -4559,6 +4626,8 @@ def db_report(mid: str, kind: str, download: int = 0, lane: int = 0):
         scans.save_print(d, stamp, {"kind": kind, "pages": layout})
     elif kind == "lanes":
         pdf, label = heatsheet.lanes_pdf(_lanes_info(d)), "lane assignments"
+    elif kind == "dqcodes":
+        pdf, label = heatsheet.dqcodes_pdf(), "DQ codes"
     else:
         raise HTTPException(404)
     name = f"{_stem(m['meet']['name'])} {label}.pdf"
@@ -5187,6 +5256,54 @@ def _lan_ip() -> str:
         return ip
     except OSError:
         return "127.0.0.1"
+
+
+# ---- other devices: phones, other laptops and the meet board's TVs reaching this PC ----------
+import sys  # noqa: E402
+import winfw  # noqa: E402
+
+
+def _listening_lan() -> bool:
+    """Is this MeetDeck listening on the network right now (not only 127.0.0.1)?"""
+    import socket
+    ip = _lan_ip()
+    if ip.startswith("127."):
+        return False
+    with socket.socket() as s:
+        s.settimeout(0.5)
+        return s.connect_ex((ip, int(os.environ.get("MEETDECK_PORT", "8001")))) == 0
+
+
+@app.get("/api/remote")
+def remote_status():
+    """Setup > Other devices: whether it's on, whether MeetDeck is listening for them yet (it restarts to switch),
+    and whether Windows Firewall lets them in."""
+    st = _settings()
+    on, port = winfw.remote_on(st), int(os.environ.get("MEETDECK_PORT", "8001"))
+    fw = winfw.lets_in(Path(sys.executable), fresh=True) if winfw.is_windows() and on else None
+    return {"windows": winfw.is_windows(), "on": on, "listening": _listening_lan(), "firewall": fw,
+            "fixed": bool(os.environ.get("MEETDECK_HOST")), "url": f"http://{_lan_ip()}:{port}/"}
+
+
+@app.post("/api/remote")
+def remote_set(body: dict):
+    """Turn Other devices on or off. On: MeetDeck's Windows Firewall rule (one administrator prompt on this PC's
+    screen, when it isn't there yet). Either way MeetDeck (and meet-board) restart to listen the new way."""
+    if not winfw.is_windows():
+        raise HTTPException(400, "Only the Windows version of MeetDeck has this setting")
+    if os.environ.get("MEETDECK_HOST"):
+        raise HTTPException(400, "MEETDECK_HOST in Documents\\MeetDeck\\meetdeck.env decides this - remove that line first")
+    on = bool(body.get("on"))
+    st = _settings()
+    st["allow_remote"] = on
+    _write_settings(st)
+    asked = False
+    if on and winfw.lets_in(Path(sys.executable), fresh=True) is not True:
+        asked = winfw.allow(Path(sys.executable))
+    if mbmanager.available() and mbmanager.running():
+        threading.Thread(target=lambda: (mbmanager.stop(), mbmanager.autostart(SETTINGS)), daemon=True).start()
+    threading.Thread(target=updater.restart, args=(3.0,), daemon=True).start()
+    return {"ok": True, "on": on, "firewall_asked": asked}
 
 
 @app.get("/api/timer")

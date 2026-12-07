@@ -90,13 +90,16 @@ window.mbWarmupSlide = function (socket, opts) {
     '.wus.full .wus-k{font-size:calc(26*var(--u))} .wus.full .wus-t{font-size:calc(80*var(--u));margin-top:calc(6*var(--u))} .wus.full .wus-c{font-size:calc(32*var(--u));margin-top:calc(6*var(--u))}',
     '.wus.full .wus-teams{display:flex;flex-wrap:wrap;gap:calc(10*var(--u)) calc(14*var(--u));margin:calc(22*var(--u)) 0 calc(18*var(--u));flex:0 0 auto;',
     '  max-height:calc(110*var(--u));overflow:hidden}',
-    '.wus-chip{display:flex;align-items:center;gap:calc(10*var(--u));background:rgba(255,255,255,.07);border-radius:999px;',
-    '  padding:calc(4*var(--u)) calc(16*var(--u)) calc(4*var(--u)) calc(4*var(--u));border:calc(2*var(--u)) solid var(--tc,#3a4d52)}',
-    '.wus-chip .wus-logo{width:calc(40*var(--u));height:calc(40*var(--u));border-radius:50%;background:#fff;display:flex;align-items:center;',
-    '  justify-content:center;overflow:hidden;padding:calc(3*var(--u))}',
+    /* --cs: the chips' scale - fitChips() shrinks it until every school fits the space (more rows when smaller) */
+    '.wus-teams{--cu:calc(var(--u)*var(--cs,1))}',
+    '.wus.full .wus-teams{gap:calc(10*var(--cu)) calc(14*var(--cu))}',
+    '.wus-chip{display:flex;align-items:center;gap:calc(10*var(--cu));background:rgba(255,255,255,.07);border-radius:999px;',
+    '  padding:calc(4*var(--cu)) calc(16*var(--cu)) calc(4*var(--cu)) calc(4*var(--cu));border:calc(2*var(--cu)) solid var(--tc,#3a4d52)}',
+    '.wus-chip .wus-logo{width:calc(40*var(--cu));height:calc(40*var(--cu));border-radius:50%;background:#fff;display:flex;align-items:center;',
+    '  justify-content:center;overflow:hidden;padding:calc(3*var(--cu));flex:0 0 auto}',
     '.wus-chip .wus-logo img{max-width:100%;max-height:100%;object-fit:contain;display:block}',
-    '.wus-chip .wus-logo.wus-code{background:var(--tc,#2a3b40);color:#fff;font:800 calc(12*var(--u)) Consolas,monospace}',
-    '.wus-chip span{font-weight:700;font-size:calc(22*var(--u));white-space:nowrap}',
+    '.wus-chip .wus-logo.wus-code{background:var(--tc,#2a3b40);color:#fff;font:800 calc(12*var(--cu)) Consolas,monospace}',
+    '.wus-chip span{font-weight:700;font-size:calc(22*var(--cu));white-space:nowrap}',
     '.wus.full .wus-view{flex:1;min-height:0;overflow:hidden;position:relative;',
     '  -webkit-mask-image:linear-gradient(180deg,transparent 0,#000 calc(40*var(--u)),#000 calc(100% - 70*var(--u)),transparent 100%);',
     '  mask-image:linear-gradient(180deg,transparent 0,#000 calc(40*var(--u)),#000 calc(100% - 70*var(--u)),transparent 100%)}',
@@ -369,6 +372,22 @@ window.mbWarmupSlide = function (socket, opts) {
     return card;
   }
 
+  // The schools' chips get a fixed space (two rows at full size). With many schools the chips shrink - and wrap into
+  // more rows - until they all fit; the space itself never grows, so nothing slides under the heats.
+  function fitChips(box) {
+    function fit() {
+      if (!box.isConnected) return;
+      var s = 1;
+      box.style.setProperty('--cs', s);
+      while (s > 0.4 && box.scrollHeight > box.clientHeight + 1) { s -= 0.04; box.style.setProperty('--cs', s.toFixed(2)); }
+    }
+    fit();
+    requestAnimationFrame(fit);
+    [].forEach.call(box.querySelectorAll('img'), function (im) { if (!im.complete) im.addEventListener('load', fit); });
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
+    window.addEventListener('resize', fit);
+  }
+
   // ---- full screen: header + team chips + heats scrolling up, looping ----
   function drawFull() {
     root.textContent = '';
@@ -394,7 +413,7 @@ window.mbWarmupSlide = function (socket, opts) {
       chip.appendChild(lg); chip.appendChild(el('span', '', t.name));
       teams.appendChild(chip);
     });
-    if ((data.teams || []).length) left.appendChild(teams);
+    if ((data.teams || []).length) { left.appendChild(teams); fitChips(teams); }
     var view = el('div', 'wus-view'), track = el('div', 'wus-track');
     view.appendChild(track); root.appendChild(view);
     var list = heats();

@@ -83,7 +83,9 @@ def allow(exe: Path | None = None) -> bool:
     exe = str(exe or (SERVER if SERVER.exists() else Path(sys.executable)))
     try:
         import ctypes
-        cmd = (f'/c netsh advfirewall firewall delete rule name="MeetDeck" program="{exe}" & '
+        # every inbound rule for the program goes first: a cancelled first-start prompt leaves a Block rule
+        # (often named after the program), and Block beats Allow
+        cmd = (f'/c netsh advfirewall firewall delete rule name=all dir=in program="{exe}" & '
                f'netsh advfirewall firewall add rule name="MeetDeck" dir=in action=allow program="{exe}" '
                f'enable=yes profile=private,domain')
         r = ctypes.windll.shell32.ShellExecuteW(None, "runas", "cmd.exe", cmd, None, 0)

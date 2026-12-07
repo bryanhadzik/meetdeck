@@ -437,7 +437,11 @@ a{color:var(--accent)}a:visited{color:var(--accent)}mark{background:#ffe066;colo
     <div id="sExpSub" style="margin:6px 0 0 26px">
       <label class="row" style="font-size:14px"><input type="checkbox" id="sExpStream"> <b>Streaming</b> &mdash; the live stream (OBS), its overlay, the stream on the phone results page and race replays</label>
       <label class="row" style="font-size:14px;margin-top:4px"><input type="checkbox" id="sExpMusic"> <b>Music</b> &mdash; warm-up and break music through the pool's speakers</label>
-      <div class="muted" style="font-size:12px;margin-top:2px">Streaming and Music are part of meet-board, so they need it turned on.</div>
+      <label class="row" style="font-size:14px;margin-top:4px"><input type="checkbox" id="sExpSb"> <b>Scoreboard integration</b> &mdash; meet-board reads the timing console's scoreboard feed; each heat is cross-checked against what the scoreboard showed</label>
+      <div id="sExpSbSub" style="margin:2px 0 0 26px">
+        <label class="row" style="font-size:14px"><input type="checkbox" id="sExpAuto"> <b>Automatically get times</b> &mdash; when the scoreboard moves on to the next race, the meet page gets the finished heat's times from the console, so nobody has to press Get times. Only heats with no times yet; the meet page has to be open.</label>
+      </div>
+      <div class="muted" style="font-size:12px;margin-top:2px">Streaming, Music and Scoreboard integration are part of meet-board, so they need it turned on.</div>
     </div>
   </section>
   <section class="poolOnly">
@@ -1155,7 +1159,10 @@ let expPoll = null;
 function expShow() {
   const mb = !!SET.exp_meetboard;
   $("#sExpMb").checked = mb; $("#sExpStream").checked = !!SET.exp_stream; $("#sExpMusic").checked = !!SET.exp_music;
-  $("#sExpStream").disabled = $("#sExpMusic").disabled = !mb;
+  $("#sExpSb").checked = !!SET.exp_scoreboard; $("#sExpAuto").checked = !!SET.exp_autotimes;
+  $("#sExpStream").disabled = $("#sExpMusic").disabled = $("#sExpSb").disabled = !mb;
+  $("#sExpAuto").disabled = !SET.exp_scoreboard;
+  $("#sExpSbSub").classList.toggle("hidden", !SET.exp_scoreboard);
   $("#sExpSub").style.opacity = mb ? "" : ".5";
   document.querySelectorAll(".poolOnly").forEach(x => x.classList.toggle("hidden", !mb));
   document.querySelectorAll(".streamOnly").forEach(x => x.classList.toggle("hidden", !SET.exp_stream));
@@ -1173,7 +1180,7 @@ async function expState() {
   } catch (x) { el.textContent = ""; }
 }
 document.addEventListener("click", async e => { if (e.target.id === "sExpMbRetry") { e.preventDefault(); await api("/api/meetboard/local/start", {method: "POST"}).catch(() => {}); expState(); } });
-for (const [id, key] of [["#sExpMb", "exp_meetboard"], ["#sExpStream", "exp_stream"], ["#sExpMusic", "exp_music"]])
+for (const [id, key] of [["#sExpMb", "exp_meetboard"], ["#sExpStream", "exp_stream"], ["#sExpMusic", "exp_music"], ["#sExpSb", "exp_scoreboard"], ["#sExpAuto", "exp_autotimes"]])
   $(id).onchange = async e => {
     try { SET = await api("/api/settings", J("PUT", {[key]: e.target.checked})); expShow(); if (window.AppBar && AppBar.refresh) AppBar.refresh(); }
     catch (x) { e.target.checked = !e.target.checked; alert(x.message); }

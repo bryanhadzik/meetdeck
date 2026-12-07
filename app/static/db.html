@@ -623,14 +623,67 @@ function ccChip(ptr, h) {
     "<br><span style='opacity:.75'>Nothing was changed - check these lanes.</span>";
   return `<span class="pill" style="background:var(--warn-bg);color:var(--warn)" data-tip="${esc(tip)}">Console: ${c.notes.length} to check</span>`;
 }
+let CC_OFF = false;
 async function ccLoad() {
-  if (!S || !S.started) return;
+  if (!S || !S.started || CC_OFF) return;
   let r; try { r = await api(`/api/meets/${MID}/console_check`); } catch (e) { return; }
+  if (r.off) { CC_OFF = true; CC = {}; }        // Setup > Experimental > Scoreboard integration is off
   CC = r.heats || {};
   document.querySelectorAll("[data-cc]").forEach(x => { const [p, h] = x.dataset.cc.split(":"); x.innerHTML = ccChip(+p, +h); });
   exShow();
+  autoTimes(r);
 }
-setInterval(() => { if (!document.hidden) ccLoad(); }, 15000);
+// ---- Scoreboard integration > Automatically get times ----
+// The scoreboard moving on to the next race means the last one is over: get its times from the console without
+// anyone pressing Get times. Only heats with no times yet, only when the console's race matches, and never twice.
+const AUTO = {on: false, live: null, want: [], tried: {}};
+function autoHasTimes(v, h) { return evEntries(v.ptr).some(e => e.heat === h && !e.scr && (+e.pad > 0 || +e.backup > 0 || +e.time > 0)); }
+function autoTimes(r) {
+  AUTO.on = !!r.autotimes;
+  const lv = r.live && r.live.event ? {e: +r.live.event, h: +r.live.heat} : null;
+  if (!AUTO.on) { AUTO.live = lv; AUTO.want = []; return; }
+  const prev = AUTO.live; AUTO.live = lv;
+  if (prev && lv && (prev.e !== lv.e || prev.h !== lv.h)) {
+    const v = M.events.find(x => +x.no === prev.e);
+    if (v && !autoHasTimes(v, prev.h) && !AUTO.want.some(w => w.ptr === v.ptr && w.h === prev.h))
+      AUTO.want.push({ptr: v.ptr, h: prev.h, since: Date.now()});
+  }
+  autoRun();
+}
+async function autoRun() {
+  if (AUTO.busy) return;
+  AUTO.busy = true;
+  try {
+    for (const w of [...AUTO.want]) {
+      const v = evOf(w.ptr), drop = () => { AUTO.want = AUTO.want.filter(x => x !== w); };
+      if (!v || autoHasTimes(v, w.h)) { drop(); continue; }
+      if (Date.now() - w.since > 180000) { drop(); toast(`Automatic times: the console never had event ${v.no} heat ${w.h} - press Get times`); continue; }
+      if (Date.now() - (AUTO.tried[`${w.ptr}:${w.h}`] || 0) < 8000) continue;     // the console stores the race a moment later
+      AUTO.tried[`${w.ptr}:${w.h}`] = Date.now();
+      if (!TM.connected && TM.auto && TM.auto.port && !TM.sim) { try { TM = await bridge("/reconnect", {}); tmShow(); } catch (e) {} }
+      let race;
+      try { race = await bridge(`/race?event=${v.no}&heat=${w.h}`); }
+      catch (e) { if (/error code 3\b/.test(e.message)) continue; drop(); toast(`Automatic times for event ${v.no} heat ${w.h}: ${e.message}`); continue; }
+      drop();
+      if ((race.event && +race.event !== +v.no) || (race.heat && +race.heat !== w.h)) {
+        toast(`Automatic times skipped: the console's race is event ${race.event} heat ${race.heat}, not event ${v.no} heat ${w.h}`); continue; }
+      const pads = race.lanes.map(l => ({lane: l.lane, pad: l.final || 0}));
+      if (!pads.some(l => l.pad) && !race.lanes.some(l => l.backup)) continue;          // nothing stored for it
+      const dup = sameRaceAs(v.ptr, w.h, pads);
+      if (dup) { toast(`Automatic times skipped for event ${v.no} heat ${w.h}: same times as #${dup.v ? dup.v.no : "?"} heat ${dup.h} - press Get times`); continue; }
+      const inH = evEntries(v.ptr).filter(e => !e.scr && e.heat === w.h);
+      const lanes = race.lanes.map(l => { const e = inH.find(x => x.lane === l.lane), ch = e && (S.time_ok || {})[e.key];
+        return {lane: l.lane, pad: l.final || 0, backup: l.backup || 0, buttons: (l.buttons || []).filter(b => b > 0),
+          place: l.place, splits: l.splits, use: ["pad", "backup", "watch"].includes(ch) ? ch : "auto", tol: TOL}; });
+      try {
+        S = await api(`${API}/op`, J({op: "heat_results", args: {ptr: v.ptr, heat: w.h, overwrite: false, lanes, raw: race}}));
+        GOT[`${v.ptr}:${w.h}`] = {at: Date.now(), n: lanes.filter(l => l.pad || l.backup).length, msg: (S.log[0]?.msg || "") + " (automatic)"};
+        toast(`Got event ${v.no} heat ${w.h} times automatically`); show(); wtLoad();
+      } catch (e) { toast(`Automatic times not saved for event ${v.no} heat ${w.h}: ${e.message}`); }
+    }
+  } finally { AUTO.busy = false; }
+}
+(function ccTick() { setTimeout(async () => { if (!document.hidden) await ccLoad(); ccTick(); }, AUTO.on ? 4000 : 15000); })();
 setTimeout(ccLoad, 1500);
 async function mmLoad() {
   try { MM = await api(`/api/meets/${MID}/meetmobile`); } catch (e) { return; }

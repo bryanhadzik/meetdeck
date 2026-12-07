@@ -137,13 +137,17 @@ def send(base: str, doc: dict) -> dict:
     return body
 
 
-def console_results(base: str) -> dict:
-    """Each heat's lane times/places as the console showed them ({"event:heat": {"lanes": {...}}})."""
+def console_results(base: str, with_live: bool = False):
+    """Each heat's lane times/places as the console showed them ({"event:heat": {"lanes": {...}}}); with_live: also
+    the race the scoreboard is on now ({"event", "heat"}, or None)."""
     code, body = _req(base + "/api/console_results", timeout=4)
     if code == 404:
         raise RuntimeError("this meet-board is too old for the console cross-check - update it")
     if code != 200:
         raise RuntimeError(body.get("error") or f"meet-board answered {code}")
+    if with_live:
+        lv = body.get("live") or {}
+        return body.get("heats") or {}, ({"event": lv["event"], "heat": lv["heat"]} if lv.get("event") else None)
     return body.get("heats") or {}
 
 

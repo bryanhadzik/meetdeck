@@ -27,6 +27,7 @@ printf 'python312.zip\n.\nLib\\site-packages\n..\\app\nimport site\n' > "$PTH"
 # the app
 cp app/*.py app/mmdb_profile.json "$B/MeetDeck/app/"
 [ -f app/google_client.json ] && cp app/google_client.json "$B/MeetDeck/app/"     # Google sign-in client (kept out of git)
+[ -f app/meetdeck_app.json ] && cp app/meetdeck_app.json "$B/MeetDeck/app/"     # meetdeck.org app key (kept out of git)
 cp -r app/static "$B/MeetDeck/app/static"
 cp -r app/rules_seed "$B/MeetDeck/app/rules_seed"     # official rules documents + AO slides; every copy adds them
 mkdir -p "$B/MeetDeck/app/timing" && cp timing/*.py timing/README.txt "timing/Console emulator.bat" "$B/MeetDeck/app/timing/"

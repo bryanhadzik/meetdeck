@@ -256,8 +256,21 @@ MD_HOST = "meetdeck.org"
 MD_API = os.environ.get("MEETDECK_SITES_API") or "https://" + MD_HOST + "/api/"   # env: testing against a local copy
 
 
+def _app_key() -> str:
+    """MeetDeck's app key for meetdeck.org (app/meetdeck_app.json, kept out of git and put in the builds)."""
+    k = os.environ.get("MEETDECK_APP_KEY", "")
+    if not k:
+        try:
+            k = json.loads((Path(__file__).resolve().parent / "meetdeck_app.json").read_text()).get("app_key", "")
+        except (OSError, ValueError):
+            k = ""
+    return k
+
+
 def _md(path: str, body=None, key: str = "", site: str = "", timeout=60) -> dict:
     h = {"User-Agent": "MeetDeck", "Content-Type": "application/json"}
+    if path == "claim" and _app_key():
+        h["X-MeetDeck-App"] = _app_key()        # meetdeck.org only lets MeetDeck itself set up a site
     if key:
         h.update({"Authorization": "Bearer " + key, "X-MeetDeck-Site": site})
     req = urllib.request.Request(MD_API + path, data=json.dumps(body).encode() if body is not None else None,

@@ -178,6 +178,7 @@ def detect(ffmpeg, path, geom, refs, start_guess, start_fixed=None):
     # line the clip up: for lanes whose times agree, find the touch near (start guess + ref) and take the median
     # of (touch - ref). The guess should be within a second or two; if too few lanes turn up, nearby starts are tried.
     best = None
+    board_start = None
     src = 'lanes'
     if start_fixed is not None:
         best, src = (None, float(start_fixed)), 'set by hand'
@@ -191,9 +192,24 @@ def detect(ffmpeg, path, geom, refs, start_guess, start_fixed=None):
         except Exception:
             ph = None
         if ph is not None:
-            best, src = (None, ph + round(start_guess - ph)), 'scoreboard clock'
+            board_start = ph + round(start_guess - ph)
     agree = [l for l, L in lanes.items() if L['agree']]
     need = max(2, (len(agree) + 1) // 2)
+    if best is None and board_start is not None:
+        # the board's clock gives where in each second the race started, not which second: that comes from the
+        # guess, which can be seconds out (a stream recording runs a few seconds behind the console). Try the
+        # whole seconds around it and keep the one where the lanes' touches land on their times.
+        def fit(s0):
+            sc = 0.0
+            for lane in agree:
+                L = lanes[lane]
+                o = _onset(sig[lane], t, s0 + L['ref'] - 2.5, s0 + L['ref'] + 1.5, s0 + L['ref'] - 9, s0 + L['ref'] - 5)
+                if o is not None:
+                    sc += max(0.0, 1.0 - abs(o - L['ref'] - s0) / 0.6)
+            return sc
+        scores = {k: fit(board_start + k) for k in range(-6, 7)}
+        k = max(scores, key=lambda k: (round(scores[k], 2), -abs(k)))
+        best, src = (None, board_start + (k if scores[k] > 0 else 0)), 'scoreboard clock'
     for shift in (sorted(np.arange(-10, 10.5, 1.0), key=abs) if best is None else []):
         s0 = start_guess + shift
         offs = []

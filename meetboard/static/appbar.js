@@ -139,6 +139,7 @@
       '<button class="rl wu" type="button" data-k="wu" title="Show the warm-up slide (meet, teams, start time) on the meet boards and the stream">Warm-up slide</button>' +
       '<button class="rl nt" type="button" data-k="nt" title="Full-screen &quot;We need timers&quot; slide on the meet board TVs (change the words in Settings &gt; Screens)">Need timers</button>' +
       '<button class="rl brk" type="button" data-k="br" title="Break slide on the meet board TVs: team scores, results so far and the events still to come">Break slide</button>' +
+      '<button class="rl brk" type="button" data-k="fr" title="Final results slide on the meet board TVs and the stream: final team scores and every event\'s results">Final results</button>' +
       '<button class="rl bk" type="button" data-k="bk" title="Blank the meet board and scoreboard TVs (the OBS overlay is not affected)">Go black</button>' +
       '<button class="rl" type="button" data-k="rl" title="Reload every meet board, scoreboard and overlay page (TVs, OBS)">Refresh all screens</button>' +
       '</div><div class="lbl" id="abCtlMsg" style="display:none;text-transform:none;letter-spacing:0"></div>';
@@ -161,8 +162,10 @@
         b.textContent = on ? "Warm-up: ON" : "Warm-up slide"; if (window.wuShow) window.wuShow(d); check(); },
       nt: function (d) { st.nt = d; var b = B("nt"), on = !!(d && d.on); b.classList.toggle("on", on);
         b.textContent = on ? "Timers slide: ON" : "Need timers"; if (window.ntShow) window.ntShow(d); check(); },
-      br: function (d) { st.br = d; var b = B("br"), on = !!(d && d.on); b.classList.toggle("on", on);
-        b.textContent = on ? (d.final ? "Final results: ON" : "Break slide: ON") : (d && d.pending ? "Results slide soon\u2026" : "Break slide");
+      br: function (d) { st.br = d; var b = B("br"), on = !!(d && d.on && !d.final), fin = !!(d && d.on && d.final);
+        b.classList.toggle("on", on); B("fr").classList.toggle("on", fin);
+        b.textContent = on ? "Break slide: ON" : (d && d.pending ? "Results slide soon\u2026" : "Break slide");
+        B("fr").textContent = fin ? "Final results: ON" : "Final results";
         if (window.brShow) window.brShow(d); check(); },
       bk: function (d) { st.bk = d; var b = B("bk"); if (window.bkShow) window.bkShow(d); b.classList.toggle("on", !!d.black);
         b.textContent = d.black ? (d.reason === "auto" ? "Screens black (idle) \u2014 wake" : "Screens black \u2014 wake") : "Go black";
@@ -180,6 +183,11 @@
           b.textContent = "Screens refreshing\u2026"; b.classList.add("done");
           setTimeout(function () { b.textContent = "Refresh all screens"; b.classList.remove("done"); }, 4000);
         }).catch(function () { msg.textContent = "Can't reach the meet board"; msg.style.display = ""; });
+        return;
+      }
+      if (k === "fr" || k === "br") {        // one slide, two kinds: break (scores so far) or final results
+        var cur = st.br || {}, fin = k === "fr", isOn = !!cur.on && !!cur.final === fin;
+        api(path.br, isOn ? {on: false} : {on: true, final: fin}).then(show.br).catch(function () {});
         return;
       }
       var body = k === "bk" ? {black: !(st.bk && st.bk.black)} : {on: !(st[k] && st[k].on)};

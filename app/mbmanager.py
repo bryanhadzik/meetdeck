@@ -145,7 +145,10 @@ def start():
         try:
             _retire_old()
             if running():
-                return
+                if _stamp() == _version():
+                    return
+                stop()                       # still the meet-board from before MeetDeck's update: start the new one
+                time.sleep(1.5)
             STATE["busy"] = "starting meet-board"
             data = data_dir()
             data.mkdir(parents=True, exist_ok=True)
@@ -165,6 +168,10 @@ def start():
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True)
             for _ in range(120):
                 if running():
+                    try:
+                        (data / "started_by.txt").write_text(_version())
+                    except OSError:
+                        pass
                     break
                 time.sleep(0.5)
             else:
@@ -174,6 +181,21 @@ def start():
             print("meet-board start:", e)
         finally:
             STATE["busy"] = ""
+
+
+def _version() -> str:
+    try:
+        return (APP / "VERSION").read_text().strip()
+    except OSError:
+        return ""
+
+
+def _stamp() -> str:
+    """Which MeetDeck version started the meet-board that's running (meet-board lives on through updates)."""
+    try:
+        return (data_dir() / "started_by.txt").read_text().strip()
+    except OSError:
+        return ""
 
 
 def stop():

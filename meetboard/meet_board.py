@@ -389,6 +389,41 @@ def delta_e(a, b):
 
 
 MIN_SEPARATION = 15
+
+
+def _from_oklab(L, a, b):
+    l, m, s = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3, (L - 0.1055613458 * a - 0.0638541728 * b) ** 3, \
+        (L - 0.0894841775 * a - 1.2914855480 * b) ** 3
+    rgb = (4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+           -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+           -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s)
+    if any(v < -0.001 or v > 1.001 for v in rgb):
+        return None                              # outside what a screen can show
+    enc = lambda v: 12.92 * v if v <= 0.0031308 else 1.055 * v ** (1 / 2.4) - 0.055
+    return '#' + ''.join('%02X' % round(max(0, min(1, enc(max(0.0, v)))) * 255) for v in rgb)
+
+
+def _nudge(hexc, taken):
+    """A school whose color and alternate both clash with schools already on the board (three reds in one meet):
+    the nearest color to its own - turned round the color wheel a little, or lighter/darker - that stands apart
+    from every color taken. Falls back to whichever candidate stands furthest apart."""
+    import math
+    L, a, b = _oklab(hexc)
+    C, h = max(math.hypot(a, b), 0.12), math.atan2(b, a)     # greys get some color so the wheel means something
+    best, best_key = hexc, None
+    for dh in range(0, 181, 10):
+        for sign in ((1, -1) if dh else (1,)):
+            for dL in (0, 0.08, -0.08, 0.15, -0.15):
+                hh = h + math.radians(sign * dh)
+                c = _from_oklab(min(0.95, max(0.35, L + dL)), C * math.cos(hh), C * math.sin(hh))
+                if not c:
+                    continue
+                sep = min(delta_e(x, c) for x in taken)
+                cost = delta_e(hexc, c)
+                key = (sep >= MIN_SEPARATION + 3, -cost if sep >= MIN_SEPARATION + 3 else sep)
+                if best_key is None or key > best_key:
+                    best, best_key = c, key
+    return best
 _HEX = __import__('re').compile(r'^#[0-9a-fA-F]{6}$')
 
 
@@ -413,6 +448,8 @@ def resolved_colors(colors, meet_teams, home=''):
                 pick = alt
             elif t.get('auto'):
                 pick = max(FALLBACK_PALETTE, key=lambda c: min(delta_e(x, c) for x in taken))
+            else:
+                pick = _nudge(pick, taken)
         taken.append(pick)
         out[code] = pick
     return out

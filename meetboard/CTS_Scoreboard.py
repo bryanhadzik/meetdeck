@@ -2108,7 +2108,7 @@ def _warmup_slide():
         out['colors'] = {**{c: (v.get('color') or '') for c, v in raw.items()}, **res}
         # phone results QR (the page also has the live stream to pass on)
         if settings.get('results_qr') != 'off':
-            out['results_url'] = (settings.get('results_url') or '').strip()
+            out['results_url'] = _results_url()
             out['stream'] = not streaming_off()
     return out
 
@@ -2299,7 +2299,7 @@ def _break_cfg():
 
 def _break_results():
     """The public results page's results.json (team scores, every event's results), cached 30 s."""
-    url = (settings.get('results_url') or '').strip()
+    url = _results_url()
     if not url:
         return None
     now = time.time()
@@ -4310,6 +4310,21 @@ def _screen_api_cors(resp):
     return resp
 
 
+def _results_url():
+    """The phone results address for the QR codes: MeetDeck's <name>.meetdeck.org site when this meet-board runs
+    inside a MeetDeck that has one (so it follows MeetDeck by itself), else Settings' address."""
+    d = os.environ.get('MEETDECK_DATA')
+    if d:
+        try:
+            with open(os.path.join(d, 'settings.json'), encoding='utf-8') as f:
+                site = (json.load(f).get('md_site') or '').strip()
+            if re.fullmatch(r'[a-z0-9-]{2,40}', site):
+                return f'https://{site}.meetdeck.org/'
+        except (OSError, ValueError):
+            pass
+    return (settings.get('results_url') or '').strip()
+
+
 @app.route('/api/results_qr')
 def results_qr_info():
     """What the meet boards need for the phone-results QR code (public: the boards don't log in)."""
@@ -4319,7 +4334,7 @@ def results_qr_info():
         except (TypeError, ValueError):
             return d
     mode = settings.get('results_qr') if settings.get('results_qr') in ('off', 'corner', 'slide') else 'slide'
-    return flask.jsonify(url=(settings.get('results_url') or '').strip(), mode=mode,
+    return flask.jsonify(url=_results_url(), mode=mode,
                          every=num('results_every', 4, 1, 60), secs=num('results_secs', 15, 5, 120),
                          stream=not streaming_off())
 
@@ -4340,7 +4355,7 @@ def stream_link():
 
 @app.route('/results_qr.svg')
 def results_qr_svg():
-    url = (settings.get('results_url') or '').strip()
+    url = _results_url()
     if not url:
         return flask.Response('', status=404)
     import io

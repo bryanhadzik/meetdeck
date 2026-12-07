@@ -278,6 +278,12 @@ function assignColors(){
   var key = JSON.stringify([tc, codes, s.home_team]);
   if (key === colorKey) return;
   colorKey = key; COLOR = {};
+  // the server's separated colors (meet_board.resolved_colors: alternate, else a nudged shade) when it sends them
+  if (s.resolved_colors && Object.keys(s.resolved_colors).length) {
+    Object.keys(tc).forEach(function(c){ if (/^#[0-9a-f]{6}$/i.test((tc[c]||{}).color||'')) COLOR[c] = tc[c].color; });
+    Object.keys(s.resolved_colors).forEach(function(c){ COLOR[c] = s.resolved_colors[c]; });
+    return;
+  }
   var home = s.home_team;
   if (home && codes.indexOf(home) > 0){ codes.splice(codes.indexOf(home),1); codes.unshift(home); }
   var taken = [];

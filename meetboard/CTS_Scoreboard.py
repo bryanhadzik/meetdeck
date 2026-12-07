@@ -2092,6 +2092,12 @@ def _warmup_slide():
     """Payload for the warm-up slide (meet, teams, start time)."""
     meet_teams = meet_board.schedule_teams(event_info)
     teams = meet_board.slide_teams(settings, meet_teams, _team_names(), _meet_logos(meet_teams))
+    # the same separated colors as the meet board (three red schools in one meet don't all stay red)
+    raw = meet_board.team_colors(settings, meet_teams, _team_names())
+    res = meet_board.resolved_colors(raw, meet_teams, settings.get('board_home_team') or settings.get('team_home_tag', ''))
+    for t in teams:
+        if res.get(t.get('code')):
+            t['color'] = res[t['code']]
     out = meet_board.slide_payload(settings, getattr(event_info, 'meet_info', None) or {}, teams)
     # The full start list rides along only while the slide is up: no point
     # sending every swimmer to every TV on each heat change during the meet.
@@ -2099,8 +2105,7 @@ def _warmup_slide():
         out['events'] = meet_board.slide_events(event_info, int(settings.get('num_lanes', 8) or 8))
         # STAN and SHS are one school: the swimmers-by-school pages group them together
         out['school_of'] = meet_board.canonical_codes(settings, meet_teams, _team_names())
-        out['colors'] = {c: (v.get('color') or '') for c, v in
-                         meet_board.team_colors(settings, meet_teams, _team_names()).items()}
+        out['colors'] = {**{c: (v.get('color') or '') for c, v in raw.items()}, **res}
         # phone results QR (the page also has the live stream to pass on)
         if settings.get('results_qr') != 'off':
             out['results_url'] = (settings.get('results_url') or '').strip()

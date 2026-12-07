@@ -143,6 +143,17 @@ def _autotimes(st: dict) -> bool:
     return _scoreboard(st) and bool(st.get("exp_autotimes", False))
 
 
+def _claude(st: dict) -> bool:
+    """Experimental: Claude API - reading scanned sheets and watch photos with Claude. A PC that already has a key
+    keeps it on; otherwise off unless turned on."""
+    return bool(st.get("exp_claude", bool(st.get("claude_key"))))
+
+
+def _ckey(st: dict) -> str:
+    """The Claude API key, only while Claude API is turned on."""
+    return (st.get("claude_key") or "") if _claude(st) else ""
+
+
 def _music(st: dict) -> bool:
     """Experimental: Music (needs Meet-board), off unless turned on."""
     return _pool(st) and bool(st.get("exp_music", False))
@@ -473,6 +484,7 @@ def get_settings():
     pub["pool_features"] = pub["exp_meetboard"] = _pool(st)
     pub["exp_stream"], pub["exp_music"] = _stream(st), _music(st)
     pub["exp_scoreboard"], pub["exp_autotimes"] = _scoreboard(st), _autotimes(st)
+    pub["exp_claude"] = _claude(st)
     pub["meetboard_local"] = mbmanager.available()
     return {**pub, "current": cur, "seasons": sorted(seasons, reverse=True), "drive_write": _drive_can_write(st)}
 
@@ -569,7 +581,7 @@ def put_settings(body: dict):
     if "pool_features" in body and "exp_meetboard" not in body:
         body["exp_meetboard"] = body["pool_features"]
     mb_turned = None
-    for k in ("exp_meetboard", "exp_stream", "exp_music", "exp_scoreboard", "exp_autotimes"):
+    for k in ("exp_meetboard", "exp_stream", "exp_music", "exp_scoreboard", "exp_autotimes", "exp_claude"):
         if k in body:
             if k == "exp_meetboard" and bool(body[k]) != _pool(st):
                 mb_turned = bool(body[k])
@@ -5525,7 +5537,7 @@ def _read_watch(img):
     (seconds or None, note). The timer always checks it on the phone before saving."""
     import base64
     import claude_api
-    key = _settings().get("claude_key") or ""
+    key = _ckey(_settings())
     if not key:
         return None, "no Claude key"
     im = img.copy(); im.thumbnail((1280, 1280))
@@ -5659,7 +5671,7 @@ def _scan_state(mid: str) -> dict:
     return {"folder": st.get("scan_folder") or "", "receiving": st.get("scan_meet") == mid,
             "other_meet": st.get("scan_meet") if st.get("scan_meet") not in (None, "", mid) else "",
             "folder_ok": bool(st.get("scan_folder")) and Path(st["scan_folder"]).is_dir(),
-            "key_set": bool(st.get("claude_key")), "auto_read": st.get("scan_auto_read", True)}
+            "key_set": bool(_ckey(st)), "on": _claude(st), "auto_read": st.get("scan_auto_read", True)}
 
 
 @app.get("/api/meets/{mid}/scans")
@@ -5708,7 +5720,7 @@ async def scans_upload(mid: str, file: UploadFile = File(...)):
     except ValueError as e:
         raise HTTPException(400, str(e))
     st = _settings()
-    if st.get("claude_key") and st.get("scan_auto_read", True):
+    if _ckey(st) and st.get("scan_auto_read", True):
         scans.read_async(d, rec["id"], st["claude_key"], st.get("claude_model") or "")
     return scans_list(mid)
 
@@ -5716,9 +5728,9 @@ async def scans_upload(mid: str, file: UploadFile = File(...)):
 @app.post("/api/meets/{mid}/scans/{sid}/read")
 def scans_read(mid: str, sid: str):
     d = _dir(mid)
-    key = _settings().get("claude_key") or ""
+    key = _ckey(_settings())
     if not key:
-        raise HTTPException(400, "Add the Claude API key under Setup first")
+        raise HTTPException(400, "Turn on Claude API under Setup > Experimental and add the key first")
     if not any(s["id"] == sid for s in scans.load(d)["scans"]):
         raise HTTPException(404, "No such scan")
     scans.update(d, lambda idx: [x.update(status="reading", error="") for x in idx["scans"] if x["id"] == sid])
@@ -5978,7 +5990,7 @@ def scans_move(mid: str, sid: str, body: dict):
     _dblog(d, f"Scan {rec['name']} moved to {_meta(to).get('name', to.name)}", "scan")
     _dblog(to, f"Scan received: {rec.get('original_name') or rec['name']} (moved from {_meta(d).get('name', d.name)})", "scan")
     st = _settings()
-    if st.get("claude_key") and st.get("scan_auto_read", True):
+    if _ckey(st) and st.get("scan_auto_read", True):
         scans.read_async(to, new["id"], st["claude_key"], st.get("claude_model") or "")
     return scans_list(mid)
 
@@ -6045,7 +6057,7 @@ def _scan_watch():
                         print("scan move:", f, x)
                     _dblog(to, f"Scan received: {f.name}" + (" (matched to this meet by its QR code)" if to is not d else ""), "scan")
                     d_read = to
-                    if st.get("claude_key") and st.get("scan_auto_read", True):
+                    if _ckey(st) and st.get("scan_auto_read", True):
                         scans.read_async(d_read, rec["id"], st["claude_key"], st.get("claude_model") or "")
                 except Exception as x:
                     print("scan import:", f, x)

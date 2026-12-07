@@ -443,6 +443,7 @@ a{color:var(--accent)}a:visited{color:var(--accent)}mark{background:#ffe066;colo
       </div>
       <div class="muted" style="font-size:12px;margin-top:2px">Streaming, Music and Scoreboard integration are part of meet-board, so they need it turned on.</div>
     </div>
+    <label class="row" style="font-size:14px;margin-top:8px"><input type="checkbox" id="sExpClaude"> <b>Claude API</b> &mdash; read scanned referee and timer sheets (DQ boxes, finish order, watch times) and timers' stopwatch photos with Claude. Needs an API key from your Claude account; each page is a small paid request.</label>
   </section>
   <section class="poolOnly">
     <h2>Meet board</h2>
@@ -451,7 +452,7 @@ a{color:var(--accent)}a:visited{color:var(--accent)}mark{background:#ffe066;colo
       <button class="small" id="sMbSave">Save &amp; test</button><span class="muted" id="sMbMsg" style="font-size:13px"></span></div>
     <label class="row" style="margin-top:6px;font-size:13.5px"><input type="checkbox" id="sMbAuto"> Send again automatically after scratches, lane moves, relay swimmer and name changes</label>
   </section>
-  <section>
+  <section class="claudeOnly">
     <h2>Claude API</h2>
     <div class="muted" style="font-size:13px">Lets MeetDeck read handwriting on scanned sheets (the referee's DQ boxes). Each page is a small paid request
       on your Claude account; whatever it reads is shown for you to accept - nothing changes in the meet by itself.</div>
@@ -1163,6 +1164,8 @@ function expShow() {
   $("#sExpStream").disabled = $("#sExpMusic").disabled = $("#sExpSb").disabled = !mb;
   $("#sExpAuto").disabled = !SET.exp_scoreboard;
   $("#sExpSbSub").classList.toggle("hidden", !SET.exp_scoreboard);
+  $("#sExpClaude").checked = !!SET.exp_claude;
+  document.querySelectorAll(".claudeOnly").forEach(x => x.classList.toggle("hidden", !SET.exp_claude));
   $("#sExpSub").style.opacity = mb ? "" : ".5";
   document.querySelectorAll(".poolOnly").forEach(x => x.classList.toggle("hidden", !mb));
   document.querySelectorAll(".streamOnly").forEach(x => x.classList.toggle("hidden", !SET.exp_stream));
@@ -1180,7 +1183,7 @@ async function expState() {
   } catch (x) { el.textContent = ""; }
 }
 document.addEventListener("click", async e => { if (e.target.id === "sExpMbRetry") { e.preventDefault(); await api("/api/meetboard/local/start", {method: "POST"}).catch(() => {}); expState(); } });
-for (const [id, key] of [["#sExpMb", "exp_meetboard"], ["#sExpStream", "exp_stream"], ["#sExpMusic", "exp_music"], ["#sExpSb", "exp_scoreboard"], ["#sExpAuto", "exp_autotimes"]])
+for (const [id, key] of [["#sExpMb", "exp_meetboard"], ["#sExpStream", "exp_stream"], ["#sExpMusic", "exp_music"], ["#sExpSb", "exp_scoreboard"], ["#sExpAuto", "exp_autotimes"], ["#sExpClaude", "exp_claude"]])
   $(id).onchange = async e => {
     try { SET = await api("/api/settings", J("PUT", {[key]: e.target.checked})); expShow(); if (window.AppBar && AppBar.refresh) AppBar.refresh(); }
     catch (x) { e.target.checked = !e.target.checked; alert(x.message); }

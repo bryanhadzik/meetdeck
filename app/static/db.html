@@ -885,7 +885,11 @@ function render() {
 
 // ---------------- scans: the scanner's folder, read by Claude, checked against the meet ----------------
 let SC = null, SC_EV = {}, SC_SIG = "";
-async function scLoad() { try { SC = await api(`/api/meets/${MID}/scans`); } catch (e) { SC = null; } scBadge(); return SC; }
+async function scLoad() {
+  try { SC = await api(`/api/meets/${MID}/scans`); } catch (e) { SC = null; }
+  if (SC && SC.on === false) SC = {...SC, scans: []};        // Setup > Experimental > Claude API is off
+  scBadge(); return SC;
+}
 function scBadge() {
   const todo = new Set();                 // the same DQ on two referees' sheets counts once
   SC_EV = {};
@@ -900,7 +904,7 @@ function scBadge() {
 async function renderScans() {
   await scLoad();
   if (!SC) return;
-  $("#scBox").classList.toggle("hidden", !S || !S.exists);
+  $("#scBox").classList.toggle("hidden", !S || !S.exists || SC.on === false);
   const sig = JSON.stringify(SC.scans.map(x => [x.id, x.status, x.pages.map(p => p.heats.map(h => [h.event, h.heat, h.finish && [h.finish.verdict, h.finish.state],
     (h.dqs || []).map(q => [q.lane, q.code, q.state, q.already, q.problem])]))]));
   if (sig !== SC_SIG) {
@@ -912,7 +916,7 @@ async function renderScans() {
   if (document.activeElement !== $("#scFolder")) $("#scFolder").value = SC.folder;
   $("#scRecv").checked = SC.receiving; $("#scAuto").checked = SC.auto_read !== false;
   const w = [];
-  if (!SC.key_set) w.push(`<span style="color:var(--warn)">Add the Claude API key on the main page's Setup to read scans.</span>`);
+  if (!SC.key_set) w.push(`<span style="color:var(--warn)">Add the Claude API key on the main page's Setup (Experimental &gt; Claude API) to read scans.</span>`);
   if (SC.folder && !SC.folder_ok) w.push(`<span style="color:var(--err)">Can't find the scanner folder on this computer.</span>`);
   if (SC.folder_ok && SC.receiving) w.push(`<span style="color:var(--ok)">Watching ${esc(SC.folder)} - scans saved there show up here in a few seconds.</span>`);
   if (SC.other_meet) w.push(`<span class="muted">New scans are going to another meet right now.</span>`);

@@ -1918,3 +1918,62 @@ def lanes_pdf(info: dict, printed=None) -> bytes:
     c.showPage()
     c.save()
     return buf.getvalue()
+
+
+def dqcodes_pdf(printed=None) -> bytes:
+    """One page: the DQ codes MeetDeck and Meet Manager use, for the referee's clipboard (replaces the old 2013 sheet).
+    Two columns grouped by stroke; the old sheet's different section-7 letters are listed at the bottom."""
+    import dqcodes
+    reg, bold = _fonts()
+    buf = io.BytesIO()
+    c = canvas.Canvas(buf, pagesize=letter)
+    W, H = letter
+    M = 40.0
+    c.setTitle("DQ codes")
+    when = (printed or dt.datetime.now()).strftime("%b %-d, %Y") if os.name != "nt" else (printed or dt.datetime.now()).strftime("%b %#d, %Y")
+    c.setFont(bold, 17)
+    c.drawString(M, H - M - 4, "Disqualification codes")
+    c.setFont(reg, 9)
+    c.drawRightString(W - M, H - M + 2, "Meet Manager 8's USA Swimming codes, plus 3G, 7F and 7N")
+    c.drawRightString(W - M, H - M - 9, f"MeetDeck - printed {when}")
+    hide = {"7B", "7P", "7Q", "7K"}         # repeats of 7B/7C, and 7K (old sheet) = 7W
+    order = ["fly", "back", "breast", "free", "IM", "Relay", "Misc"]
+    blocks = []
+    for g in order:
+        rows = [x for x in dqcodes.CODES if x["group"] == g and x["code"] not in hide]
+        rows.sort(key=lambda x: x["code"])
+        blocks.append((dqcodes.GROUPS.get(g, g), [(x["code"], x["desc"]) for x in rows]))
+    blocks[-1] = (blocks[-1][0], sorted(blocks[-1][1] + [("7B", "Declared false start")], key=lambda r: r[0]))
+    # left column: fly, back, breast; right: free, IM, relay, misc
+    cols = [blocks[:3], blocks[3:]]
+    lead, top = 12.6, H - M - 34
+    for ci, col in enumerate(cols):
+        x = M + ci * (W - 2 * M) / 2
+        y = top
+        for title, rows in col:
+            c.setFont(bold, 11.5)
+            c.drawString(x, y, title)
+            c.setLineWidth(0.5)
+            c.line(x, y - 2.5, x + c.stringWidth(title, bold, 11.5), y - 2.5)
+            y -= lead + 1
+            for code, desc in rows:
+                c.setFont(bold, 10.5)
+                c.drawString(x + 2, y, code)
+                c.setFont(reg, 10.5)
+                c.drawString(x + 28, y, desc[:52])
+                y -= lead
+            y -= 7
+    # the old sheet's letters
+    c.setFont(bold, 9.5)
+    c.drawString(M, M + 30, "Older code sheets (2013) used different letters for these - write the code on this page:")
+    c.setFont(reg, 9.5)
+    names = {x["code"]: x["desc"] for x in dqcodes.CODES}
+    olds = "    ".join(f"{o} = {n} {names.get(n, '')}" for o, n in sorted(dqcodes.ALIASES.items()))
+    from reportlab.lib.utils import simpleSplit
+    yy = M + 18
+    for ln in simpleSplit(olds, reg, 9.5, W - 2 * M):
+        c.drawString(M, yy, ln)
+        yy -= 11
+    c.showPage()
+    c.save()
+    return buf.getvalue()

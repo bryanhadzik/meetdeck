@@ -10,8 +10,10 @@ from __future__ import annotations
 import datetime
 import hashlib
 import json
+import os
 import threading
 import time
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -22,7 +24,7 @@ PAGE = Path(__file__).parent / "static" / "public-results.html"
 BRANCH = "gh-pages"
 DEFAULT_REPO = "bryanhadzik/swim-results"
 MIN_GAP = 45           # a GitHub Actions deploy takes ~30-40 s; changes inside the gap go out together after it
-DEFAULT_DOMAIN = "pratt.meetdeck.org"
+DEFAULT_DOMAIN = ""            # GitHub Pages sites: no custom address unless one is typed in
 
 
 def _date(s: str) -> str:
@@ -244,6 +246,61 @@ def publish(doc: dict, repo: str, token: str, domain: str = "", archive: tuple |
     out = {"url": site_url(repo, domain), "commit": commit["sha"][:7], "updated": doc["updated"]}
     if archive:
         out["archive_url"] = out["url"].rstrip("/") + f"/m/{archive[0]}/"
+    return out
+
+
+# ---- meetdeck.org: MeetDeck's own results host (<name>.meetdeck.org) -----------------------------------------
+# One Cloudflare Worker serves every school's page (source: github.com/bryanhadzik/meetdeck-sites). A MeetDeck
+# claims a name once and gets a publish key; nobody makes a GitHub account or adds DNS.
+MD_HOST = "meetdeck.org"
+MD_API = os.environ.get("MEETDECK_SITES_API") or "https://" + MD_HOST + "/api/"   # env: testing against a local copy
+
+
+def _md(path: str, body=None, key: str = "", site: str = "", timeout=60) -> dict:
+    h = {"User-Agent": "MeetDeck", "Content-Type": "application/json"}
+    if key:
+        h.update({"Authorization": "Bearer " + key, "X-MeetDeck-Site": site})
+    req = urllib.request.Request(MD_API + path, data=json.dumps(body).encode() if body is not None else None,
+                                 method="POST" if body is not None else "GET", headers=h)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return json.loads(r.read() or b"{}")
+    except urllib.error.HTTPError as e:
+        try:
+            msg = json.loads(e.read()).get("error") or f"error {e.code}"
+        except ValueError:
+            msg = f"error {e.code}"
+        raise RuntimeError(msg)
+    except urllib.error.URLError as e:
+        raise RuntimeError(f"Couldn't reach {MD_HOST} - is the internet on? ({e.reason})")
+
+
+def md_url(site: str) -> str:
+    return f"https://{site}.{MD_HOST}/"
+
+
+def md_check(name: str) -> dict:
+    return _md("check?" + urllib.parse.urlencode({"name": name}))
+
+
+def md_claim(name: str, school: str = "", version: str = "") -> dict:
+    """{name, url, key}: the address is live as soon as this returns."""
+    return _md("claim", {"name": name, "school": school, "version": version})
+
+
+def md_publish(doc: dict, site: str, key: str, archive: tuple | None = None, top: bool = True) -> dict:
+    fl = {k: v for k, v in files(doc).items() if k in ("index.html", "results.json")}
+    body = {"files": fl if top else {}}
+    if archive:
+        slug, adoc = archive
+        body["files"][f"m/{slug}/index.html"] = fl["index.html"]
+        body["files"][f"m/{slug}/results.json"] = json.dumps(adoc, separators=(",", ":"))
+        m_ = adoc.get("meet") or {}
+        body["archive"] = {"slug": slug, "id": m_.get("id", ""), "name": m_.get("name", ""), "date": m_.get("date", ""), "iso": slug[:10]}
+    _md("publish", body, key=key, site=site, timeout=120)
+    out = {"url": md_url(site), "commit": "", "updated": doc["updated"]}
+    if archive:
+        out["archive_url"] = out["url"] + f"m/{archive[0]}/"
     return out
 
 

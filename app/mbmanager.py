@@ -149,7 +149,12 @@ def start():
             STATE["busy"] = "starting meet-board"
             data = data_dir()
             data.mkdir(parents=True, exist_ok=True)
-            env = dict(os.environ, MEETBOARD_DATA=str(data))
+            try:
+                st = json.loads((_data() / "settings.json").read_text())
+            except (OSError, ValueError):
+                st = {}
+            import winfw          # this PC only, unless Setup > Other devices is on (then the TVs can connect)
+            env = dict(os.environ, MEETBOARD_DATA=str(data), MEETBOARD_HOST=winfw.host(st))
             # no window; it lives on after MeetDeck restarts for an update (Quit, or turning it off, stops it)
             # "MeetDeck Server.exe" (pythonw under MeetDeck's name: the Windows Firewall rule that lets phones in to
             # MeetDeck lets the meet board's TVs in too) when this install has it, else pythonw.exe

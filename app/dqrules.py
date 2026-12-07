@@ -39,6 +39,7 @@ CODE_RULES = {
     "3D": [("8-2-2c(1)", "hands shall not be brought back beyond the hipline")],
     "3E": [("8-2-2d", "arms shall move simultaneously")],
     "3F": [("8-2-2c", "one arm stroke beyond the hipline")],
+    "3G": [("8-2-2d", "arms shall move simultaneously")],
     "3H": [("8-2-2d", "Elbows must remain under the water")],
     "3J": [("8-2-2f", "At each turn the touch shall be made with both hands"), ("8-2-2g", "finish end with both hands separated")],
     "3K": [("8-2-2f", "At each turn the touch shall be made with both hands"), ("8-2-2g", "finish end with both hands separated")],
@@ -81,6 +82,7 @@ CODE_RULES = {
     "7K": [("3-6-2", "No team personnel/competitor shall display unacceptable conduct")],
     "7G": [("3-6-2", "No team personnel/competitor shall display unacceptable conduct")],
     "7X": [("3-6-2c", "failing to swim in an assigned lane")],
+    "7F": [("3-6-2", "No team personnel/competitor shall display unacceptable conduct")],
     "7Y": [("3-6-1", "No participant, team personnel or coach shall display unsporting conduct")],
 }
 
@@ -89,5 +91,7 @@ NOTES = {
     "7W": "The Rules Book has no rule that names pulling on the lane line; it's judged under unacceptable conduct (3-6-2).",
     "7K": "The Rules Book has no rule that names pulling on the lane line; it's judged under unacceptable conduct (3-6-2).",
     "7G": "Judged under unacceptable conduct (3-6-2): a swimmer who interferes with another swimmer is disqualified.",
+    "7F": "From the referees' older code sheet. Entering the pool without permission is judged under unacceptable conduct (3-6-2).",
+    "7N": "From the referees' older code sheet: a penalty for not swimming an event the swimmer was entered in. NFHS high school rules have no no-show penalty, so this is rarely right for a high school meet.",
     "7T": "No rule names coach assistance specifically; the referee judges it under 3-6-2 (or 3-6-1 if unsporting).",
 }

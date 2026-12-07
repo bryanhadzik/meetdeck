@@ -146,6 +146,11 @@ CODES = [
   "group": "breast"
  },
  {
+  "code": "3G",
+  "desc": "Arms not in same horizontal plane",
+  "group": "breast"
+ },
+ {
   "code": "3E",
   "desc": "Non-simultaneous arms",
   "group": "breast"
@@ -344,13 +349,33 @@ CODES = [
   "code": "7Q",
   "desc": "Did not finish",
   "group": "Misc"
+ },
+ {
+  "code": "7F",
+  "desc": "Entered water without permission",
+  "group": "Misc"
+ },
+ {
+  "code": "7N",
+  "desc": "No Show Penalty Event",
+  "group": "Misc"
  }
 ]
 
 BY_CODE = {c["code"]: c for c in CODES}
 
 # codes that mean the swimmer has no official time (time is cleared)
-NO_TIME = {"7B", "7P", "7C", "7Q"}
+NO_TIME = {"7B", "7P", "7C", "7Q", "7N"}
+
+# The referees' laminated sheet is the older (2013) USA Swimming list, where several section-7 codes have different
+# letters. A code written from that sheet is entered as Meet Manager's code for the same infraction, so results and
+# Team Manager exports stay standard. (7K was added on its own in Nov 2026; it now becomes 7W too.)
+ALIASES = {"7H": "7U", "7J": "7V", "7K": "7W", "7L": "7X", "7M": "7Y"}
+
+
+def normalize(code: str) -> str:
+    c = (code or "").strip().upper().replace(" ", "")
+    return ALIASES.get(c, c)
 
 
 def describe(code: str, event_stroke: str = "", relay: bool = False) -> str:

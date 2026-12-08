@@ -125,6 +125,67 @@
               "Go black" in the tab bar blanks them right away (that one stays black until you click wake).
               The OBS overlay is never blacked out. Add <code>?noblack</code> to a TV's URL to keep that screen on.</div>
           </div>
+          <details id="tvs" style="margin-top:16px;border-top:1px solid #e3eaec;padding-top:12px">
+            <summary style="cursor:pointer"><label style="cursor:pointer">TV check (admin)</label> <span class="help-inline">each TV up in Fully Kiosk Browser and showing the meet board; the top bar warns when one isn't</span></summary>
+            <div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:6px">
+              <div style="flex:1 1 260px">
+                <textarea id="tv_list" class="form-control" rows="4" style="width:100%;font-family:Consolas,monospace" placeholder="192.168.8.219 Pool TV"></textarea>
+                <div style="font-size:12px;color:#5d7379;margin-top:4px">One TV per line: its IP address, then a name. Empty = no TV check.</div>
+              </div>
+              <div style="flex:1 1 220px">
+                <label for="tv_pw" style="font-weight:500">Fully remote admin password <span style="font-weight:400;color:#5d7379">(optional)</span></label>
+                <input id="tv_pw" class="form-control" type="password" autocomplete="new-password" style="width:100%">
+                <div style="font-size:12px;color:#5d7379;margin-top:4px" id="tv_pwmsg">With it, MeetDeck can also tell whether Fully is in front and the screen is on.
+                  It's the password under Fully's Settings &gt; Remote Administration on the TVs (the same on every TV).</div>
+              </div>
+            </div>
+            <div class="btnrow"><button class="btn btn-primary" type="button" id="tv_save">Save TVs</button>
+              <button class="btn btn-default" type="button" id="tv_pwclear" style="display:none">Forget the password</button>
+              <span class="help-inline" id="tv_msg"></span></div>
+            <table class="table" id="tv_table" style="margin-top:8px;font-size:13.5px"></table>
+            <details style="margin-top:6px"><summary style="font-size:13px;color:#5d7379">Meet-board pages connected right now (to find a TV's address)</summary>
+              <div id="tv_screens" style="font-size:13px;margin-top:6px"></div></details>
+          </details>
+          <script>
+          (function () {
+            var list = document.getElementById('tv_list'), msg = document.getElementById('tv_msg'), filled = false;
+            function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]; }); }
+            var DOT = {ok: '#2fb36b', checking: '#9aa9ad'};
+            function show(d) {
+              if (!filled) { list.value = d.tvs.map(function (t) { return t.ip + (t.name && t.name !== t.ip ? ' ' + t.name : ''); }).join('\n'); filled = true; }
+              document.getElementById('tv_pwclear').style.display = d.password_set ? '' : 'none';
+              document.getElementById('tv_pw').placeholder = d.password_set ? 'saved (type a new one to change it)' : '';
+              document.getElementById('tv_table').innerHTML = d.tvs.length ? '<tr><th>TV</th><th>Address</th><th>Now</th><th>Meet-board page</th></tr>' +
+                d.tvs.map(function (t) {
+                  var c = DOT[t.state] || (t.warn ? '#e0453a' : '#e0a400');
+                  var txt = t.state === 'ok' ? 'On Fully, showing the meet board' : (t.text || t.state);
+                  if (t.state !== 'ok' && t.state !== 'checking' && !t.warn) txt += ' (warns if it lasts)';
+                  if (t.fully_login === false) txt += ' (Fully didn\'t take the password)';
+                  return '<tr><td><span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:' + c + '"></span> ' + esc(t.name) +
+                    '</td><td>' + esc(t.ip) + '</td><td>' + esc(txt) + '</td><td>' + esc((t.pages || []).join(', ') || '-') + '</td></tr>';
+                }).join('') : '';
+              var sc = d.screens || [];
+              document.getElementById('tv_screens').innerHTML = sc.length ? sc.map(function (s) {
+                return esc(s.ip) + ' &middot; ' + esc(s.page || '?') + ' <span style="color:#5d7379">(' + Math.round(s.age / 60) + ' min)</span>'; }).join('<br>') : 'None.';
+            }
+            function load() { fetch('/api/tvs', {cache: 'no-store'}).then(function (r) { return r.json(); }).then(show).catch(function () {}); }
+            function save(body) {
+              msg.textContent = 'Checking\u2026';
+              fetch('/api/tvs', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)})
+                .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || r.status); return j; }); })
+                .then(function (d) { filled = false; show(d); msg.textContent = 'Saved'; document.getElementById('tv_pw').value = ''; })
+                .catch(function (e) { msg.textContent = 'Not saved: ' + e.message; });
+            }
+            document.getElementById('tv_save').onclick = function () {
+              var b = {tvs: list.value}, pw = document.getElementById('tv_pw').value;
+              if (pw) b.password = pw;
+              save(b);
+            };
+            document.getElementById('tv_pwclear').onclick = function () { save({password: ''}); };
+            if (location.hash === '#tvs') document.getElementById('tvs').open = true;
+            load(); setInterval(load, 15000);
+          })();
+          </script>
         </section>
 
         <h3 id="break">Break slide</h3>

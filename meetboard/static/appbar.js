@@ -63,6 +63,7 @@
     "#appbar .dot.ok{background:#3ddc84}#appbar .dot.warn{background:#f2b705}#appbar .dot.bad{background:#ff5d5d}",
     "#appbar .badge{background:#ffd23f;color:#0b1618;border-radius:9px;padding:1px 7px;font-size:11.5px}",
     "#appbar .st{padding:8px 10px;cursor:default}",
+    "#appbar a.ab.tvw{color:#0b1618;background:#ffb020;padding:5px 10px;font-size:13px}#appbar a.ab.tvw:hover{color:#0b1618;background:#ffc44d}",
     "@media (max-width:640px){#appbar{padding:4px 6px}#appbar a.ab,#appbar button.ab{padding:8px 8px}#appbar .main{font-size:14px}",
     "  #appbar .hide-sm{display:none}#appbar .pop{position:fixed;left:8px;right:8px;top:52px;min-width:0}}"
   ].join("\n");
@@ -111,6 +112,7 @@
       '<span id="abUpdItem" style="display:none"></span>' +
       (C.debug ? item(MB + "/debug", "Debug", "debug") : "") +
     "</div></div></div>" +
+    '<a class="ab tvw" id="abTv" style="display:none" href="' + esc(MB + "/settings#tvs") + '"></a>' +
     '<span class="st" id="abStatus" title="Checking…"><span class="dot" id="abDot"></span></span>';
 
   // Settings -> Streaming turned off: hide the Stream tab and the stream pages (meet-board tells us; from MeetDeck, ask it)
@@ -258,8 +260,9 @@
     if (document.hidden) return;
     var jobs = [C.app === "meetdeck" ? (POOL ? reach(MB + "/favicon.ico") : Promise.resolve(null)) : reach(MD + "/favicon.ico")];
     jobs.push(C.app === "meetdeck" ? json("/api/bridge/status") : json("/api/serial"));
+    jobs.push(POOL ? json(MB + "/api/tvs") : Promise.resolve(null));     // the TV check (Meet board settings > Screens > TVs)
     Promise.all(jobs).then(function (r) {
-      var other = r[0], d = r[1], lines = [], cls = "ok";
+      var other = r[0], d = r[1], tv = r[2], lines = [], cls = "ok";
       if (C.app === "meetdeck") {
         if (other !== null) {           // pool PCs only: the meet board program
           lines.push("Meet board program: " + (other ? "running" : "not reachable"));
@@ -275,6 +278,17 @@
         lines.push("Scoreboard feed: " + (live ? "live" : d && d.state === "open" ? "port open, nothing arriving" : "not open"));
         if (!live && cls === "ok") cls = "warn";
       }
+      var tvEl = document.getElementById("abTv"), warn = (tv && tv.warn) || [];
+      ((tv && tv.tvs) || []).forEach(function (t) {
+        lines.push("TV " + t.name + ": " + (t.state === "ok" ? "on Fully, showing the meet board" : (t.text || t.state)));
+      });
+      if (warn.length) {
+        cls = "bad";
+        tvEl.textContent = "\u26A0 " + (warn.length === 1 ? warn[0].name + ": " + (warn[0].state === "off" ? "not answering" :
+          warn[0].state === "no_page" ? "not on the meet board" : warn[0].state === "screen_off" ? "screen off" : "not on Fully") : warn.length + " TVs not on the meet board");
+        tvEl.title = warn.map(function (t) { return t.name + " (" + t.ip + "): " + t.text; }).join("\n") + "\n\nClick for the TV list.";
+        tvEl.style.display = "";
+      } else tvEl.style.display = "none";
       dot.className = "dot " + cls;
       stEl.title = lines.join("\n");
     });

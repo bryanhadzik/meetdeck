@@ -46,6 +46,7 @@ import stream_chapters
 import console_log
 import video_timing
 import wall_watch
+import tv_watch
 from _version import __version__
 
 DEBUG = False
@@ -327,6 +328,8 @@ def _uw_ring():
 
 threading.Thread(target=_uw_ring, daemon=True).start()
 TOUCH = wall_watch.TouchWatch(app_paths.data_path(), settings, lambda: save_settings(), VIDEO, race_book)
+# TV check: the pool TVs on Fully and showing a meet-board page (Settings > Screens > TVs, top bar dot)
+TVW = tv_watch.TVWatch(settings, lambda: save_settings())
 
 def enrich_from_saved_hy3(loader):
     """After a .scb load, put back seed times / ages / relay swimmers from the
@@ -1337,6 +1340,11 @@ def send_blank_message():
 @socketio.on('connect', namespace='/scoreboard')
 def ws_scoreboard():
     print("Client connected to scoreboard namespace")
+    try:
+        ref = urllib.parse.urlsplit(flask.request.headers.get('Referer') or '')
+        TVW.connected(flask.request.sid, flask.request.remote_addr, ref.path + ('?' + ref.query if ref.query else ''))
+    except Exception:
+        pass
     global main_thread
     if(main_thread is None):
         main_thread = socketio.start_background_task(target=main_thread_worker)
@@ -1352,6 +1360,11 @@ def ws_scoreboard():
     flask_socketio.emit('warmup_slide', _warmup_slide())
     flask_socketio.emit('notice', _notice())
     flask_socketio.emit('break_slide', _break_slide())
+
+@socketio.on('disconnect', namespace='/scoreboard')
+def ws_scoreboard_gone(*_a):
+    TVW.disconnected(flask.request.sid)
+
 
 @socketio.on('next_heat', namespace='/scoreboard')
 def ws_next_heat(d):
@@ -4300,7 +4313,7 @@ def _cors(resp):
     return resp
 
 # The TV controls in the shared top bar's Screens menu also run from MeetDeck's pages (port 8001)
-_SCREEN_API = ('/api/warmup_slide', '/api/notice', '/api/break_slide', '/api/blackout', '/screens/reload')
+_SCREEN_API = ('/api/warmup_slide', '/api/notice', '/api/break_slide', '/api/blackout', '/screens/reload', '/api/tvs')
 
 
 @app.after_request
@@ -4309,6 +4322,30 @@ def _screen_api_cors(resp):
         _cors(resp)
     return resp
 
+
+
+@app.route('/api/tvs', methods=['GET', 'POST'])
+def api_tvs():
+    """GET: the TV check (read-only: the top bar shows its warning on every page of both programs).
+    POST {tvs: "ip name" lines, password?}: which TVs to check and Fully's remote-admin password (never sent back).
+    Admin = like the rest of Settings (meet-board runs with logins off inside MeetDeck)."""
+    admin = bool(app.config.get('LOGIN_DISABLED')) or flask_login.current_user.is_authenticated
+    if flask.request.method == 'POST':
+        if not admin:
+            return flask.jsonify({'error': 'Log in to meet-board Settings first'}), 401
+        d = flask.request.get_json(silent=True) or {}
+        tvs = None
+        if 'tvs' in d:
+            tvs, bad = tv_watch.parse_list(d.get('tvs'))
+            if bad:
+                return flask.jsonify({'error': 'Not an IP address: ' + ', '.join(bad[:3])}), 400
+        pw = d.get('password')
+        TVW.set_config(tvs, None if pw is None else str(pw)[:100])
+        for _ in range(20):             # first result for the new list, so Settings shows it right away
+            if all(t['ip'] in TVW.results for t in TVW.tvs()):
+                break
+            time.sleep(0.5)
+    return flask.jsonify(TVW.status(full=admin))
 
 def _results_url():
     """The phone results address for the QR codes: MeetDeck's <name>.meetdeck.org site when this meet-board runs
@@ -5216,6 +5253,7 @@ def main():
         obs.start()   # connects in the background; retries every 5 s until OBS is up
         socketio.start_background_task(target=stream_mute_worker)
         socketio.start_background_task(target=blackout_worker)
+        TVW.start()
         wiim_player.ann_volume = float(settings.get('wiim_ann_volume', 0.7) or 0)
         wiim_player.configure(_music_output_wiim(), settings.get('wiim_host', ''))
         socketio.run(app, host=os.environ.get("MEETBOARD_HOST", "0.0.0.0"), port=port, allow_unsafe_werkzeug=True)

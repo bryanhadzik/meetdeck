@@ -202,6 +202,9 @@ body:not(.meetPanels) #scBox, body:not(.meetPanels) #mbBox, body:not(.meetPanels
       <div class="prow"><span>Lane assignments <span class="muted" style="font-size:11px">(NFHS 5-3, for the coaches)</span></span><button class="small" data-pr="lanes">Print</button><button class="ghost small" data-pdf="lanes">PDF</button></div>
       <div class="prow"><span>Results sign <span class="muted">(QR code to the phone page)</span></span><button class="small" data-pr="qrsign">Print</button><button class="ghost small" data-pdf="qrsign">PDF</button></div>
       <div class="prow"><span>DQ codes <span class="muted" style="font-size:11px">(for the referee's clipboard)</span></span><button class="small" data-pr="dqcodes">Print</button><button class="ghost small" data-pdf="dqcodes">PDF</button></div>
+      <div class="pgrp">Relay slips <span class="muted">coaches declare the swimmers and lead-off</span></div>
+      <div class="prow"><span title="One slip per relay entry, three to a page: event, heat and lane, team and relay letter, seed time, the four swimmers in swim order with the lead-off marked. Swimmers already declared are printed; the rest are blank lines for the coach.">Relay slips <select id="prRelBy" title="Every team sorted by team (a stack per coach), every team in event order, or one team"><option value="team">all teams, by team</option><option value="event">all teams, event order</option></select></span><button class="small" data-pr="relayslips">Print</button><button class="ghost small" data-pdf="relayslips">PDF</button></div>
+      <div class="prow"><span title="Slips with the event printed and the team, relay letter and swimmers left blank - for the box at the table. Each event starts on its own page.">Blank relay slips <select id="prRelEv" title="Every relay event, or one"><option value="0">every relay event</option></select> <label style="font-size:12px" title="Blank slips per event (3 fill a page)">&times; <input id="prRelN" type="number" min="1" max="60" value="3" style="width:40px;font-size:12px"></label></span><button class="small" data-pr="relayblank">Print</button><button class="ghost small" data-pdf="relayblank">PDF</button></div>
       <div class="pgrp">Referee</div>
       <div class="prow"><span>Referee program</span><button class="small" data-pr="referee">Print</button><button class="ghost small" data-pdf="referee">PDF</button></div>
       <div class="prow"><span title="Referee program with DQ and order-of-finish boxes - landscape, one event per page">Referee DQ A <span class="muted" style="font-size:11px">(landscape, event per page)</span></span><button class="small" data-pr="referee3a">Print</button><button class="ghost small" data-pdf="referee3a">PDF</button></div>
@@ -526,6 +529,13 @@ function show() {
       .map(t => `<option value="${t.no}">${esc(t.name || t.abbr)}</option>`).join("");
     if (sel.dataset.o !== o) { sel.innerHTML = o; sel.dataset.o = o; if (cur) sel.value = cur; } }
   ["#tabs", "#undoBtn", "#exportMenu", "#printMenu", "#scoreBtn", "#finishBtn", "#tpBtn"].forEach(s => $(s).classList.remove("hidden"));
+  { const sel = $("#prRelBy"), cur = sel.value, o = `<option value="team">all teams, by team</option><option value="event">all teams, event order</option>`
+      + Object.values(M.teams).filter(t => M.entries.some(e => e.kind === "R" && e.team === t.no && !e.scr)).sort((a, b) => (a.name || "").localeCompare(b.name || ""))
+        .map(t => `<option value="t${t.no}">${esc(t.name || t.abbr)} only</option>`).join("");
+    if (sel.dataset.o !== o) { sel.innerHTML = o; sel.dataset.o = o; sel.value = cur && [...sel.options].some(x => x.value === cur) ? cur : "team"; } }
+  { const sel = $("#prRelEv"), cur = sel.value, o = `<option value="0">every relay event</option>` + M.events.filter(v => v.ind_rel === "R")
+      .map(v => `<option value="${v.ptr}">#${v.no}${v.ltr || ""} ${esc(v.label)}</option>`).join("");
+    if (sel.dataset.o !== o) { sel.innerHTML = o; sel.dataset.o = o; sel.value = cur && [...sel.options].some(x => x.value === cur) ? cur : "0"; } }
   { const sel = $("#prLane"), cur = sel.value; sel.innerHTML = `<option value="">all lanes</option>` + Array.from({length: M.meet.lanes || 8}, (_, i) => `<option value="${i + 1}">lane ${i + 1}</option>`).join(""); sel.value = cur; }
   $("#src").textContent = `${M.meet.name !== (S.meet_name) ? M.meet.name + " · " : ""}${M.meet.start}`;
   const last = S.log.find(l => l.kind === "change");
@@ -734,6 +744,18 @@ $("#mmSave").onclick = async () => {
 $("#mmEvents").addEventListener("click", ev => { const c = ev.target.closest("[data-mmev]"); if (c) mmAct({action: "event", ptr: +c.dataset.mmev}); });
 setTimeout(mmLoad, 1200);
 setInterval(() => { if (!document.hidden) mmLoad(); }, 30000);
+// relay slips: which teams / sort, or which event and how many blanks
+function relayArgs(kind) {
+  if (kind === "relayslips") { const v = $("#prRelBy").value || "team"; return v[0] === "t" && v !== "team" ? {team: +v.slice(1)} : {sort: v}; }
+  if (kind === "relayblank") return {event: +$("#prRelEv").value || 0, n: Math.max(1, Math.min(60, +$("#prRelN").value || 3))};
+  return {};
+}
+function relayOk(kind) {
+  if (kind !== "relayslips" || !M || M.entries.some(e => e.kind === "R" && !e.scr)) return true;
+  $("#printPop").classList.add("hidden");
+  toast("No relay entries yet - print Blank relay slips instead");
+  return false;
+}
 function printPdf(url) {
   // load the PDF in a hidden frame and open the browser's print dialog for it
   toast("Preparing to print…");
@@ -2862,18 +2884,20 @@ document.addEventListener("click", async ev => {
   if (d.dp) {
     const kind = d.dp, lane = (kind === "timer" || kind === "timerqr") && $("#prLane").value ? +$("#prLane").value : 0;
     const copies = Math.max(1, Math.min(50, +$("#dpCopies").value || 1)), printer = $("#dpPrinter").value;
+    if (!relayOk(kind)) return;
     $("#printPop").classList.add("hidden");
     $("#dpCopies").value = 1;          // back to one copy after every print job
     toast(`Printing ${copies > 1 ? copies + " copies" : ""}…`);
     try {
-      const r = await api(`${API}/print/${kind}`, J({copies, printer, lane}));
+      const r = await api(`${API}/print/${kind}`, J({copies, printer, lane, ...relayArgs(kind)}));
       toast(`Sent to ${r.printer}${r.copies > 1 ? ` (${r.copies} copies)` : ""}`);
     } catch (x) { toast(x.message); }
     return;
   }
   if (d.pr || d.pdf) {
     const kind = d.pr || d.pdf, lane = (kind === "timer" || kind === "timerqr") && $("#prLane").value ? `?lane=${$("#prLane").value}` : "";
-    const url = `${API}/report/${kind}.pdf${lane}`;
+    if (!relayOk(kind)) return;
+    const ra = relayArgs(kind), url = `${API}/report/${kind}.pdf${lane}` + (Object.keys(ra).length ? "?" + new URLSearchParams(ra) : "");
     $("#printPop").classList.add("hidden");
     if (d.pdf) { window.open(url, "_blank"); return; }
     printPdf(url);

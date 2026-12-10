@@ -102,6 +102,12 @@ swimmer check. (The Gmail scan was removed 2026-11-14; entries come by upload, p
 - Long names never overlap: each field is fitted to its column (shrunk up to 15%, then trimmed). Relay teams on timer sheets use the full team name when it fits, otherwise the short name, and the relay letter is always kept.
 - Font: Cambria (MM's font) when its files have been added under Setup → Report font (copied from C:\Windows\Fonts, kept in data/fonts/). Otherwise Caladea, a free font with the same letter widths. The header reads "MeetDeck" where MM prints its own product name.
 
+### Relay slips (database page → Print ▾ → Relay slips)
+- Relay declaration slips (Meet Manager's "relay cards"), three to a letter page with dashed cut lines, modeled on the 2026 Thanksgiving Invitational sample: meet name and the event's day/date; event, heat and lane (filled once seeded, blank lines before); team and relay letter, seed time; swimmers 1-4 in swim order with LEAD-OFF marked (and the stroke for each leg on medley relays); the T1/T2/T3/official time line; a one-line note for the coach.
+- **Relay slips**: one per relay entry (scratched relays left out). Declared swimmers are printed, undeclared legs are blank lines. Sort: all teams by team (a stack per coach), all teams in event order, or one team.
+- **Blank relay slips**: event printed, team/relay/seed/swimmers blank, N per event (3 = one page), every relay event or one; each event starts on its own page. For the box at the table.
+- Code: app/relayslips.py. Endpoints: `/api/meets/<id>/db/report/relayslips.pdf?sort=team|event&team=<Team_no>` and `relayblank.pdf?event=<Event_ptr>&n=3`.
+
 ### Timers column (hand timing)
 - Events tab → **Timers per lane: 1 timer / 2 timers** (saved per meet, in db/info.json `timers`).
 - 1 timer: one time box per lane, as before.

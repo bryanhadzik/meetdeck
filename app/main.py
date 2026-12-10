@@ -4558,7 +4558,7 @@ def lanes_sheet(mid: str):
 
 
 @app.get("/api/meets/{mid}/db/report/{kind}.pdf")
-def db_report(mid: str, kind: str, download: int = 0, lane: int = 0):
+def db_report(mid: str, kind: str, download: int = 0, lane: int = 0, team: int = 0, sort: str = "team", event: int = 0, n: int = 3):
     """Printable reports laid out like Meet Manager's: heatsheet (Meet Program), referee program, timer sheets."""
     import heatsheet
     d = _dir(mid)
@@ -4653,6 +4653,16 @@ def db_report(mid: str, kind: str, download: int = 0, lane: int = 0):
         pdf, label = heatsheet.lanes_pdf(_lanes_info(d)), "lane assignments"
     elif kind == "dqcodes":
         pdf, label = heatsheet.dqcodes_pdf(), "DQ codes"
+    elif kind == "relayslips":
+        import relayslips
+        if not relayslips.relay_entries(m, team, sort)[1]:
+            raise HTTPException(400, "No relay entries yet - print Blank relay slips instead")
+        pdf = relayslips.relay_slips_pdf(m, team=team, sort=sort)
+        tm = (m["teams"].get(team) or {}).get("abbr") if team else ""
+        label = "relay slips" + (f" {tm}" if tm else "")
+    elif kind == "relayblank":
+        import relayslips
+        pdf, label = relayslips.blank_slips_pdf(m, event=event, per_event=n), "blank relay slips"
     else:
         raise HTTPException(404)
     name = f"{_stem(m['meet']['name'])} {label}.pdf"
@@ -4681,7 +4691,8 @@ def db_print(mid: str, kind: str, body: dict):
     if printer != st.get("print_printer", ""):
         st["print_printer"] = printer
         _write_settings(st)
-    r = db_report(mid, kind, 0, int(body.get("lane") or 0))
+    r = db_report(mid, kind, 0, int(body.get("lane") or 0), team=int(body.get("team") or 0), sort=str(body.get("sort") or "team"),
+                  event=int(body.get("event") or 0), n=int(body.get("n") or 3))
     name = re.search(r'filename="([^"]+)"', r.headers.get("content-disposition", ""))
     try:
         out = printing.print_pdf(r.body, printer, copies, name.group(1)[:-4] if name else kind)

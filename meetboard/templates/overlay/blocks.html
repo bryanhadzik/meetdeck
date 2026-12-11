@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Lane numbers on the blocks</title>
+<!--
+  Stream overlay (OBS Browser Source, 1920x1080, over the whole program like /overlay/race):
+  a lane number sits on each starting block while the race is on. It comes up 2 s after the start, when the
+  swimmers are off the blocks, and goes away when the race ends (or the console clears).
+
+  Where the blocks are comes from the stream picture's lane lines (meet board: Video check > Lanes, marked on a
+  heat cut from the stream recording): each number sits just behind the finish wall, centered on its lane, sized
+  to the lane.
+    ?test        always show (to line it up in OBS)
+    ?after=2     seconds into the race before the numbers come up
+    ?dx=0.6      how far behind the wall, in lane widths
+    ?size=0.5    number size, in lane widths
+-->
+<style>
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: transparent; }
+  body.test { background: #33454a; }
+  .ln { position: absolute; transform: translate(-50%, -50%); display: flex; align-items: center; justify-content: center;
+        font: 800 32px/1 'Segoe UI', system-ui, sans-serif; color: #0b1618; background: rgba(255,255,255,.92);
+        border-radius: 22%; box-shadow: 0 2px 8px rgba(0,0,0,.45); opacity: 0; transition: opacity .5s ease; }
+  .ln.on { opacity: 1; }
+  #msg { position: absolute; left: 20px; top: 20px; color: #fff; font: 600 20px 'Segoe UI', sans-serif; background: rgba(0,0,0,.6);
+         padding: 8px 12px; border-radius: 8px; display: none; }
+</style>
+</head>
+<body class="{{ 'test' if test_background else '' }}">
+<div id="msg"></div>
+<script src="{{ url_for('static', filename='socket.io.4.8.3.min.js') }}"></script>
+<script src="{{ url_for('static', filename='overlay-delay.js') }}"></script>
+<script>
+var q = new URLSearchParams(location.search);
+var TEST = q.has('test'), AFTER = parseFloat(q.get('after') || '2'), DX = parseFloat(q.get('dx') || '0.6'),
+    SIZE = parseFloat(q.get('size') || '0.5');
+var W = 1920, H = 1080, s = {}, badges = {}, geom = null;
+
+function secs(v){
+  var m = String(v == null ? '' : v).trim().match(/^(?:(\d+):)?(\d+(?:\.\d+)?)$/);
+  return m ? (m[1] ? +m[1] * 60 : 0) + parseFloat(m[2]) : NaN;
+}
+function msg(t){ var e = document.getElementById('msg'); e.textContent = t || ''; e.style.display = t ? 'block' : 'none'; }
+
+// one number per lane, centered on the lane at the wall, pushed back over the block
+function layout(){
+  Object.keys(badges).forEach(function(k){ badges[k].remove(); }); badges = {};
+  var f = (geom && geom.finish) || [];
+  if (f.length < 2) { msg(TEST ? 'Mark the stream picture\'s lanes first: meet board > Video check > Lanes, on a heat cut from the stream recording.' : ''); return; }
+  msg('');
+  var first = (geom.lane1 || 'first') === 'first';
+  for (var i = 0; i < f.length - 1; i++){
+    var a = f[i], b = f[i + 1], lane = first ? i + 1 : f.length - 1 - i;
+    var ax = a[0] * W, ay = a[1] * H, bx = b[0] * W, by = b[1] * H;
+    var cx = (ax + bx) / 2, cy = (ay + by) / 2, lw = Math.hypot(bx - ax, by - ay);
+    // "behind the wall": away from the pool, at right angles to the wall line, toward the deck (left of the wall)
+    var nx = -(by - ay), ny = bx - ax, nl = Math.hypot(nx, ny) || 1; nx /= nl; ny /= nl;
+    if (nx > 0) { nx = -nx; ny = -ny; }
+    var sz = Math.max(22, Math.min(120, lw * SIZE));
+    var e = document.createElement('div'); e.className = 'ln'; e.textContent = lane;
+    // the lane nearest the camera can fall off the picture's edge: keep it on screen
+    e.style.left = Math.max(sz / 2 + 6, Math.min(W - sz / 2 - 6, cx + nx * lw * DX)) + 'px';
+    e.style.top = Math.max(sz / 2 + 6, Math.min(H - sz / 2 - 6, cy + ny * lw * DX)) + 'px';
+    e.style.width = e.style.height = sz + 'px'; e.style.fontSize = Math.round(sz * 0.62) + 'px';
+    document.body.appendChild(e); badges[lane] = e;
+  }
+  show();
+}
+
+function show(){
+  var st = s.race_state || '', t = secs(s.running_time);
+  var on = TEST || (st === 'Running' && t >= AFTER);
+  var used = [];
+  for (var i = 1; i <= 10; i++) if ((s['lane_name' + i] || '').trim() || (s['lane_team' + i] || '').trim()) used.push(i);
+  Object.keys(badges).forEach(function(k){
+    badges[k].classList.toggle('on', on && (TEST || !used.length || used.indexOf(+k) >= 0));
+  });
+}
+
+function loadGeom(){
+  fetch('/api/blocks_geom', {cache: 'no-store'}).then(function(r){ return r.json(); })
+    .then(function(g){ var sig = JSON.stringify(g); if (sig !== JSON.stringify(geom)) { geom = g; layout(); } })
+    .catch(function(){});
+}
+loadGeom(); setInterval(loadGeom, 60000);       // the lanes re-marked on the video page show up within a minute
+
+var socket = io.connect(location.protocol + '//' + location.host + '/scoreboard');
+if (window.mbOverlayDelay) window.mbOverlayDelay(socket, {{ overlay_delay|default(0) }});
+socket.on('update_scoreboard', function(u){ for (var k in u) s[k] = u[k]; show(); });
+</script>
+</body>
+</html>

@@ -3550,6 +3550,14 @@ def ws_music_cmd(d=None):
         return
     _music_broadcast()
 
+@app.route('/api/blocks_geom')
+def route_blocks_geom():
+    """Where the starting blocks are in the stream picture, for /overlay/blocks (lane numbers on the blocks): the
+    stream picture's lane lines from Video check (finish = the wall the blocks are on). Public: OBS doesn't log in."""
+    g = VIDEO.stream_geom() or {}
+    return flask.jsonify({'finish': g.get('finish') or [], 'lane1': g.get('lane1') or 'first', 'saved': g.get('saved')})
+
+
 # Scoreboard Templates
 @app.route('/overlay/<name>')
 def route_overlay(name):
@@ -5159,6 +5167,7 @@ def route_site_map():
     if board:
         view_items.append(board)
     view_items.append(('/overlay/race?test', 'Stream overlay (OBS Browser Source: /overlay/race, 1920x1080)'))
+    view_items.append(('/overlay/blocks?test', 'Lane numbers on the blocks (OBS Browser Source: /overlay/blocks, 1920x1080)'))
     for key in sorted(web_links.keys()):
         view_items.append(web_links[key])
     if view_items:

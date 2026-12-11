@@ -249,43 +249,100 @@ $("#cam").onclick = () => $("#camIn").click();
 // The photo goes to the table in the background (retrying if the wifi drops); a clear reading is saved there by
 // itself. An unsure or unreadable one waits here, on that heat's line, for the timer to check when there's time.
 const PH = {};                  // swim key -> {state: sending | saved | check | unread | error, read, note, why, label}
-const phPending = () => Object.values(PH).filter(p => p.state === "sending").length;
-function phSend(it, tries = 0) {
+// Photos waiting to reach the table are also kept on the phone (IndexedDB) until the table has them: iPhone Safari
+// can reload the page when the camera opens, the screen locks or they switch apps, and nothing waiting is lost.
+const PQ = new Map();          // id -> {id, key, slot, lane, label, file, tries, busy, timer}
+const phPending = () => PQ.size;
+const phDB = (() => { let p = null; return () => p || (p = new Promise((ok, no) => {
+  try { const r = indexedDB.open("timer-photos", 1);
+    r.onupgradeneeded = () => r.result.createObjectStore("q", {keyPath: "id"});
+    r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); } catch (e) { no(e); } })); })();
+async function phStore(op, v) {
+  try { const db = await phDB(); return await new Promise((ok, no) => {
+    const t = db.transaction("q", op === "all" ? "readonly" : "readwrite"), st = t.objectStore("q");
+    const r = op === "put" ? st.put(v) : op === "del" ? st.delete(v) : st.getAll();
+    r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); }); } catch (e) { return op === "all" ? [] : null; }
+}
+// a full iPhone photo is 3-5 MB; 1600 px is plenty to read a watch and goes in a second, not ten
+function phShrink(f) {
+  return new Promise(ok => {
+    try {
+      const url = URL.createObjectURL(f), img = new Image();
+      img.onload = () => {
+        try {
+          const k = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
+          const cv = document.createElement("canvas"); cv.width = Math.round(img.naturalWidth * k); cv.height = Math.round(img.naturalHeight * k);
+          cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height); URL.revokeObjectURL(url);
+          cv.toBlob(b => ok(b && b.size > 20000 && b.size < f.size ? b : f), "image/jpeg", 0.85);
+        } catch (e) { ok(f); }
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); ok(f); };
+      img.src = url;
+    } catch (e) { ok(f); }
+  });
+}
+function phDone(it) { clearTimeout(it.timer); PQ.delete(it.id); phStore("del", it.id); }
+function phSend(it) {
+  if (it.busy) return;
+  it.busy = true; clearTimeout(it.timer);
   const fd = new FormData();
   fd.append("key", it.key); fd.append("slot", it.slot); fd.append("lane", it.lane); fd.append("auto", "1");
-  fd.append("device", C.dev); fd.append("file", it.file);
+  fd.append("device", C.dev); fd.append("file", it.file, "watch.jpg");
+  const again = () => { it.tries++; it.timer = setTimeout(() => phSend(it), Math.min(15000, 3000 + it.tries * 1000)); };
   fetch(U.photo(), {method: "POST", body: fd}).then(async res => {
     const j = await res.json().catch(() => ({}));
     if (!res.ok) {
-      if (res.status >= 500 && tries < 20) return setTimeout(() => phSend(it, tries + 1), 4000);
-      PH[it.key] = {...PH[it.key], state: "error", why: j.detail || "the table didn't take it"}; return;
+      if (res.status >= 500 || res.status === 404 || res.status === 429) return again();   // table busy / restarting: keep it
+      phDone(it); PH[it.key] = {...PH[it.key], state: "error", why: j.detail || "the table didn't take it"}; return;
     }
+    phDone(it);
     PH[it.key] = {...PH[it.key], read: j.read, note: j.note, why: j.not_saved,
                   state: j.saved ? "saved" : j.read ? "check" : "unread"};
-  }).catch(() => {                 // no wifi: keep it and try again
-    if (tries < 60) setTimeout(() => phSend(it, tries + 1), 4000);
-    else PH[it.key] = {...PH[it.key], state: "error", why: "couldn't reach the timing table"};
-  }).finally(async () => {
-    if (PH[it.key].state === "sending") return;
-    if (PH[it.key].state === "saved") { try { await load(); } catch (e) {} }
+  }).catch(again)                  // no wifi: it stays on the phone and goes when the wifi is back
+  .finally(async () => {
+    it.busy = false;
+    const p = PH[it.key] || {};
+    if (p.state === "saved") { try { await load(); } catch (e) {} }
     show();
   });
 }
-$("#camIn").onchange = e => {
+function phQueue(key, file, label) {
+  const it = {id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, key, slot: C.slot, lane: C.lane, label, file, tries: 0, busy: false, at: Date.now()};
+  PQ.set(it.id, it);
+  PH[key] = {state: "sending", label};
+  phStore("put", {id: it.id, key, slot: it.slot, lane: it.lane, label, file, at: it.at, meet: C.meet}).finally(() => phSend(it));
+}
+// back on the page (camera closed, phone unlocked, wifi back): send what's waiting right away
+const phKick = () => PQ.forEach(it => { if (!it.busy) phSend(it); });
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") phKick(); });
+window.addEventListener("online", phKick);
+window.addEventListener("pageshow", phKick);
+// photos left from before a reload: send them now
+phStore("all").then(rows => {
+  for (const r of rows || []) {
+    if (r.meet !== C.meet || Date.now() - (r.at || 0) > 12 * 3600e3) { phStore("del", r.id); continue; }
+    if (PQ.has(r.id)) continue;
+    const it = {...r, tries: 0, busy: false}; PQ.set(r.id, it);
+    PH[r.key] = {state: "sending", label: r.label};
+    phSend(it);
+  }
+  if (rows && rows.length) show();
+});
+$("#camIn").onchange = async e => {
   const f = e.target.files[0]; e.target.value = ""; const r = D && D.rows[idx]; if (!f || !r) return;
-  PH[r.key] = {state: "sending", label: `Event ${r.evno} Heat ${r.heat}`};
-  phSend({key: r.key, slot: C.slot, lane: C.lane, file: f});
   if (navigator.vibrate) navigator.vibrate(40);
   let j = idx + 1; while (j < D.rows.length && D.rows[j].empty) j++;     // next heat with a swimmer in this lane
+  PH[r.key] = {state: "sending", label: `Event ${r.evno} Heat ${r.heat}`};
   if (j < D.rows.length) go(j); else show();
   $("#msg").className = "msg ok"; $("#msg").textContent = `📷 Photo for E${r.evno} H${r.heat} taken ✓ - you're on the next heat`;
+  phQueue(r.key, await phShrink(f), `Event ${r.evno} Heat ${r.heat}`);
 };
 window.addEventListener("beforeunload", e => { if (phPending()) { e.preventDefault(); e.returnValue = ""; } });
 function phShow(r) {            // the current heat's photo, if it has one
   const box = $("#phMsg"), p = r && PH[r.key];
-  $("#phQ").textContent = phPending() ? `📷 ${phPending()} sending` : "";
+  $("#phQ").textContent = phPending() ? `📷 ${phPending()} waiting to send` : "";
   if (!p || digits) { box.className = "msg"; box.innerHTML = ""; return; }
-  if (p.state === "sending") { box.className = "msg"; box.textContent = "📷 Photo sending - the time is filled in when it's read"; }
+  if (p.state === "sending") { box.className = "msg"; box.textContent = "📷 Photo saved on this phone and sending - the time is filled in when it's read" + (navigator.onLine === false ? " (no wifi: it goes when the wifi is back)" : ""); }
   else if (p.state === "saved") { box.className = "msg photo good"; box.innerHTML = `📷 Saved <span style="font-size:24px">${esc(p.read)}</span> from the photo ✓<small>If your watch says something else, type the right time and Save.</small>`; }
   else if (p.state === "check") {
     box.className = "msg photo check";

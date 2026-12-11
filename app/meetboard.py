@@ -89,6 +89,7 @@ def startlist(m: dict, source: str = "MeetDeck", store=None) -> dict:
     meet = m.get("meet") or {}
     return {
         "format": FORMAT, "version": 1, "source": source,
+        "breaks": session_breaks(m),
         "meet": {"name": meet.get("name", ""), "facility": meet.get("location", ""), "date": meet.get("start", ""),
                  "start": meet.get("start_time", "")},
         "teams": {(teams.get(t) or {}).get("abbr", ""): (teams.get(t) or {}).get("name", "")
@@ -97,6 +98,20 @@ def startlist(m: dict, source: str = "MeetDeck", store=None) -> dict:
         **({"state_src": {"name": "utahswimcoach.com", "season": store.data.get("season", ""), "as_of": store.data.get("fetched_at", "")}}
            if store and store.data else {}),
     }
+
+
+def session_breaks(m: dict) -> list:
+    """Event numbers the meet breaks after: the last event of each session except the last (a two-day meet's
+    Friday session ends after event 10 -> [10]). [] for a one-session meet."""
+    no = {v["ptr"]: v["no"] for v in m.get("events") or []}
+    ss = [s for s in m.get("sessions") or [] if s.get("items")]
+    ss.sort(key=lambda s: (s.get("day") or 1, s.get("start") or 0, s.get("no") or 0))
+    out = []
+    for s in ss[:-1]:
+        last = s["items"][-1]["event"]
+        if last in no and no[last] not in out:
+            out.append(no[last])
+    return out
 
 
 def summary(doc: dict) -> dict:

@@ -2321,6 +2321,9 @@ def _drive_upload(st: dict, path: list, name: str, data: bytes, mime: str = "app
     o = st.get("drive_oauth") or {}
     if o.get("refresh") and o.get("folder"):            # signed in with Google: straight to the Drive API
         return drive_oauth.upload(drive_oauth.access_token(o["refresh"]), o["folder"], path, name, data, mime)
+    if len(data) > 35_000_000:          # the Drive script takes about 50 MB of request, and a file goes up base64'd (+33%)
+        raise RuntimeError(f"{len(data) / 1e6:.0f} MB is too big for the Drive script - sign in with Google on the Setup "
+                           "page (Drive write access) and big backups go straight to Drive")
     return drive_mod.upload(st["drive_url"], st["drive_token"], path, name, data, mime)
 
 

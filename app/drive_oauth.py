@@ -167,5 +167,24 @@ def upload(tok: str, root: str, path: list, name: str, data: bytes, mime: str = 
     loc = r.headers.get("Location")
     if not loc:
         raise DriveError("Google Drive didn't start the upload")
-    res = json.loads(_api(tok, "PUT", loc, data, mime).read())
-    return {"id": res.get("id", "")}
+    # in 8 MB pieces, each with its own time limit and a couple of retries: a slow uplink can't time the whole thing out
+    n, step, pos = len(data), 8 * 1024 * 1024, 0
+    while True:
+        end = min(n, pos + step)
+        for attempt in range(4):
+            req = urllib.request.Request(loc, data=data[pos:end], method="PUT", headers={
+                "Content-Type": mime, "Content-Range": f"bytes {pos}-{end - 1}/{n}" if n else "bytes */0"})
+            try:
+                r = urllib.request.urlopen(req, timeout=180)
+                return {"id": json.loads(r.read()).get("id", "")}          # 200/201: the whole file is there
+            except urllib.error.HTTPError as e:
+                if e.code == 308:                                        # piece taken: carry on from where Drive is
+                    rng = e.headers.get("Range") or ""
+                    pos = int(rng.rsplit("-", 1)[1]) + 1 if "-" in rng else 0
+                    break
+                if attempt == 3 or e.code < 500:
+                    raise DriveError(f"Google Drive: upload failed ({e.code})")
+            except (OSError, TimeoutError):
+                if attempt == 3:
+                    raise
+            time.sleep(3 * (attempt + 1))

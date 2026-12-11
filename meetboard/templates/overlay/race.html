@@ -429,7 +429,12 @@ function draw(){
   // Running after everyone has touched. Once every swimmer has a time, show results.
   if (ph === 'running'){
     var swimmers = L.filter(function(l){ return l.name || l.team; });
-    if (swimmers.length && swimmers.every(function(l){ return l.time && l.place; })) ph = 'results';
+    // ...but a split (the 50 of a 100) also shows a time and place on every lane: a time only counts as a finish
+    // when it's at least as long as the event's distance could possibly be swum (0.38 s a yard - faster than any
+    // high school swimmer; 0.42 s a meter)
+    var dm = String(s.event_name || '').match(/(\d{2,4})\s*(yard|yd|meter|metre|m)\b/i);
+    var minFinal = dm ? +dm[1] * (/^y/i.test(dm[2]) ? 0.38 : 0.42) : 0;
+    if (swimmers.length && swimmers.every(function(l){ return l.time && l.place && secs(l.time) >= minFinal; })) ph = 'results';
   }
   var show = ph !== 'off' && hasEvent && (L.length > 0 || ph === 'running');
   // Hold the last heat's results on screen through the console clearing and the

@@ -6251,6 +6251,9 @@ def _tunnel_stop():
 
 
 updater.BEFORE_EXIT.append(_tunnel_stop)
+# meet-board runs from app\meetboard: its Python holds files there open, so the update can't swap the app folder
+# while it runs - stop it first (MeetDeck starts it again when it comes back up, if it's turned on)
+updater.BEFORE_EXIT.append(mbmanager.stop)
 
 
 @app.on_event("startup")

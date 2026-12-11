@@ -6314,6 +6314,70 @@ def _bk_drive_state() -> str:
     return "ready" if _drive_can_write(st) else "no folder" if not st.get("drive_folder") else "read only"
 
 
+def _bk_drive_copy(data: bytes, m: dict) -> bytes:
+    """The copy of a backup that goes to Drive: the scanned sheets already filed in the meet's Drive Scans folder are
+    left out (they are most of a big meet's backup - Region 12: 44 of 52 MB) and listed in scans/on_drive.json, so it
+    fits what the Drive script can take. Restoring it brings them back from that folder (_scans_from_drive)."""
+    try:
+        zi = zipfile.ZipFile(io.BytesIO(data))
+        idx = json.loads(zi.read("meet/scans/index.json")) if "meet/scans/index.json" in zi.namelist() else {}
+    except (zipfile.BadZipFile, KeyError, ValueError):
+        return data
+    on = {}
+    for s in idx.get("scans") or []:
+        if s.get("drive_at") and s.get("id") and s.get("ext"):
+            on[f"{s['id']}{s['ext']}"] = s.get("name") or ""
+            on[f"{s['id']}.orig{s['ext']}"] = None            # the sideways original: comes back turned upright
+    if not on:
+        return data
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zo:
+        for it in zi.infolist():
+            n = it.filename
+            if n.startswith("meet/scans/") and n[len("meet/scans/"):] in on:
+                continue
+            zo.writestr(it, zi.read(n))
+        zo.writestr("meet/scans/on_drive.json", json.dumps({
+            "folder": _meet_drive_path(m) + ["Scans"],
+            "files": {k: v for k, v in on.items() if v is not None}}, indent=1))
+    return out.getvalue()
+
+
+def _scans_from_drive(d: Path):
+    """A meet restored from a Drive copy of its backup: put back its scanned sheets from the meet's Drive Scans folder
+    (in the background; a sheet shows as missing until it's back)."""
+    f = d / "scans" / "on_drive.json"
+    try:
+        od = json.loads(f.read_text())
+    except (OSError, ValueError):
+        return
+    st = _settings()
+    want = {k: v for k, v in (od.get("files") or {}).items() if v and not (d / "scans" / k).exists()}
+    if not want or not st.get("drive_folder"):
+        return
+    folder = "/" + "/".join(od.get("folder") or [])
+    try:
+        have = {it["name"]: it for it in drive_mod.walk(st["drive_folder"])
+                if it["kind"] == "file" and it["path"].rsplit("/", 1)[0] == folder}
+    except Exception as e:
+        print("scans from Drive:", e)
+        return
+    got = 0
+    for stored, name in want.items():
+        it = have.get(name)
+        if not it:
+            continue
+        try:
+            _, data = drive_mod.fetch("file", it["id"], name)
+            (d / "scans" / stored).write_bytes(data)
+            got += 1
+        except Exception as e:
+            print("scan from Drive:", name, e)
+    if got == len(want):
+        f.unlink(missing_ok=True)
+    _dblog(d, f"{got} of {len(want)} scanned sheets brought back from Google Drive", "scan")
+
+
 def _bk_to_drive(info: dict) -> dict:
     """Copy one backup into the meet's Drive folder: <season>/<date meet>/MeetDeck backups/."""
     st = _settings()
@@ -6323,7 +6387,7 @@ def _bk_to_drive(info: dict) -> dict:
     path = _meet_drive_path(m) + ["MeetDeck backups"]
     when = time.strftime("%Y-%m-%d %H:%M")
     try:
-        data = (BK_ROOT / info["file"]).read_bytes()
+        data = _bk_drive_copy((BK_ROOT / info["file"]).read_bytes(), m)
         r = _drive_upload(st, path, info["file"], data)
         drive = {"ok": True, "when": when, "folder": "/".join(path), "id": r.get("id", "")}
     except Exception as e:
@@ -6480,6 +6544,8 @@ def _bk_restore(data: bytes, mode: str, label: str) -> dict:
     meta = _meta(d)
     meta["restored"] = {"from": label, "made": man.get("made"), "when": time.time()}
     _save(d, meta)
+    if (d / "scans" / "on_drive.json").exists():      # a Drive copy: its scanned sheets come back from Drive
+        threading.Thread(target=_scans_from_drive, args=(d,), daemon=True).start()
     return {"id": new, "name": meta.get("name"), "replaced": bool(with_bk), "saved_first": with_bk and with_bk["file"]}
 
 

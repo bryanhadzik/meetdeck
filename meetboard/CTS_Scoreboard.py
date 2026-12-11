@@ -3555,7 +3555,32 @@ def route_blocks_geom():
     """Where the starting blocks are in the stream picture, for /overlay/blocks (lane numbers on the blocks): the
     stream picture's lane lines from Video check (finish = the wall the blocks are on). Public: OBS doesn't log in."""
     g = VIDEO.stream_geom() or {}
-    return flask.jsonify({'finish': g.get('finish') or [], 'lane1': g.get('lane1') or 'first', 'saved': g.get('saved')})
+    left = max(0, int(BLOCKS_SHOW['until'] - time.time()))
+    return flask.jsonify({'finish': g.get('finish') or [], 'lane1': g.get('lane1') or 'first', 'saved': g.get('saved'),
+                          'show': left > 0, 'show_left': left,
+                          'size': settings.get('blocks_size'), 'dx': settings.get('blocks_dx')})
+
+
+BLOCKS_SHOW = {'until': 0}
+
+
+@app.route('/api/blocks_show', methods=['GET', 'POST'])
+@flask_login.login_required
+def route_blocks_show():
+    """Show the lane numbers on the blocks all the time for a while, to line them up in OBS without editing the
+    source's URL. POST {"minutes": 10} (0 = back to normal); size/dx set the badge size and how far back they sit."""
+    if flask.request.method == 'POST':
+        b = flask.request.get_json(silent=True) or {}
+        if 'minutes' in b:
+            BLOCKS_SHOW['until'] = time.time() + max(0.0, min(240.0, float(b.get('minutes') or 0))) * 60
+        for k in ('size', 'dx'):
+            if k in b:
+                v = b.get(k)
+                settings['blocks_' + k] = None if v in (None, '') else float(v)
+        if 'size' in b or 'dx' in b:
+            save_settings()
+    return flask.jsonify({'show_left': max(0, int(BLOCKS_SHOW['until'] - time.time())),
+                          'size': settings.get('blocks_size'), 'dx': settings.get('blocks_dx')})
 
 
 # Scoreboard Templates

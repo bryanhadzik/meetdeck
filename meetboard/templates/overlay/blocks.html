@@ -33,9 +33,9 @@
 <script src="{{ url_for('static', filename='overlay-delay.js') }}"></script>
 <script>
 var q = new URLSearchParams(location.search);
-var TEST = q.has('test'), AFTER = parseFloat(q.get('after') || '2'), DX = parseFloat(q.get('dx') || '0.6'),
+var TEST = q.has('test'), FORCE = false, AFTER = parseFloat(q.get('after') || '2'), DX = parseFloat(q.get('dx') || '0.6'),
     SIZE = parseFloat(q.get('size') || '0.5');
-var W = 1920, H = 1080, s = {}, badges = {}, geom = null;
+var W = 1920, H = 1080, s = {}, badges = {}, geom = null, lastSig = '';
 
 function secs(v){
   var m = String(v == null ? '' : v).trim().match(/^(?:(\d+):)?(\d+(?:\.\d+)?)$/);
@@ -70,20 +70,27 @@ function layout(){
 
 function show(){
   var st = s.race_state || '', t = secs(s.running_time);
-  var on = TEST || (st === 'Running' && t >= AFTER);
+  var on = TEST || FORCE || (st === 'Running' && t >= AFTER);
   var used = [];
   for (var i = 1; i <= 10; i++) if ((s['lane_name' + i] || '').trim() || (s['lane_team' + i] || '').trim()) used.push(i);
   Object.keys(badges).forEach(function(k){
-    badges[k].classList.toggle('on', on && (TEST || !used.length || used.indexOf(+k) >= 0));
+    badges[k].classList.toggle('on', on && (TEST || FORCE || !used.length || used.indexOf(+k) >= 0));
   });
 }
 
 function loadGeom(){
   fetch('/api/blocks_geom', {cache: 'no-store'}).then(function(r){ return r.json(); })
-    .then(function(g){ var sig = JSON.stringify(g); if (sig !== JSON.stringify(geom)) { geom = g; layout(); } })
+    .then(function(g){
+      // the meet board can switch them on for a while (to line them up) and set size / how far back they sit
+      FORCE = !!g.show;
+      if (!q.has('size')) SIZE = g.size ? +g.size : 0.5;
+      if (!q.has('dx')) DX = g.dx != null && g.dx !== '' ? +g.dx : 0.6;
+      var sig = JSON.stringify([g.finish, g.lane1, SIZE, DX]);
+      if (sig !== lastSig) { lastSig = sig; geom = g; layout(); } else show();
+    })
     .catch(function(){});
 }
-loadGeom(); setInterval(loadGeom, 60000);       // the lanes re-marked on the video page show up within a minute
+loadGeom(); setInterval(loadGeom, 3000);        // cheap; picks up re-marked lanes, size changes and 'show now' quickly
 
 var socket = io.connect(location.protocol + '//' + location.host + '/scoreboard');
 if (window.mbOverlayDelay) window.mbOverlayDelay(socket, {{ overlay_delay|default(0) }});

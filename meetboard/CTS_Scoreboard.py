@@ -2333,6 +2333,7 @@ def _break_results():
 def _break_slide():
     b = _break_cfg()
     out = {'on': BREAK['on'], 'final': BREAK['final'], 'after': b['after'], 'auto': bool(b['auto']), 'delay': b['delay'],
+           'from_meet': b.get('from_meet') or [],
            'final_auto': bool(b.get('final_auto', True)), 'pending': bool(BREAK['timer']),
            # the stream shows the final results the same way as the warm-up slide (Settings -> Warm-up slide)
            'stream_layout': meet_board.slide_layout(settings), 'big_pct': meet_board.slide_big_pct(settings)}
@@ -2428,7 +2429,9 @@ def _break_race_over(event, heat):
             return
     except Exception as x:
         print('final results slide:', x)
-    if not b.get('auto') or e != int(b.get('after') or 0) or BREAK['on'] or BREAK['fired_for'] == (e, h):
+    # the meet's own breaks (MeetDeck: after each session but the last), else the event set by hand
+    afters = b.get('from_meet') or [int(b.get('after') or 0)]
+    if not b.get('auto') or e not in afters or BREAK['on'] or BREAK['fired_for'] == (e, h):
         return
     try:
         last = meet_board.heat_count(event_info, e) or h
@@ -2458,6 +2461,7 @@ def route_api_break_slide():
         d = flask.request.get_json(silent=True) or {}
         b = _break_cfg()
         if 'after' in d:
+            b.pop('from_meet', None)          # set by hand: that event, until the next start lists bring the meet's
             try:
                 b['after'] = max(1, min(999, int(d['after'])))
             except (TypeError, ValueError):
@@ -3899,7 +3903,7 @@ def route_settings():
                 serial_port_list=comm_port_list,
                 user_name=settings['username'],
                 seed_time_label=settings.get('seed_time_label', 'Seed Time'),
-                results_url=settings.get('results_url', ''), results_qr=settings.get('results_qr', 'slide'),
+                results_url=_results_url(), results_from_md=bool(_md_results_url()), results_qr=settings.get('results_qr', 'slide'),
                 results_every=settings.get('results_every', '4'), results_secs=settings.get('results_secs', '15'),
                 schedule_loaded=schedule_loaded,
                 schedule_error=schedule_error,
@@ -4350,6 +4354,11 @@ def api_tvs():
 def _results_url():
     """The phone results address for the QR codes: MeetDeck's <name>.meetdeck.org site when this meet-board runs
     inside a MeetDeck that has one (so it follows MeetDeck by itself), else Settings' address."""
+    return _md_results_url() or (settings.get('results_url') or '').strip()
+
+
+def _md_results_url():
+    """MeetDeck's own phone results site (<name>.meetdeck.org), when this meet-board runs inside MeetDeck."""
     d = os.environ.get('MEETDECK_DATA')
     if d:
         try:
@@ -4359,7 +4368,7 @@ def _results_url():
                 return f'https://{site}.meetdeck.org/'
         except (OSError, ValueError):
             pass
-    return (settings.get('results_url') or '').strip()
+    return 
 
 
 @app.route('/api/results_qr')
@@ -4426,6 +4435,13 @@ def route_api_startlists():
         m = (doc or {}).get('meet') or {}
         settings['schedule_meet'] = {'id': str(m.get('id') or '')[:40], 'name': str(m.get('name') or '')[:120],
                                      'date': str(m.get('date') or '')[:20]}
+        if isinstance((doc or {}).get('breaks'), list):        # the meet's sessions say where the breaks are
+            b = _break_cfg()
+            brk = [int(x) for x in doc['breaks'] if str(x).isdigit()][:10]
+            b['from_meet'] = brk
+            if brk:
+                b['after'], b['auto'] = brk[0], True
+            BREAK['fired_for'] = None
         hm = _HHMM.match(str(m.get('start') or '').strip())     # MeetDeck's meet start time -> warm-up slide
         if hm:
             settings['warmup_start'] = '%02d:%s' % (int(hm.group(1)), hm.group(2))

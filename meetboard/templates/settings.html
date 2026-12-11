@@ -222,7 +222,9 @@
             $('br_toggle').textContent = on ? 'Take the slide down' : 'Show break slide';
             $('br_toggle').className = 'btn ' + (on ? 'btn-danger' : 'btn-primary');
             $('br_state').textContent = on ? 'Showing on the meet board TVs now.' : d.pending ? 'Coming up automatically in a moment.'
-              : d.auto ? 'Will show ' + (Math.round(d.delay / 6) / 10) + ' min after event ' + d.after + "'s last heat." : 'Off - show it with the button (or Break slide in the tab bar).';
+              : d.auto ? 'Will show ' + (Math.round(d.delay / 6) / 10) + ' min after ' + ((d.from_meet || []).length
+                  ? 'the last heat of event ' + d.from_meet.join(' and ') + ' - where the meet\'s sessions break (from MeetDeck)'
+                  : 'event ' + d.after + "'s last heat.") : 'Off - show it with the button (or Break slide in the tab bar).';
           };
           document.querySelectorAll('input[name=br_mode]').forEach(function(r){ r.addEventListener('change', function(){ post({auto: this.value === 'auto'}); }); });
           $('br_after').addEventListener('change', function(){ post({after: parseInt(this.value, 10)}); });
@@ -459,7 +461,12 @@
   <p style="margin-top:0">A QR code on the spectator boards that opens the public results page MeetDeck publishes
     (MeetDeck: Setup &rarr; Phone results). Paste that page's address here.</p>
   <form action="/settings#phoneresults" method="POST">
+    {% if results_from_md %}
+    <label class="small">Results page address <input value="{{ results_url }}" readonly style="width:360px;background:#f3f6f7" class="form-control"></label>
+    <span class="small" style="color:#777">MeetDeck's phone results site - it follows MeetDeck (Setup &rarr; Phone results) by itself.</span><br>
+    {% else %}
     <label class="small">Results page address <input name="results_url" value="{{ results_url }}" placeholder="https://pratt.meetdeck.org/" style="width:360px" class="form-control"></label>
+    {% endif %}
     <label class="small" style="margin-top:6px">Show it
       <select name="results_qr" class="form-control" style="width:auto;display:inline-block">
         {% for code, label in [('slide', 'Corner code + a full-screen slide between races'), ('corner', 'Corner code only'), ('off', 'Off')] %}

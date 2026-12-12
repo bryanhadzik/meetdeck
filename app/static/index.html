@@ -2233,7 +2233,9 @@ async function bkLoad() {
     : `<span class="badge no">Google Drive copy off</span> <span class="muted">save your swim meets <b>Google Drive folder</b> and set up <b>Drive write access</b> below. Backups are kept on this PC meanwhile.</span>`;
   const groups = {};
   for (const b of BK.backups) (groups[b.id] = groups[b.id] || []).push(b);
-  const ids = Object.keys(groups);
+  // newest meet date first; same date: the one backed up most recently first
+  const ids = Object.keys(groups).sort((a, b) => String(groups[b][0].date || "").localeCompare(String(groups[a][0].date || ""))
+    || String(groups[b][0].when || "").localeCompare(String(groups[a][0].when || "")));
   if (!ids.length) { $("#bkList").innerHTML = `<div class="muted">No backups yet.</div>`; return; }
   $("#bkList").innerHTML = ids.map(id => {
     const bs = groups[id], b0 = bs[0], live = BK.meets[id];

@@ -199,6 +199,18 @@
       <label class="vol annvol" title="Announcements only - the music volume is separate. Over 100% boosts quiet clips.">Announcement volume <input type="range" id="annVol" min="0" max="150" value="100"> <span id="annVolT">100%</span></label>
       <span class="small" id="annInfo"></span>
     </div>
+    <div class="ann-opts" id="annVoiceRow">
+      <label style="font-weight:600" title="Recorded clips: your own recordings, stitched. Kokoro: a text-to-speech server says the whole announcement, so it can also say who is in each lane.">Voice
+        <select id="annVoice"><option value="clips">Recorded clips</option><option value="kokoro">Kokoro (computer voice, can say the swimmers)</option></select></label>
+      <span id="annKok" hidden>
+        <select id="annKVoice" title="Kokoro voice (am_ = American man, af_ = American woman, bm_/bf_ = British)"></select>
+        <label><input type="checkbox" id="annLanes"> Say each lane's swimmer</label>
+        <label>Speed <select id="annKSpeed"><option value="0.9">0.9&times;</option><option value="1">1&times;</option><option value="1.1">1.1&times;</option><option value="1.2">1.2&times;</option></select></label>
+        <input type="text" id="annKUrl" placeholder="http://127.0.0.1:8880" title="Kokoro server address" style="width:200px">
+        <input type="text" id="annTry" placeholder="Type a line to hear it (blank = the next heat)" style="width:300px">
+        <button class="btn" type="button" id="annTryBtn" title="Plays it on this device, not the pool speakers">Hear it here</button>
+      </span>
+    </div>
   </div>
 
   <h2>Microphone</h2>
@@ -812,9 +824,16 @@ $('up').addEventListener('submit', function (ev) {
     $('annNoise').classList.toggle('busy', !!d.noise);
     $('annNoise').disabled = !d.speaker && !d.noise;
     if (document.activeElement !== $('noiseDb') && d.noise_db != null) { $('noiseDb').value = d.noise_db; $('noiseDbT').textContent = d.noise_db + ' dBFS'; }
+    var kk = d.kokoro || {}, isK = d.voice === 'kokoro';
+    $('annVoice').value = d.voice || 'clips'; $('annKok').hidden = !isK;
+    if (isK && !annVoicesLoaded) annLoadVoices(kk.voice);
+    if (document.activeElement !== $('annKVoice') && kk.voice) { if (![].some.call($('annKVoice').options, function (o) { return o.value === kk.voice; })) $('annKVoice').add(new Option(kk.voice, kk.voice)); $('annKVoice').value = kk.voice; }
+    $('annLanes').checked = !!kk.lanes; $('annKSpeed').value = String(kk.speed == null ? 1 : +kk.speed);
+    if (document.activeElement !== $('annKUrl')) $('annKUrl').value = kk.url || '';
     var info = [];
     if (!d.speaker) info.push('No speaker tab open - open /music?speaker=1 on the pool PC.');
-    if (d.clips < d.clips_total) info.push(d.clips + ' of ' + d.clips_total + ' voice clips loaded; missing words use the PC voice.');
+    if (isK && kk.error) info.push(kk.error + '.');
+    if (!isK && d.clips < d.clips_total) info.push(d.clips + ' of ' + d.clips_total + ' voice clips loaded; missing words use the PC voice.');
     $('annInfo').textContent = info.join(' ');
   };
   $('annBtn').addEventListener('click', function () { $('annInfo').textContent = ''; annPost({action: 'play'}); });
@@ -824,6 +843,35 @@ $('up').addEventListener('submit', function (ev) {
   $('annDelay').addEventListener('change', function () { annPost({action: 'settings', delay: +this.value}); });
   $('annWhen').addEventListener('change', function () { annPost({action: 'settings', when: this.value}); });
   $('annCancel').addEventListener('click', function () { annPost({action: 'cancel'}); });
+  var annVoicesLoaded = false;
+  var annLoadVoices = function (cur) {
+    annVoicesLoaded = true;
+    fetch('/api/announce/voices').then(function (r) { return r.json(); }).then(function (r) {
+      var sel = $('annKVoice'); sel.innerHTML = '';
+      (r.voices || []).filter(function (v) { return /^(a|b)[mf]_/.test(v) && v.indexOf('_v0') < 0; }).forEach(function (v) { sel.add(new Option(v, v)); });
+      if (cur && ![].some.call(sel.options, function (o) { return o.value === cur; })) sel.add(new Option(cur, cur));
+      if (cur) sel.value = cur;
+      if (!r.ok) { $('annInfo').textContent = r.error; annVoicesLoaded = false; }
+    }).catch(function () { annVoicesLoaded = false; });
+  };
+  $('annVoice').addEventListener('change', function () { annPost({action: 'settings', voice: this.value}); });
+  $('annKVoice').addEventListener('change', function () { annPost({action: 'settings', kokoro_voice: this.value}); });
+  $('annLanes').addEventListener('change', function () { annPost({action: 'settings', lanes: this.checked}); });
+  $('annKSpeed').addEventListener('change', function () { annPost({action: 'settings', kokoro_speed: +this.value}); });
+  $('annKUrl').addEventListener('change', function () { annVoicesLoaded = false; annPost({action: 'settings', kokoro_url: this.value.trim()}); annLoadVoices($('annKVoice').value); });
+  var annTryAudio = null;
+  $('annTryBtn').addEventListener('click', function () {
+    var b = this, url = '/api/announce/preview?voice=' + encodeURIComponent($('annKVoice').value || '') + '&text=' + encodeURIComponent($('annTry').value || '');
+    b.disabled = true; b.textContent = 'Making it...';
+    fetch(url).then(function (r) {
+      if (!r.ok) return r.json().then(function (j) { throw new Error(j.error || r.status); });
+      return r.blob();
+    }).then(function (blob) {
+      if (annTryAudio) annTryAudio.pause();
+      annTryAudio = new Audio(URL.createObjectURL(blob)); annTryAudio.play();
+    }).catch(function (e) { $('annInfo').textContent = String(e.message || e); })
+      .then(function () { b.disabled = false; b.textContent = 'Hear it here'; });
+  });
   var annBrkEnd = 0;
   var annBrkTick = function () {
     if (!annBrkEnd) return;

@@ -30,6 +30,7 @@ import scb_loader
 import https_server
 import startlist_json
 import announce
+import tts
 import meet_board
 from race_book import RaceBook, secs as race_book_secs
 from serial_monitor import monitor as serial_mon
@@ -2562,6 +2563,11 @@ def _ann_settings():
     a.setdefault('volume', 100)          # % - announcements have their own level, apart from the music
     a.setdefault('noise_db', -20)       # pink noise level, dBFS RMS (its own control, apart from music/announcements)
     a.setdefault('when', 'end')          # end: when the race is over | near: the last swimmer ~5 yards out (from splits)
+    a.setdefault('voice', 'clips')       # clips: the recorded clips | kokoro: a Kokoro text-to-speech server says it all
+    a.setdefault('kokoro_url', tts.DEFAULT_URL)
+    a.setdefault('kokoro_voice', tts.DEFAULT_VOICE)
+    a.setdefault('kokoro_speed', 1.0)
+    a.setdefault('lanes', True)          # Kokoro only: "Lane one, Emma Larsen, Tooele." for every swimmer
     race_book.near_yards = 5 if (a.get('auto') and a.get('when') == 'near') else 0
     return a
 
@@ -2587,6 +2593,69 @@ def _ann_pieces(key):
     return announce.resolve(pieces, announce.clips_on_disk(_ann_folder()), meta), meta
 
 
+def _ann_lane_lines(key):
+    try:
+        lanes = meet_board.lanes_for(event_info, key, int(settings.get('num_lanes', 8) or 8))
+    except Exception:
+        return []
+    names = _team_names()
+    return tts.lane_lines(lanes, announce.words, lambda c: names.get(c) or c)
+
+
+_tts_err = {'msg': '', 'busy': set()}
+
+
+def _ann_items(key, make=True):
+    """What to play for a heat: [{'url', 'say'}], and the words. With the Kokoro voice the whole announcement
+    (with each lane's swimmer when 'lanes' is on) is one generated clip; if Kokoro can't be reached it falls back
+    to the recorded clips. make=False only uses a clip that's already been generated."""
+    pieces, meta = _ann_pieces(key)
+    have = announce.clips_on_disk(_ann_folder())
+    clip_items = [{'url': '/announce/clip/%s.mp3' % p['clip'], 'say': p['say']} if p['clip'] in have else {'say': p['say']}
+                  for p in pieces]
+    a = _ann_settings()
+    if a.get('voice') != 'kokoro':
+        return clip_items, announce.text_of(pieces)
+    said = [p['say'] for p in pieces if p['clip'] != 'report']
+    if a.get('lanes', True):
+        said += _ann_lane_lines(key)
+    said += [p['say'] for p in pieces if p['clip'] == 'report']
+    text = ' '.join(said)
+    name = tts.clip_name(text, a.get('kokoro_voice'), a.get('kokoro_speed', 1.0))
+    if not os.path.exists(os.path.join(_ann_folder(), name + '.mp3')):
+        if not make:
+            return None, text
+        try:
+            name = tts.synth(_ann_folder(), a.get('kokoro_url'), a.get('kokoro_voice'), text, a.get('kokoro_speed', 1.0))
+            _tts_err['msg'] = ''
+        except Exception as e:
+            _tts_err['msg'] = 'Kokoro voice not reachable (%s) - used the recorded clips' % e
+            print('Kokoro:', e)
+            return clip_items, announce.text_of(pieces)
+    return [{'url': '/announce/clip/%s.mp3' % name, 'say': text}], text
+
+
+def _ann_prefetch(key):
+    """Generate the next heat's Kokoro announcement in the background, so the button plays it straight away."""
+    if not key or _ann_settings().get('voice') != 'kokoro' or key in _tts_err['busy']:
+        return
+    try:
+        if _ann_items(key, make=False)[0] is not None:
+            return
+    except Exception:
+        return
+    _tts_err['busy'].add(key)
+
+    def run():
+        try:
+            _ann_items(key)
+        except Exception as e:
+            print('Kokoro prefetch:', e)
+        finally:
+            _tts_err['busy'].discard(key)
+    socketio.start_background_task(run)
+
+
 def meta_heats(e):
     try:
         return meet_board.heat_count(event_info, e)
@@ -2602,7 +2671,7 @@ def _ann_view():
     a = _ann_settings()
     key = _ann_target()
     out = {'auto': bool(a.get('auto')), 'delay': a.get('delay', 5), 'when': a.get('when', 'end'), 'volume': a.get('volume', 100), 'target': None, 'last': None,
-           'speaker': bool(music_state.speaker_sid) or _music_output_wiim(), 'clips': len(announce.clips_on_disk(_ann_folder())),
+           'speaker': bool(music_state.speaker_sid) or _music_output_wiim(), 'clips': len([c for c in announce.clips_on_disk(_ann_folder()) if not tts.is_tts(c)]),
            'clips_total': len(announce.clip_script()), 'pending': bool(_ann['timer'])}
     pl = _ann.get('playing')
     if pl and time.time() < pl['until']:     # still being said: keep it up until it's finished
@@ -2610,9 +2679,13 @@ def _ann_view():
     if key:
         pieces, meta = _ann_pieces(key)
         have = announce.clips_on_disk(_ann_folder())
+        kok = a.get('voice') == 'kokoro'
+        if kok:
+            _ann_prefetch(key)
         out['target'] = {'event': key[0], 'heat': key[1], 'heats': meta_heats(key[0]),
                          'name': announce.event_label(meta) if meta else event_info.get_event_name(key[0]),
-                         'text': announce.text_of(pieces), 'missing': [p['clip'] for p in pieces if p['clip'] not in have],
+                         'text': _ann_items(key, make=False)[1] if kok else announce.text_of(pieces),
+                         'missing': [] if kok else [p['clip'] for p in pieces if p['clip'] not in have],
                          'override': _ann['override'] == key,
                          'playing': bool(pl and pl['key'] == key and time.time() < pl['until'])}
     have = announce.clips_on_disk(_ann_folder())
@@ -2621,6 +2694,9 @@ def _ann_view():
     out['break_close'] = ({'label': _ann_brk['label'], 'in': max(0, int(_ann_brk['ends'] - time.time()))}
                           if _ann_brk['timer'] else None)
     out['test'] = bool(_ann.get('test'))
+    out['voice'] = a.get('voice', 'clips')
+    out['kokoro'] = {'url': a.get('kokoro_url'), 'voice': a.get('kokoro_voice'), 'speed': a.get('kokoro_speed', 1.0),
+                     'lanes': bool(a.get('lanes', True)), 'error': _tts_err['msg']}
     out['noise'] = bool(_ann.get('noise'))
     out['noise_db'] = a.get('noise_db', -20)
     out['ago'] = int(time.time() - _ann['at']) if _ann.get('at') else None
@@ -2759,8 +2835,8 @@ def _ann_test_list():
             'items': [{'say': 'Sound check. This is a test of the pool sound system.'}]}]
     for key in _ann_order()[:4]:
         try:
-            pieces, _ = _ann_pieces(key)
-            out.append({'text': announce.text_of(pieces), 'items': [item(p) for p in pieces]})
+            items, text = _ann_items(key)
+            out.append({'text': text, 'items': items})
         except Exception as e:
             print('sound test heat %s: %s' % (key, e))
     for k, label, text in announce.EXTRAS:
@@ -2829,23 +2905,20 @@ def _ann_play(key, why='button'):
         return 'nothing left to announce'
     if not music_state.speaker_sid and not _music_output_wiim():
         return 'no speaker tab open (/music?speaker=1 on the pool PC)'
-    pieces, meta = _ann_pieces(key)
+    items, text = _ann_items(key)
     _ann['seq'] += 1
-    have = announce.clips_on_disk(_ann_folder())
-    items = [{'url': '/announce/clip/%s.mp3' % p['clip'], 'say': p['say']} if p['clip'] in have else {'say': p['say']}
-             for p in pieces]
-    err = _ann_send(items, announce.text_of(pieces))
+    err = _ann_send(items, text)
     if err:
         return err
     _ann_to_stream(items)
     _ann['announced'].add(key)
     _ann['last'] = key
-    _ann['last_text'] = announce.text_of(pieces)
+    _ann['last_text'] = text
     _ann['now'] = None
     _ann['at'] = time.time()
     _ann['override'] = None
-    _ann_playing(key, announce.text_of(pieces))
-    print('Announced %s/%s (%s): %s' % (key[0], key[1], why, announce.text_of(pieces)))
+    _ann_playing(key, text)
+    print('Announced %s/%s (%s): %s' % (key[0], key[1], why, text))
     _ann_broadcast()
     return None
 
@@ -3105,6 +3178,19 @@ def route_api_announce():
                     pass
             if d.get('when') in ('end', 'near'):
                 a['when'] = d['when']
+            if d.get('voice') in ('clips', 'kokoro'):
+                a['voice'] = d['voice']
+            if isinstance(d.get('kokoro_url'), str) and re.match(r'^https?://[^\s]+$', d['kokoro_url'].strip()):
+                a['kokoro_url'] = d['kokoro_url'].strip()
+            if isinstance(d.get('kokoro_voice'), str) and re.match(r'^[a-z0-9_+.()-]{1,60}$', d['kokoro_voice']):
+                a['kokoro_voice'] = d['kokoro_voice']
+            if 'kokoro_speed' in d:
+                try:
+                    a['kokoro_speed'] = round(max(0.7, min(1.4, float(d['kokoro_speed']))), 2)
+                except (TypeError, ValueError):
+                    pass
+            if 'lanes' in d:
+                a['lanes'] = bool(d['lanes'])
             _ann_settings()                  # near-end estimate on/off follows auto + when
             if 'volume' in d:
                 try:
@@ -3130,6 +3216,40 @@ def route_api_announce():
         if said:
             return _cors(flask.jsonify({'ok': True, 'said': said, **_ann_view()}))
     return _cors(flask.jsonify({'ok': True, **_ann_view()}))
+
+
+@app.route('/api/announce/voices')
+def route_api_announce_voices():
+    """The voices the Kokoro server offers (for the Voice list on the Music page)."""
+    a = _ann_settings()
+    try:
+        return _cors(flask.jsonify({'ok': True, 'voices': tts.voices(a.get('kokoro_url'))}))
+    except Exception as e:
+        return _cors(flask.jsonify({'ok': False, 'error': 'Kokoro not reachable at %s (%s)' % (a.get('kokoro_url'), e), 'voices': []}))
+
+
+@app.route('/api/announce/preview')
+def route_api_announce_preview():
+    """Hear text (or the next heat's announcement) in the Kokoro voice on this device: ?text=... or ?heat=next."""
+    a = _ann_settings()
+    text = (flask.request.args.get('text') or '').strip()[:600]
+    voice = flask.request.args.get('voice') or a.get('kokoro_voice')
+    if not re.match(r'^[a-z0-9_+.()-]{1,60}$', voice or ''):
+        return flask.abort(400)
+    if not text:
+        key = _ann_target() or (_ann_order() or [None])[0]
+        if not key:
+            text = 'Event one. Women\'s two hundred medley relay. Heat one. Lane four, Tooele A. Please report to the blocks.'
+        else:
+            pieces, _ = _ann_pieces(key)
+            said = [p['say'] for p in pieces if p['clip'] != 'report'] + _ann_lane_lines(key) + \
+                [p['say'] for p in pieces if p['clip'] == 'report']
+            text = ' '.join(said)
+    try:
+        name = tts.synth(_ann_folder(), a.get('kokoro_url'), voice, text, a.get('kokoro_speed', 1.0))
+    except Exception as e:
+        return _cors(flask.make_response(flask.jsonify({'ok': False, 'error': 'Kokoro not reachable (%s)' % e}), 502))
+    return flask.send_file(os.path.join(_ann_folder(), name + '.mp3'), mimetype='audio/mpeg', max_age=0)
 
 
 @app.route('/announce/clip/<name>.mp3')

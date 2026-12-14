@@ -28,6 +28,7 @@ build-backend = "hatchling.build"
 packages = ["."]
 only-include = ["run.py", 
     "announce.py",
+    "tts.py",
     "CTS_Scoreboard.py",
     "ap.py",
     "hytek_event_loader.py",

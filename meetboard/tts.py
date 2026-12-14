@@ -78,3 +78,39 @@ def lane_lines(lanes, words, team_name=lambda code: code):
             line += ', ' + team
         out.append(line + '.')
     return out
+
+
+# How to say words Kokoro gets wrong: a respelling it reads the right way (checked against its phonemizer:
+# 'Tooilla' -> tuˈɪlə, too-ILL-uh). Kokoro's API mangles IPA links, so respellings only.
+BUILTIN_SAY_LIKE = {
+    'Tooele': 'Tooilla',
+    'Nephi': 'Neefye',
+    'Lehi': 'Leehigh',
+    'Juab': 'Jooab',
+}
+
+
+def parse_say_like(text):
+    """'Tooele = /tuˈɪlə/' or 'Siobhan = shiv-awn', one per line -> {word: how}."""
+    out = {}
+    for line in (text or '').splitlines():
+        if '=' not in line:
+            continue
+        w, how = line.split('=', 1)
+        w, how = w.strip(), how.strip()
+        if w and how and len(w) <= 60 and len(how) <= 80:
+            out[w] = how
+    return out
+
+
+def say_like_text(table):
+    return '\n'.join('%s = %s' % (k, v) for k, v in table.items())
+
+
+def apply_say_like(text, table):
+    """The text Kokoro is sent: listed words swapped for their respelling (longest words first)."""
+    for w in sorted(table or {}, key=len, reverse=True):
+        how = table[w].strip().strip('/')
+        if how:
+            text = re.sub(r'(?<!\w)%s(?!\w)' % re.escape(w), lambda m, r=how: r, text, flags=re.I)
+    return text

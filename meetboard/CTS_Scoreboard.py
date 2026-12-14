@@ -2568,6 +2568,7 @@ def _ann_settings():
     a.setdefault('kokoro_voice', tts.DEFAULT_VOICE)
     a.setdefault('kokoro_speed', 1.0)
     a.setdefault('lanes', True)          # Kokoro only: "Lane one, Emma Larsen, Tooele." for every swimmer
+    a.setdefault('say_like', dict(tts.BUILTIN_SAY_LIKE))   # Kokoro only: words it says wrong -> phonemes or respelling
     race_book.near_yards = 5 if (a.get('auto') and a.get('when') == 'near') else 0
     return a
 
@@ -2621,12 +2622,13 @@ def _ann_items(key, make=True):
         said += _ann_lane_lines(key)
     said += [p['say'] for p in pieces if p['clip'] == 'report']
     text = ' '.join(said)
-    name = tts.clip_name(text, a.get('kokoro_voice'), a.get('kokoro_speed', 1.0))
+    spoken = tts.apply_say_like(text, a.get('say_like') or {})
+    name = tts.clip_name(spoken, a.get('kokoro_voice'), a.get('kokoro_speed', 1.0))
     if not os.path.exists(os.path.join(_ann_folder(), name + '.mp3')):
         if not make:
             return None, text
         try:
-            name = tts.synth(_ann_folder(), a.get('kokoro_url'), a.get('kokoro_voice'), text, a.get('kokoro_speed', 1.0))
+            name = tts.synth(_ann_folder(), a.get('kokoro_url'), a.get('kokoro_voice'), spoken, a.get('kokoro_speed', 1.0))
             _tts_err['msg'] = ''
         except Exception as e:
             _tts_err['msg'] = 'Kokoro voice not reachable (%s) - used the recorded clips' % e
@@ -2696,7 +2698,8 @@ def _ann_view():
     out['test'] = bool(_ann.get('test'))
     out['voice'] = a.get('voice', 'clips')
     out['kokoro'] = {'url': a.get('kokoro_url'), 'voice': a.get('kokoro_voice'), 'speed': a.get('kokoro_speed', 1.0),
-                     'lanes': bool(a.get('lanes', True)), 'error': _tts_err['msg']}
+                     'lanes': bool(a.get('lanes', True)), 'error': _tts_err['msg'],
+                     'say_like': tts.say_like_text(a.get('say_like') or {})}
     out['noise'] = bool(_ann.get('noise'))
     out['noise_db'] = a.get('noise_db', -20)
     out['ago'] = int(time.time() - _ann['at']) if _ann.get('at') else None
@@ -3191,6 +3194,8 @@ def route_api_announce():
                     pass
             if 'lanes' in d:
                 a['lanes'] = bool(d['lanes'])
+            if isinstance(d.get('say_like'), str):
+                a['say_like'] = tts.parse_say_like(d['say_like'][:5000])
             _ann_settings()                  # near-end estimate on/off follows auto + when
             if 'volume' in d:
                 try:
@@ -3246,7 +3251,8 @@ def route_api_announce_preview():
                 [p['say'] for p in pieces if p['clip'] == 'report']
             text = ' '.join(said)
     try:
-        name = tts.synth(_ann_folder(), a.get('kokoro_url'), voice, text, a.get('kokoro_speed', 1.0))
+        name = tts.synth(_ann_folder(), a.get('kokoro_url'), voice, tts.apply_say_like(text, a.get('say_like') or {}),
+                         a.get('kokoro_speed', 1.0))
     except Exception as e:
         return _cors(flask.make_response(flask.jsonify({'ok': False, 'error': 'Kokoro not reachable (%s)' % e}), 502))
     return flask.send_file(os.path.join(_ann_folder(), name + '.mp3'), mimetype='audio/mpeg', max_age=0)

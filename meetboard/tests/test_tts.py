@@ -24,3 +24,11 @@ def test_clip_name_safe_and_stable():
     assert n == tts.clip_name('Event one.', 'am_michael', 1) and tts.is_tts(n)
     assert A.SAFE.match(n)
     assert n != tts.clip_name('Event one.', 'af_heart', 1.0)
+
+
+def test_say_like():
+    t = tts.parse_say_like('Tooele = Tooilla\nSiobhan = shiv awn\nbad line')
+    assert t == {'Tooele': 'Tooilla', 'Siobhan': 'shiv awn'}
+    assert tts.apply_say_like('Lane four, Siobhan Ward, Tooele.', t) == 'Lane four, shiv awn Ward, Tooilla.'
+    assert tts.apply_say_like('TOOELE A', t) == 'Tooilla A'
+    assert tts.parse_say_like(tts.say_like_text(t)) == t

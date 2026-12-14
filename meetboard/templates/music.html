@@ -209,6 +209,11 @@
         <input type="text" id="annKUrl" placeholder="http://127.0.0.1:8880" title="Kokoro server address" style="width:200px">
         <input type="text" id="annTry" placeholder="Type a line to hear it (blank = the next heat)" style="width:300px">
         <button class="btn" type="button" id="annTryBtn" title="Plays it on this device, not the pool speakers">Hear it here</button>
+        <details style="width:100%;margin-top:4px"><summary class="small">Pronunciations (names it says wrong)</summary>
+          <div class="small" style="margin:4px 0">One per line, the name then how to spell it so it comes out right: <b>Tooele = Tooilla</b>. Try spellings with Hear it here until it sounds right, then save.</div>
+          <textarea id="annSayLike" rows="5" style="width:100%;max-width:520px;font-family:Consolas,monospace;font-size:13px"></textarea>
+          <div><button class="btn" type="button" id="annSayLikeSave">Save pronunciations</button></div>
+        </details>
       </span>
     </div>
   </div>
@@ -830,6 +835,7 @@ $('up').addEventListener('submit', function (ev) {
     if (document.activeElement !== $('annKVoice') && kk.voice) { if (![].some.call($('annKVoice').options, function (o) { return o.value === kk.voice; })) $('annKVoice').add(new Option(kk.voice, kk.voice)); $('annKVoice').value = kk.voice; }
     $('annLanes').checked = !!kk.lanes; $('annKSpeed').value = String(kk.speed == null ? 1 : +kk.speed);
     if (document.activeElement !== $('annKUrl')) $('annKUrl').value = kk.url || '';
+    if (document.activeElement !== $('annSayLike') && !annSayLikeDirty) $('annSayLike').value = kk.say_like || '';
     var info = [];
     if (!d.speaker) info.push('No speaker tab open - open /music?speaker=1 on the pool PC.');
     if (isK && kk.error) info.push(kk.error + '.');
@@ -859,6 +865,9 @@ $('up').addEventListener('submit', function (ev) {
   $('annLanes').addEventListener('change', function () { annPost({action: 'settings', lanes: this.checked}); });
   $('annKSpeed').addEventListener('change', function () { annPost({action: 'settings', kokoro_speed: +this.value}); });
   $('annKUrl').addEventListener('change', function () { annVoicesLoaded = false; annPost({action: 'settings', kokoro_url: this.value.trim()}); annLoadVoices($('annKVoice').value); });
+  var annSayLikeDirty = false;
+  $('annSayLike').addEventListener('input', function () { annSayLikeDirty = true; });
+  $('annSayLikeSave').addEventListener('click', function () { annSayLikeDirty = false; annPost({action: 'settings', say_like: $('annSayLike').value}); });
   var annTryAudio = null;
   $('annTryBtn').addEventListener('click', function () {
     var b = this, url = '/api/announce/preview?voice=' + encodeURIComponent($('annKVoice').value || '') + '&text=' + encodeURIComponent($('annTry').value || '');

@@ -4575,7 +4575,8 @@ def _cors(resp):
     return resp
 
 # The TV controls in the shared top bar's Screens menu also run from MeetDeck's pages (port 8001)
-_SCREEN_API = ('/api/warmup_slide', '/api/notice', '/api/break_slide', '/api/blackout', '/screens/reload', '/api/tvs')
+_SCREEN_API = ('/api/warmup_slide', '/api/notice', '/api/break_slide', '/api/blackout', '/screens/reload', '/api/tvs',
+               '/api/screen_video', '/screen_video/upload', '/screen_video/delete')
 
 
 @app.after_request

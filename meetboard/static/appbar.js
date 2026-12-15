@@ -144,7 +144,8 @@
       '<button class="rl brk" type="button" data-k="fr" title="Final results slide on the meet board TVs and the stream: final team scores and every event\'s results">Final results</button>' +
       '<button class="rl bk" type="button" data-k="bk" title="Blank the meet board and scoreboard TVs (the OBS overlay is not affected)">Go black</button>' +
       '<button class="rl" type="button" data-k="rl" title="Reload every meet board, scoreboard and overlay page (TVs, OBS)">Refresh all screens</button>' +
-      '</div><div class="lbl" id="abCtlMsg" style="display:none;text-transform:none;letter-spacing:0"></div>';
+      '</div><div id="abVidBox" style="display:none"><div class="lbl">Videos</div><div class="ctl" id="abVids"></div></div>' +
+      '<div class="lbl" id="abCtlMsg" style="display:none;text-transform:none;letter-spacing:0"></div>';
     var ctl = box.querySelector(".ctl"), msg = document.getElementById("abCtlMsg"), flag = document.getElementById("abScrOn");
     var B = function (k) { return ctl.querySelector('[data-k="' + k + '"]'); };
     var st = {wu: null, nt: null, br: null, bk: null};
@@ -155,7 +156,7 @@
               function (e) { msg.textContent = "Can't reach the meet board"; msg.style.display = ""; throw e; });
     }
     function check() {
-      var on = ctl.querySelectorAll(".on").length;
+      var on = box.querySelectorAll(".on").length;
       flag.style.display = on ? "inline-block" : "none";
       flag.title = on ? on + " screen slide(s) on" : "";
     }
@@ -195,9 +196,29 @@
       var body = k === "bk" ? {black: !(st.bk && st.bk.black)} : {on: !(st[k] && st[k].on)};
       api(path[k], body).then(show[k]).catch(function () {});
     });
+    // Videos (Settings > Screens > Videos): one button each plays it full screen on the meet boards
+    var vids = document.getElementById("abVids"), vidBox = document.getElementById("abVidBox");
+    function showVids(d) {
+      var list = (d && d.videos) || [], pl = d && d.playing;
+      vidBox.style.display = list.length ? "" : "none";
+      vids.innerHTML = "";
+      list.forEach(function (v) {
+        var b = document.createElement("button"), on = !!(pl && pl.file === v.file);
+        b.type = "button"; b.className = "rl" + (on ? " on" : ""); b.dataset.v = v.file;
+        b.textContent = on ? "\u25A0 Stop: " + v.title : "\u25B6 " + v.title;
+        b.title = on ? "Take the video off the meet board TVs" : "Play this video full screen on every meet board TV, then back to the board";
+        vids.appendChild(b);
+      });
+      check();
+    }
+    vids.addEventListener("click", function (e) {
+      var b = e.target.closest("button"); if (!b || b.disabled) return;
+      api("/api/screen_video", b.classList.contains("on") ? {stop: true} : {play: b.dataset.v}).then(showVids).catch(function () {});
+    });
     function load() {
       if (document.hidden) return;
       Object.keys(path).forEach(function (k) { api(path[k]).then(show[k]).catch(function () {}); });
+      api("/api/screen_video").then(showVids).catch(function () {});
     }
     load(); setInterval(load, 15000);
   }

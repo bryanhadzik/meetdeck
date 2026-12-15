@@ -125,6 +125,46 @@
               "Go black" in the tab bar blanks them right away (that one stays black until you click wake).
               The OBS overlay is never blacked out. Add <code>?noblack</code> to a TV's URL to keep that screen on.</div>
           </div>
+          <div id="videos" style="margin-top:16px;border-top:1px solid #e3eaec;padding-top:12px">
+            <label>Videos</label> <span class="help-inline">play a video full screen on every meet board TV, from <b>Screens</b> in the tab bar</span>
+            <div class="btnrow" style="margin-top:0">
+              <input type="file" id="sv_file" accept="video/mp4,video/webm,video/quicktime,.mp4,.m4v,.webm,.mov" multiple>
+              <button type="button" class="btn btn-default" onclick="svUpload()">Upload</button>
+            </div>
+            <div id="sv_list" style="font-size:13px;margin-top:6px"></div>
+            <div style="font-size:12px;color:#5d7379;margin-top:4px">MP4 (H.264) plays on every TV. Each one gets a button under Screens; the boards come back by themselves when it ends.
+              Sound plays where the TV's browser allows it. Add <code>?novideo</code> to a TV's URL to keep that screen off them.</div>
+            <script>
+            function svFmt(n) { return n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.round(n / 1024) + ' KB'; }
+            function svShow(d) {
+              var el = document.getElementById('sv_list'), list = (d && d.videos) || [];
+              el.innerHTML = '';
+              if (!list.length) { el.textContent = 'No videos yet.'; return; }
+              list.forEach(function (v) {
+                var row = document.createElement('div'), x = document.createElement('button');
+                row.textContent = v.title + ' (' + svFmt(v.size) + ')' + (d.playing && d.playing.file === v.file ? ' - playing now' : '') + ' ';
+                x.type = 'button'; x.className = 'btn btn-default btn-xs'; x.textContent = 'Delete';
+                x.onclick = function () {
+                  if (!confirm('Delete ' + v.file + '?')) return;
+                  fetch('/screen_video/delete', {method: 'POST', headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({file: v.file})}).then(function (r) { return r.json(); }).then(svShow);
+                };
+                row.appendChild(x); el.appendChild(row);
+              });
+            }
+            function svUpload() {
+              var f = document.getElementById('sv_file').files, fd = new FormData();
+              if (!f.length) return;
+              for (var i = 0; i < f.length; i++) fd.append('videos', f[i]);
+              document.getElementById('sv_list').textContent = 'Uploading...';
+              fetch('/screen_video/upload', {method: 'POST', body: fd}).then(function (r) { return r.json(); })
+                .then(function (d) { document.getElementById('sv_file').value = ''; svShow(d);
+                  if (d.skipped && d.skipped.length) alert('Not a video file: ' + d.skipped.join(', ')); })
+                .catch(function () { document.getElementById('sv_list').textContent = 'Upload failed.'; });
+            }
+            fetch('/api/screen_video').then(function (r) { return r.json(); }).then(svShow).catch(function () {});
+            </script>
+          </div>
           <details id="tvs" style="margin-top:16px;border-top:1px solid #e3eaec;padding-top:12px">
             <summary style="cursor:pointer"><label style="cursor:pointer">TV check (admin)</label> <span class="help-inline">each TV up in Fully Kiosk Browser and showing the meet board; the top bar warns when one isn't</span></summary>
             <div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:6px">

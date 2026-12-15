@@ -43,3 +43,15 @@ def test_upload_play_stop_delete(monkeypatch, tmp_path):
 def test_meet_board_page_loads_the_player():
     html = C.app.test_client().get('/web/meetboard').get_data(as_text=True)
     assert 'screen-video.js' in html and 'mbScreenVideo(socket)' in html
+
+
+def test_screens_menu_on_meetdeck_pages_can_reach_it():
+    # MeetDeck's pages (port 8001) call these from the shared top bar's Screens menu
+    c = C.app.test_client()
+    o = {'Origin': 'http://192.168.8.243:8001'}
+    r = c.get('/api/screen_video', headers=o)
+    assert r.headers.get('Access-Control-Allow-Origin') == '*'
+    r = c.options('/api/screen_video', headers={**o, 'Access-Control-Request-Method': 'POST',
+                                                'Access-Control-Request-Headers': 'Content-Type'})
+    assert r.status_code == 200 and 'POST' in r.headers.get('Access-Control-Allow-Methods', '')
+    assert r.headers.get('Access-Control-Allow-Private-Network') == 'true'

@@ -4239,6 +4239,105 @@ def route_screens_reload():
     return flask.redirect(flask.request.referrer or '/settings')
 
 
+# ---------------------------------------------------------------- videos on the TVs
+# Settings > Screens > Videos: MP4s in DATA_DIR/screen_videos. "Play" in the Screens menu sends
+# 'screen_video' to every meet board page, which plays it full screen and goes back to the board.
+SCREEN_VIDEO_EXT = ('.mp4', '.m4v', '.webm', '.mov')
+SCREEN_VIDEO = {'playing': None}      # {file, id, at} while the boards play one
+
+
+def _screen_video_folder():
+    p = app_paths.data_path('screen_videos')
+    os.makedirs(p, exist_ok=True)
+    return p
+
+
+def _screen_video_name(name):
+    """A plain file name with a video extension, or None."""
+    name = (name or '').replace('\\', '/').split('/')[-1].strip()
+    if not name or name.startswith('.') or not name.lower().endswith(SCREEN_VIDEO_EXT):
+        return None
+    if not re.fullmatch(r"[\w .,'()&+#!-]+", name):
+        return None
+    return name
+
+
+def _screen_videos():
+    folder = _screen_video_folder()
+    out = []
+    for n in sorted(os.listdir(folder), key=str.lower):
+        p = os.path.join(folder, n)
+        if os.path.isfile(p) and _screen_video_name(n) == n:
+            out.append({'file': n, 'title': os.path.splitext(n)[0], 'size': os.path.getsize(p)})
+    return out
+
+
+def _screen_video_state():
+    pl = SCREEN_VIDEO['playing']
+    if pl and time.time() - pl['at'] > 3600:      # never stuck as "playing"
+        SCREEN_VIDEO['playing'] = pl = None
+    return {'videos': _screen_videos(), 'playing': pl}
+
+
+@app.route('/screen_video/file/<name>')
+def route_screen_video_file(name):
+    safe = _screen_video_name(name)
+    if not safe or safe != name:
+        return flask.abort(404)
+    return flask.send_from_directory(_screen_video_folder(), safe, conditional=True)
+
+
+@app.route('/api/screen_video', methods=['GET', 'POST'])
+def route_api_screen_video():
+    """GET: the videos and what's playing. POST {play: file} plays it on every meet board, {stop: true} stops it,
+    {ended: id} is a board saying that one finished."""
+    if flask.request.method == 'POST':
+        d = flask.request.get_json(silent=True) or {}
+        if d.get('play'):
+            name = _screen_video_name(d['play'])
+            if not name or name != d['play'] or not os.path.isfile(os.path.join(_screen_video_folder(), name)):
+                return flask.jsonify({'error': 'no such video'}), 404
+            pl = {'file': name, 'id': int(time.time() * 1000), 'at': time.time()}
+            SCREEN_VIDEO['playing'] = pl
+            _socketio_emit('screen_video', {'url': '/screen_video/file/' + urllib.parse.quote(name), 'file': name,
+                                            'id': pl['id']}, namespace='/scoreboard')
+        elif d.get('stop'):
+            pl = SCREEN_VIDEO['playing']
+            SCREEN_VIDEO['playing'] = None
+            _socketio_emit('screen_video', {'stop': True, 'id': pl['id'] if pl else 0}, namespace='/scoreboard')
+        elif d.get('ended') is not None:
+            pl = SCREEN_VIDEO['playing']
+            if pl and str(pl['id']) == str(d['ended']):
+                SCREEN_VIDEO['playing'] = None
+    return flask.jsonify(_screen_video_state())
+
+
+@app.route('/screen_video/upload', methods=['POST'])
+def route_screen_video_upload():
+    saved, skipped = [], []
+    for f in flask.request.files.getlist('videos'):
+        name = _screen_video_name(f.filename)
+        if not name:
+            skipped.append(f.filename)
+            continue
+        tmp = os.path.join(_screen_video_folder(), '.part-' + name)
+        f.save(tmp)
+        os.replace(tmp, os.path.join(_screen_video_folder(), name))
+        saved.append(name)
+    return flask.jsonify(dict(_screen_video_state(), saved=saved, skipped=skipped))
+
+
+@app.route('/screen_video/delete', methods=['POST'])
+def route_screen_video_delete():
+    name = (flask.request.get_json(silent=True) or {}).get('file', '')
+    safe = _screen_video_name(name)
+    p = os.path.join(_screen_video_folder(), safe or '-')
+    if not safe or safe != name or not os.path.isfile(p):
+        return flask.jsonify({'error': 'not found'}), 404
+    os.remove(p)
+    return flask.jsonify(_screen_video_state())
+
+
 @app.route('/api/serial')
 def route_api_serial():
     """Serial input diagnostics: port state, bytes/records received, last raw bytes."""

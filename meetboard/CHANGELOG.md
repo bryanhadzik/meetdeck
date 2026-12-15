@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Videos on the TVs.** Settings > Screens > Videos takes MP4 uploads; each gets a button under Screens in the tab
+  bar that plays it full screen on every meet board TV (over go-black too) and goes back to the board when it ends.
+  Click it again to stop early. Sound where the TV's browser allows it, otherwise muted. `?novideo` keeps a TV off it.
 - **Underwater camera timed to its delay.** The camera runs about 2 s behind, so the stream cut at the start showed
   swimmers still on the blocks. The cut now goes in at start + camera delay + in-the-water time (defaults 2.0 + 0.6 s,
   the start taken from the console clock) and holds 2 s (was 5). If the operator switches scenes while it waits,

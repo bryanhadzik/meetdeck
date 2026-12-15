@@ -247,6 +247,7 @@
 <script src="{{ url_for('static', filename='results-qr.js') }}"></script>
 <script src="{{ url_for('static', filename='break-slide.js') }}"></script>
 <script src="{{ url_for('static', filename='uw-clip.js') }}"></script>
+<script src="{{ url_for('static', filename='screen-video.js') }}"></script>
 <script>
 (function(){
 "use strict";
@@ -689,6 +690,7 @@ var socket = io.connect(location.protocol + '//' + location.host + '/scoreboard'
     if (window.mbNotice) window.mbNotice(socket);
     if (window.mbBreakSlide) window.mbBreakSlide(socket);
     if (window.mbUwClip) window.mbUwClip(socket);
+    if (window.mbScreenVideo) window.mbScreenVideo(socket);
     if (window.mbWarmupSlide) window.mbWarmupSlide(socket, {mode: 'full'});
     if (window.mbResultsQr) window.mbResultsQr({busy: function () { return B.racing || s.race_state === 'Running' || holding; }, dock: document.getElementById('colR')});
 socket.on('connect', function(){ connected = true; render(); });

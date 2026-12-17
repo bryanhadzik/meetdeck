@@ -234,6 +234,11 @@ class _Ref3:
                 self.new_page()
             elif self.y + EV_H + (self.ev_size - 10.5) + 7.0 * (self.k - 1) + first > self.bottom:
                 self.next_col()
+            elif relay:                         # a relay that fits a whole column isn't split: it starts a new one
+                hdr = EV_H + (self.ev_size - 10.5) + 7.0 * (self.k - 1)
+                whole = hdr + sum(self.heat_h(ln, relay) for ln in heats) - GAP
+                if HEAD + whole <= self.bottom and self.y + whole > self.bottom:
+                    self.next_col()
             self.ev_header(v)
             for hi, lanes in enumerate(heats):
                 if self.y + self.heat_h(lanes, relay) - GAP > self.bottom:

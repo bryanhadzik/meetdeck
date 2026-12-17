@@ -1397,6 +1397,15 @@ def _clock(sec):
     return f"{(h - 1) % 12 + 1:02d}:{mi:02d} {'AM' if h % 24 < 12 else 'PM'}"
 
 
+def _day_when(mt, day, fallback=""):
+    """The date of the meet's given day (1 = first day), as 12/19/2026."""
+    try:
+        d = dt.date.fromisoformat(mt["start"]) + dt.timedelta(days=max(0, int(day or 1) - 1))
+        return f"{d.month}/{d.day}/{d.year}"
+    except Exception:
+        return fallback
+
+
 def timeline_pdf(m, licensee="", printed=None, gap_min=None) -> bytes:
     if printed is None:
         try:
@@ -1433,7 +1442,8 @@ def timeline_pdf(m, licensee="", printed=None, gap_min=None) -> bytes:
         sh.text(18.0, 34.1, licensee, size=HSZ)
         stamp = f"MeetDeck - {printed.strftime('%I:%M %p').lstrip('0')}  {printed.month}/{printed.day}/{printed.year}  Page {page}"
         sh.text(557.7, 34.1, stamp, size=HSZ, align="r")
-        sh.text(PAGE_W / 2, 46.1, f"{mt['name']} - {when}" if when else mt["name"], bold=True, size=HSZ, align="c")
+        sw = _day_when(mt, s.get("day"), when)        # each session's own day
+        sh.text(PAGE_W / 2, 46.1, f"{mt['name']} - {sw}" if sw else mt["name"], bold=True, size=HSZ, align="c")
         sh.text(PAGE_W / 2, 57.7, "Session Report", bold=True, size=HSZ, align="c")
         sh.text(PAGE_W / 2, 90.0, f"Session: {s['no']}{s['ltr'] or ''}   {s['name']}", size=HSZ, align="c")
         sh.text(PAGE_W / 2, 101.5, f"Day of Meet: {s['day']}   Starts at {_clock(s['start'])}   Heat Interval: {s['interval']} Seconds"
@@ -1529,7 +1539,8 @@ def timeline_big_pdf(m, licensee="", printed=None, gap_min=None) -> bytes:
         stamp = f"MeetDeck - {printed.strftime('%I:%M %p').lstrip('0')}  {printed.month}/{printed.day}/{printed.year}  Page {page[0]}"
         txt(M, 12.0, licensee, 9.0, gray=0.35)
         txt(W - M, 12.0, stamp, 9.0, align="r", gray=0.35)
-        txt(W / 2, 12.0, (f"{mt['name']} - {when}" if when else mt["name"]), 12.0, True, "c", w=W - 2 * M - 260)
+        sw = _day_when(mt, s.get("day"), when)        # each session's own day
+        txt(W / 2, 12.0, (f"{mt['name']} - {sw}" if sw else mt["name"]), 12.0, True, "c", w=W - 2 * M - 260)
         sess = f"Session {s['no']}{s['ltr'] or ''}" + (f" - {s['name']}" if s.get("name") and str(s["name"]) != str(s["no"]) else "")
         sess += "  (continued)" if cont else ""
         txt(M, 32.0, sess, 20.0, True, w=W / 2)

@@ -4262,6 +4262,62 @@ def _screen_video_name(name):
     return name
 
 
+# Slideshows: a .zip of pictures plus show.json, played as HTML on the TVs (no video decoding, which some TV
+# browsers won't draw). Unzipped into DATA_DIR/screen_shows/<name>/ and listed with the videos as "<name>.show".
+SCREEN_SHOW_FILE = re.compile(r'[\w.-]+\.(jpg|jpeg|png|webp|json)', re.I)
+
+
+def _screen_show_folder(stem=None):
+    p = app_paths.data_path('screen_shows')
+    os.makedirs(p, exist_ok=True)
+    return os.path.join(p, stem) if stem else p
+
+
+def _screen_show_stem(name):
+    """'Mel montage.show' -> 'Mel montage' when that show exists, else None."""
+    if not name or not name.endswith('.show'):
+        return None
+    stem = name[:-5]
+    if not stem or stem.startswith('.') or not re.fullmatch(r"[\w .,'()&+#!-]+", stem):
+        return None
+    return stem if os.path.isfile(os.path.join(_screen_show_folder(stem), 'show.json')) else None
+
+
+def _screen_show_unzip(f, stem):
+    """Unpack an uploaded slideshow zip (flat: pictures + show.json). Returns an error string or None."""
+    import zipfile
+    import shutil
+    try:
+        z = zipfile.ZipFile(f)
+    except zipfile.BadZipFile:
+        return 'not a zip'
+    names = [i for i in z.infolist() if not i.is_dir()]
+    want = {}
+    for i in names:
+        base = i.filename.replace('\\', '/').split('/')[-1]
+        if SCREEN_SHOW_FILE.fullmatch(base) and not base.startswith('.'):
+            want[base] = i
+    if 'show.json' not in want:
+        return 'no show.json in the zip'
+    if sum(i.file_size for i in want.values()) > 1500 * 1024 * 1024:
+        return 'too big'
+    tmp = _screen_show_folder('.part-' + stem)
+    shutil.rmtree(tmp, ignore_errors=True)
+    os.makedirs(tmp)
+    for base, i in want.items():
+        with z.open(i) as src, open(os.path.join(tmp, base), 'wb') as dst:
+            shutil.copyfileobj(src, dst)
+    try:
+        json.load(open(os.path.join(tmp, 'show.json'), encoding='utf-8'))
+    except Exception:
+        shutil.rmtree(tmp, ignore_errors=True)
+        return 'show.json is not valid JSON'
+    final = _screen_show_folder(stem)
+    shutil.rmtree(final, ignore_errors=True)
+    os.replace(tmp, final)
+    return None
+
+
 def _screen_videos():
     folder = _screen_video_folder()
     out = []
@@ -4269,7 +4325,13 @@ def _screen_videos():
         p = os.path.join(folder, n)
         if os.path.isfile(p) and _screen_video_name(n) == n:
             out.append({'file': n, 'title': os.path.splitext(n)[0], 'size': os.path.getsize(p)})
-    return out
+    shows = _screen_show_folder()
+    for n in sorted(os.listdir(shows), key=str.lower):
+        d = os.path.join(shows, n)
+        if _screen_show_stem(n + '.show') == n:
+            size = sum(os.path.getsize(os.path.join(d, x)) for x in os.listdir(d))
+            out.append({'file': n + '.show', 'title': n, 'size': size, 'kind': 'show'})
+    return sorted(out, key=lambda v: v['title'].lower())
 
 
 def _screen_video_state():
@@ -4295,6 +4357,16 @@ def _screen_video_report(d):
     SCREEN_VIDEO['reports'][r['ip'] + ' ' + str(r.get('page', ''))[:60]] = r
 
 
+@app.route('/screen_show/<stem>/<fname>')
+def route_screen_show_file(stem, fname):
+    if not _screen_show_stem(stem + '.show') or not SCREEN_SHOW_FILE.fullmatch(fname):
+        return flask.abort(404)
+    resp = flask.send_from_directory(_screen_show_folder(stem), fname, conditional=True)
+    if fname == 'show.json':
+        resp.headers['Cache-Control'] = 'no-store'
+    return resp
+
+
 @app.route('/screen_video/file/<name>')
 def route_screen_video_file(name):
     safe = _screen_video_name(name)
@@ -4310,13 +4382,20 @@ def route_api_screen_video():
     if flask.request.method == 'POST':
         d = flask.request.get_json(silent=True) or {}
         if d.get('play'):
+            stem = _screen_show_stem(str(d['play']))
             name = _screen_video_name(d['play'])
-            if not name or name != d['play'] or not os.path.isfile(os.path.join(_screen_video_folder(), name)):
+            if stem:
+                name = stem + '.show'
+            elif not name or name != d['play'] or not os.path.isfile(os.path.join(_screen_video_folder(), name)):
                 return flask.jsonify({'error': 'no such video'}), 404
             pl = {'file': name, 'id': int(time.time() * 1000), 'at': time.time()}
             SCREEN_VIDEO['playing'] = pl
-            _socketio_emit('screen_video', {'url': '/screen_video/file/' + urllib.parse.quote(name), 'file': name,
-                                            'id': pl['id']}, namespace='/scoreboard')
+            msg = {'file': name, 'id': pl['id']}
+            if stem:
+                msg['show'] = '/screen_show/' + urllib.parse.quote(stem) + '/'
+            else:
+                msg['url'] = '/screen_video/file/' + urllib.parse.quote(name)
+            _socketio_emit('screen_video', msg, namespace='/scoreboard')
         elif d.get('stop'):
             pl = SCREEN_VIDEO['playing']
             SCREEN_VIDEO['playing'] = None
@@ -4335,6 +4414,15 @@ def route_api_screen_video():
 def route_screen_video_upload():
     saved, skipped = [], []
     for f in flask.request.files.getlist('videos'):
+        fn = (f.filename or '').replace('\\', '/').split('/')[-1].strip()
+        if fn.lower().endswith('.zip'):
+            stem = fn[:-4].strip()
+            if not stem or stem.startswith('.') or not re.fullmatch(r"[\w .,'()&+#!-]+", stem):
+                skipped.append(f.filename)
+                continue
+            err = _screen_show_unzip(f.stream, stem)
+            (skipped if err else saved).append(f.filename if err else stem + '.show')
+            continue
         name = _screen_video_name(f.filename)
         if not name:
             skipped.append(f.filename)
@@ -4349,6 +4437,11 @@ def route_screen_video_upload():
 @app.route('/screen_video/delete', methods=['POST'])
 def route_screen_video_delete():
     name = (flask.request.get_json(silent=True) or {}).get('file', '')
+    stem = _screen_show_stem(str(name))
+    if stem:
+        import shutil
+        shutil.rmtree(_screen_show_folder(stem), ignore_errors=True)
+        return flask.jsonify(_screen_video_state())
     safe = _screen_video_name(name)
     p = os.path.join(_screen_video_folder(), safe or '-')
     if not safe or safe != name or not os.path.isfile(p):

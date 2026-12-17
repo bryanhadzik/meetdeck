@@ -44,11 +44,12 @@ window.mbScreenVideo = function (socket) {
     if (!box || (id && id !== cur)) return;
     var b = box; box = null;
     clearTimeout(timer); clearInterval(tick);
+    (b._timers || []).forEach(clearTimeout);
     b.classList.remove('on');
     if (told && cur) post({ended: cur});
     setTimeout(function () {
       var v = b.querySelector('video');
-      try { v.pause(); v.removeAttribute('src'); v.load(); } catch (e) {}
+      if (v) try { v.pause(); v.removeAttribute('src'); v.load(); } catch (e) {}
       b.remove();
     }, 100);
   }
@@ -64,6 +65,103 @@ window.mbScreenVideo = function (socket) {
     } catch (e) { report(id, 'failed', v, {err: why + '; Fully player: ' + e}); }
   }
 
+  // ---- slideshows: plain HTML pictures with CSS zooms and crossfades (nothing for the TV to decode as video)
+  //  show.json: {xf: crossfade s, banner: text, slides: [{img, dur, kind: card|kb|focus, zoom: in|out,
+  //              rect: [x, y, w] (focus: the view to ease in on, fractions of the picture)}]}
+  css.textContent += [
+    '.scs{position:absolute;inset:0;overflow:hidden;opacity:0}',
+    '.scs img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;transform-origin:0 0;will-change:transform}',
+    '.scs.kb img{transform-origin:50% 50%}',
+    '.scb{position:absolute;left:0;right:0;bottom:0;height:9.26vh;background:rgba(12,28,64,.88);border-top:.37vh solid #e8be50;' +
+      'color:#fff;font:bold 4.6vh/9vh "DejaVu Serif",Georgia,serif;text-align:center;opacity:0;transition:opacity .8s}',
+    '.scb.on{opacity:1}',
+    '.scf{position:absolute;inset:0;background:#000;pointer-events:none;transition:opacity 1s}'
+  ].join('\n');
+
+  function runShow(d) {
+    var id = cur = d.id || Date.now();
+    hist = [];
+    var base = d.show;
+    var b = document.createElement('div');
+    b.className = 'scv on';
+    box = b;
+    document.body.appendChild(b);
+    report(id, 'got', null, {page: location.pathname});
+    fetch(base + 'show.json', {cache: 'no-store'}).then(function (r) { return r.json(); }).then(function (show) {
+      if (box !== b) return;
+      var slides = show.slides || [], xf = show.xf || 2, layers = {}, timers = [];
+      var starts = [], t = 0;
+      slides.forEach(function (s, i) { starts.push(t); t += s.dur - (i < slides.length - 1 ? xf : 0); });
+      var total = t;
+      var ban = document.createElement('div'); ban.className = 'scb'; ban.textContent = show.banner || '';
+      var fade = document.createElement('div'); fade.className = 'scf';
+      b.appendChild(ban); b.appendChild(fade);
+      var pre = {};
+      function preload(i) {
+        if (i >= slides.length || pre[i]) return;
+        var im = new Image(); im.src = base + encodeURIComponent(slides[i].img); pre[i] = im;
+      }
+      function later(fn, ms) { var h = setTimeout(fn, Math.max(0, ms)); timers.push(h); }
+      function show_i(i) {
+        if (box !== b) return;
+        var s = slides[i];
+        var L = document.createElement('div');
+        L.className = 'scs' + (s.kind === 'kb' ? ' kb' : '');
+        var im = pre[i] || new Image();
+        if (!pre[i]) im.src = base + encodeURIComponent(s.img);
+        im.alt = '';
+        var from = 'none', to = 'none', delay = 0, dur = s.dur, ease = 'linear';
+        if (s.kind === 'kb') {
+          var a = 'scale(1)', z = 'scale(' + (1 + (s.amt || 0.05)) + ')';
+          from = s.zoom === 'out' ? z : a; to = s.zoom === 'out' ? a : z;
+        } else if (s.kind === 'focus' && s.rect) {
+          var k = 1 / s.rect[2];
+          from = 'scale(1) translate(0%,0%)';
+          to = 'scale(' + k + ') translate(' + (-s.rect[0] * 100) + '%,' + (-s.rect[1] * 100) + '%)';
+          delay = 0.12 * s.dur; dur = 0.68 * s.dur; ease = 'ease-in-out';
+        }
+        im.style.transform = from;
+        L.appendChild(im);
+        b.insertBefore(L, ban);
+        layers[i] = L;
+        L.getBoundingClientRect();                   // commit the start state before transitions
+        requestAnimationFrame(function () {
+          requestAnimationFrame(function () {
+            L.style.transition = 'opacity ' + (i ? xf : 0.01) + 's linear';
+            L.style.opacity = '1';
+            if (to !== 'none') {
+              im.style.transition = 'transform ' + dur + 's ' + ease + ' ' + delay + 's';
+              im.style.transform = to;
+            }
+          });
+        });
+        preload(i + 1); preload(i + 2);
+        // drop slides that are fully covered now
+        later(function () {
+          Object.keys(layers).forEach(function (j) {
+            if (+j < i) { layers[j].remove(); delete layers[j]; delete pre[j]; }
+          });
+        }, xf * 1000 + 300);
+        report(id, i === 0 ? 'playing' : 'slide', null, {t: Math.round(starts[i]), dur: Math.round(total),
+               vw: im.naturalWidth || 0, err: im.complete && !im.naturalWidth ? 'picture not loaded: ' + s.img : undefined});
+      }
+      preload(0); preload(1);
+      var t0 = performance.now() + 400;               // a moment for the first pictures
+      slides.forEach(function (s, i) { later(function () { show_i(i); }, t0 - performance.now() + starts[i] * 1000); });
+      later(function () { fade.style.opacity = '0'; }, 400);
+      if (show.banner && slides.length > 2) {
+        later(function () { ban.classList.add('on'); }, 400 + (starts[1] + 0.5) * 1000);
+        later(function () { ban.classList.remove('on'); }, 400 + (starts[slides.length - 1] - 0.5) * 1000);
+      }
+      later(function () { fade.style.transition = 'opacity 1.5s'; fade.style.opacity = '1'; }, 400 + (total - 1.5) * 1000);
+      later(function () { report(id, 'ended', null, {t: Math.round(total)}); close(id, true); }, 400 + total * 1000 + 200);
+      b._timers = timers;
+    }).catch(function (e) {
+      report(id, 'failed', null, {err: 'show.json: ' + e});
+      close(id, false);
+    });
+  }
+
   socket.on('screen_video', function (d) {
     if (!d) return;
     if (d.stop) {
@@ -71,6 +169,7 @@ window.mbScreenVideo = function (socket) {
       if (native) { try { window.fully.stopVideo(); } catch (e) {} native = false; }
       return;
     }
+    if (d.show) { if (box) { clearTimeout(timer); clearInterval(tick); box.remove(); box = null; } runShow(d); return; }
     if (!d.url) return;
     if (box) { clearTimeout(timer); clearInterval(tick); box.remove(); box = null; }
     var id = cur = d.id || Date.now();

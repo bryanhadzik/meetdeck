@@ -18,8 +18,8 @@ from heatsheet import _blocks, _fonts, _name, event_title
 VARIANTS = {
     #     page size        cols  packed  row   relay row  label
     "A": (landscape(letter), 1, False, 23.5, 44.0, "landscape, one event per page"),
-    "B": (landscape(letter), 2, True, 15.5, 27.0, "landscape, events share pages"),
-    "C": (letter, 1, True, 14.0, 26.0, "portrait, compact"),
+    "B": (landscape(letter), 2, True, 15.5, 25.0, "landscape, events share pages"),
+    "C": (letter, 1, True, 14.0, 23.0, "portrait, compact"),
 }
 # event title size, heat label size, heat label height
 TEXT = {"A": (15.0, 13.0, 18.0)}
@@ -112,6 +112,12 @@ class _Ref3:
         try:
             d = dt.date.fromisoformat(mt["start"])
             when = f"{d.month}/{d.day}/{d.year}"
+            try:                              # a multi-day meet: "12/18/2026 to 12/19/2026"
+                e_ = dt.date.fromisoformat(mt.get("end") or "")
+                if e_ > d:
+                    when += f" to {e_.month}/{e_.day}/{e_.year}"
+            except Exception:
+                pass
         except Exception:
             when = mt.get("start") or ""
         # the title gets the room between the licensee (left) and the printed stamp + QR (right) - never under them
@@ -188,14 +194,14 @@ class _Ref3:
             if e:
                 if relay:
                     tm = teams.get(e["team"], {})
-                    self.text(x + self.x_name, y + 2.5, tm.get("short") or tm.get("abbr") or tm.get("name") or "", size=9.0 * sc, w=self.w_name)
-                    self.text(x + self.x_sch, y + 2.5, e.get("ltr") or "", size=9.0 * sc)
+                    big = rh >= 30                      # roomier rows (DQ A): bigger legs, spaced to fit inside the row
+                    ty, tsz = (2.5, 9.0 * sc) if big else (1.2, 8.5)
+                    self.text(x + self.x_name, y + ty, tm.get("short") or tm.get("abbr") or tm.get("name") or "", size=tsz, w=self.w_name)
+                    self.text(x + self.x_sch, y + ty, e.get("ltr") or "", size=tsz)
                     legs = [aths.get(a) for a in (e.get("legs") or [])[:4]] + [None] * 4
                     lw = (self.w_name + self.w_sch) / 2
-                    big = rh >= 30                      # roomier rows (DQ A): bigger legs, spaced to fit inside the row
-                    lsz, l0, lstep = (7.2 * sc, 9.0 + 6.0 * sc, 10.0 * sc) if big else (6.3, 11.0, 6.9)
-                    if not big:                         # both lines of swimmers stay inside the row, clear of its line
-                        l0 = min(l0, rh - 1.5 - lstep - lsz)
+                    # compact rows: team line, then two lines of swimmers, all inside the row and clear of its line
+                    lsz, l0, lstep = (7.2 * sc, 9.0 + 6.0 * sc, 10.0 * sc) if big else (6.0, rh - 13.2, 6.2)
                     for k in range(4):
                         if legs[k]:
                             self.text(x + self.x_name + (k % 2) * lw, y + l0 + (k // 2) * lstep, f"{k + 1}) {_name(legs[k])}", size=lsz, w=lw - 3)

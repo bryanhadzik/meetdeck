@@ -24,7 +24,6 @@ SEX = {"F": "Women", "W": "Women", "G": "Women", "M": "Men", "B": "Men", "X": "M
 UNIT = {1: "Meter", 2: "Meter", 3: "Yard"}
 STROKE = {"A": "Freestyle", "B": "Backstroke", "C": "Breaststroke", "D": "Butterfly", "E": "Medley"}
 MEDLEY_LEGS = ("Backstroke", "Breaststroke", "Butterfly", "Freestyle")
-NOTE = "Coach: swimmers in swim order, 1 = lead-off. Turn in at the table."
 
 
 def event_line(v, course=3):
@@ -133,7 +132,6 @@ class _Slips:
         y += 9
         self.text(LM, y, "T1 __:__:___  T2 __:__:___  T3 __:__:___  Official Time __:__:___", w=RM - LM)
         y += 22
-        self.text(LM, y, NOTE, FI, size=8.5, w=RM - LM)
 
     def done(self):
         if not self.n:

@@ -1,3 +1,4 @@
+import os
 """Videos on the TVs: upload, play on every meet board, stop, a board saying it ended, delete."""
 import io
 
@@ -6,6 +7,8 @@ import CTS_Scoreboard as C
 
 def test_upload_play_stop_delete(monkeypatch, tmp_path):
     monkeypatch.setattr(C, '_screen_video_folder', lambda: str(tmp_path))
+    shows = tmp_path.parent / (tmp_path.name + '-shows')
+    monkeypatch.setattr(C, '_screen_show_folder', lambda stem=None: str(shows / stem) if stem else (shows.mkdir(exist_ok=True) or str(shows)))
     sent = []
     monkeypatch.setattr(C, '_socketio_emit', lambda ev, *a, **k: sent.append((ev, a[0] if a else None)))
     C.SCREEN_VIDEO['playing'] = None
@@ -66,3 +69,47 @@ def test_boards_report_how_the_video_went():
     reps = c.get('/api/screen_video').get_json()['reports']
     me = [x for x in reps if x['page'] == '/web/meetboard' and x['id'] == 5]
     assert me and me[0]['stage'] == 'playing' and me[0]['vw'] == 1920 and 'nested' not in me[0]
+
+
+def test_slideshow_zip_upload_play_delete(monkeypatch, tmp_path):
+    import json, zipfile
+    vids, shows = tmp_path / 'v', tmp_path / 's'
+    vids.mkdir()
+    monkeypatch.setattr(C, '_screen_video_folder', lambda: str(vids))
+    monkeypatch.setattr(C, '_screen_show_folder',
+                        lambda stem=None: str(shows / stem) if stem else (shows.mkdir(exist_ok=True) or str(shows)))
+    sent = []
+    monkeypatch.setattr(C, '_socketio_emit', lambda ev, *a, **k: sent.append((ev, a[0] if a else None)))
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, 'w') as z:
+        z.writestr('show.json', json.dumps({'slides': [{'img': 's000.jpg', 'dur': 6}]}))
+        z.writestr('s000.jpg', b'jpg')
+        z.writestr('../evil.jpg', b'x')            # flattened to evil.jpg inside the show
+        z.writestr('run.exe', b'x')                # not a picture: left out
+    buf.seek(0)
+    c = C.app.test_client()
+    r = c.post('/screen_video/upload', data={'videos': [(buf, 'Mel montage.zip')]},
+               content_type='multipart/form-data').get_json()
+    assert r['saved'] == ['Mel montage.show']
+    assert [v['file'] for v in r['videos']] == ['Mel montage.show'] and r['videos'][0]['kind'] == 'show'
+    assert sorted(os.listdir(shows / 'Mel montage')) == ['evil.jpg', 's000.jpg', 'show.json']
+    assert not (tmp_path / 'evil.jpg').exists()
+    assert c.get('/screen_show/Mel%20montage/s000.jpg').data == b'jpg'
+    assert c.get('/screen_show/Mel%20montage/run.exe').status_code == 404
+    assert c.get('/screen_show/nope/show.json').status_code == 404
+
+    r = c.post('/api/screen_video', json={'play': 'Mel montage.show'}).get_json()
+    assert r['playing']['file'] == 'Mel montage.show'
+    ev, d = sent[-1]
+    assert ev == 'screen_video' and d['show'] == '/screen_show/Mel%20montage/' and 'url' not in d
+
+    bad = io.BytesIO()
+    with zipfile.ZipFile(bad, 'w') as z:
+        z.writestr('a.jpg', b'x')
+    bad.seek(0)
+    r = c.post('/screen_video/upload', data={'videos': [(bad, 'No json.zip')]},
+               content_type='multipart/form-data').get_json()
+    assert r['skipped'] == ['No json.zip']
+
+    r = c.post('/screen_video/delete', json={'file': 'Mel montage.show'}).get_json()
+    assert r['videos'] == [] and not (shows / 'Mel montage').exists()

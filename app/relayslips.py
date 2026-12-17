@@ -167,7 +167,12 @@ def relay_entries(m, team=0, sort="team"):
 def relay_slips_pdf(m, team=0, sort="team") -> bytes:
     evs, ents = relay_entries(m, team, sort)
     p = _Slips(m, f"{m['meet']['name']} - Relay slips")
+    last = None
     for e in ents:
+        if sort != "event" and last is not None and e["team"] != last:
+            while p.n % 3:                       # by team: each team starts on its own page (a stack per coach)
+                p.n += 1
+        last = e["team"]
         tm = m["teams"].get(e["team"]) or {}
         name = tm.get("name") or tm.get("short") or tm.get("abbr") or ""
         seed = meetdb.fmt_time(e["seed"]) or "NT"

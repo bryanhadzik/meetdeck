@@ -7,6 +7,7 @@
   Click it again to stop early. Sound where the TV's browser allows it, otherwise muted. `?novideo` keeps a TV off it.
 - **Videos on the TVs: TV browsers.** Each board reports how the video went (GET /api/screen_video, "reports"); a TV browser that won't start it hands it to Fully Kiosk's own player where Fully's JavaScript interface is on.
 - **Slideshows on the TVs.** Settings > Screens > Videos also takes a .zip of pictures plus show.json; it plays as an HTML slideshow (slow zooms, crossfades, banner) for TVs whose browser won't draw video.
+- **TV videos and slideshows show over Go black.** They sat under the Go black cover, so with Go black on the TVs stayed black while the video played.
 - **Underwater camera timed to its delay.** The camera runs about 2 s behind, so the stream cut at the start showed
   swimmers still on the blocks. The cut now goes in at start + camera delay + in-the-water time (defaults 2.0 + 0.6 s,
   the start taken from the console clock) and holds 2 s (was 5). If the operator switches scenes while it waits,

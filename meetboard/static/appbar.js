@@ -205,8 +205,13 @@
       list.forEach(function (v) {
         var b = document.createElement("button"), on = !!(pl && pl.file === v.file);
         b.type = "button"; b.className = "rl" + (on ? " on" : ""); b.dataset.v = v.file;
-        b.textContent = on ? "\u25A0 Stop: " + v.title : "\u25B6 " + v.title;
-        b.title = on ? "Take the video off the meet board TVs" : "Play this video full screen on every meet board TV, then back to the board";
+        var show = v.kind === "show";
+        b.textContent = on ? "\u25A0 Stop: " + v.title + (pl.until ? " (loops until " + pl.until + ")" : "") : "\u25B6 " + v.title;
+        b.title = on ? (pl.loop ? (pl.until ? "Looping on the meet board TVs until " + pl.until + ", 5 minutes before the meet starts. Click to take it off now"
+                                            : "Looping on the meet board TVs (no meet start later today). Click to take it off")
+                                : "Take the video off the meet board TVs")
+                     : show ? "Play this slideshow on every meet board TV. It loops until 5 minutes before the meet starts"
+                            : "Play this video full screen on every meet board TV, then back to the board";
         vids.appendChild(b);
       });
       check();

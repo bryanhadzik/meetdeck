@@ -1,6 +1,7 @@
 import os
 """Videos on the TVs: upload, play on every meet board, stop, a board saying it ended, delete."""
 import io
+import time
 
 import CTS_Scoreboard as C
 
@@ -113,3 +114,45 @@ def test_slideshow_zip_upload_play_delete(monkeypatch, tmp_path):
 
     r = c.post('/screen_video/delete', json={'file': 'Mel montage.show'}).get_json()
     assert r['videos'] == [] and not (shows / 'Mel montage').exists()
+
+
+def test_slideshow_loops_until_5_minutes_before_the_meet(monkeypatch, tmp_path):
+    import datetime, json
+    shows = tmp_path / 's'
+    (shows / 'Mel').mkdir(parents=True)
+    (shows / 'Mel' / 'show.json').write_text(json.dumps({'slides': [{'img': 'a.jpg', 'dur': 6}]}))
+    monkeypatch.setattr(C, '_screen_show_folder', lambda stem=None: str(shows / stem) if stem else str(shows))
+    monkeypatch.setattr(C, '_screen_video_folder', lambda: str(tmp_path))
+    monkeypatch.setattr(C, 'save_settings', lambda: None)
+    sent = []
+    monkeypatch.setattr(C, '_socketio_emit', lambda ev, *a, **k: sent.append((ev, a[0] if a else None)))
+    today = datetime.date.today()
+    tomorrow = today + datetime.timedelta(days=1)
+    soon = (datetime.datetime.now() + datetime.timedelta(hours=2)).replace(second=0, microsecond=0)
+    if soon.date() != today:
+        import pytest
+        pytest.skip('too close to midnight')
+    monkeypatch.setitem(C.settings, 'warmup_start', soon.strftime('%H:%M'))
+    monkeypatch.setitem(C.settings, 'schedule_meet', {'date': today.isoformat(), 'sessions': [
+        {'date': today.isoformat(), 'start': '00:01'}, {'date': tomorrow.isoformat(), 'start': '09:00'}]})
+    c = C.app.test_client()
+    pl = c.post('/api/screen_video', json={'play': 'Mel.show'}).get_json()['playing']
+    want = time.mktime((soon - datetime.timedelta(minutes=5)).timetuple())
+    assert pl['loop'] and abs(pl['stop_at'] - want) < 1     # the warm-up start (edited here) wins on day 1
+    ev, d = sent[-1]
+    assert d['loop'] is True and 6780 < d['stop_in'] <= 6900
+    # a board saying it ended doesn't end a loop; the stop time does
+    c.post('/api/screen_video', json={'ended': pl['id']})
+    assert C.SCREEN_VIDEO['playing']
+    assert not C.screen_show_auto_stop(now=want - 1)
+    assert C.screen_show_auto_stop(now=want + 1)
+    assert C.SCREEN_VIDEO['playing'] is None and sent[-1][1] == {'stop': True, 'id': pl['id']}
+    # day 2: MeetDeck's session time
+    at, until = C._show_stop_at(datetime.datetime.combine(tomorrow, datetime.time(7, 0)))
+    assert until == '8:55 AM'
+    assert C._show_stop_at(datetime.datetime.combine(tomorrow, datetime.time(9, 30))) == (None, '')   # already started
+    # another meet's date: no stop time, it loops until Stop
+    monkeypatch.setitem(C.settings, 'schedule_meet', {'date': '2001-01-01'})
+    pl = c.post('/api/screen_video', json={'play': 'Mel.show'}).get_json()['playing']
+    assert pl['loop'] and pl['stop_at'] is None and 'stop_in' not in sent[-1][1]
+    c.post('/api/screen_video', json={'stop': True})

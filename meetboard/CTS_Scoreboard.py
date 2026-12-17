@@ -1361,6 +1361,9 @@ def ws_scoreboard():
     flask_socketio.emit('warmup_slide', _warmup_slide())
     flask_socketio.emit('notice', _notice())
     flask_socketio.emit('break_slide', _break_slide())
+    pl = SCREEN_VIDEO['playing']
+    if pl and pl.get('loop'):                # a TV that reloads joins the looping slideshow
+        flask_socketio.emit('screen_video', _screen_video_msg(pl))
 
 @socketio.on('disconnect', namespace='/scoreboard')
 def ws_scoreboard_gone(*_a):
@@ -2064,6 +2067,10 @@ def blackout_worker():
         socketio.sleep(5.0)
         try:
             _blackout_broadcast()
+        except Exception:
+            traceback.print_exc()
+        try:
+            screen_show_auto_stop()
         except Exception:
             traceback.print_exc()
         try:
@@ -4243,7 +4250,57 @@ def route_screens_reload():
 # Settings > Screens > Videos: MP4s in DATA_DIR/screen_videos. "Play" in the Screens menu sends
 # 'screen_video' to every meet board page, which plays it full screen and goes back to the board.
 SCREEN_VIDEO_EXT = ('.mp4', '.m4v', '.webm', '.mov')
-SCREEN_VIDEO = {'playing': None, 'reports': {}}   # playing: {file, id, at}; reports: how each TV got on, by IP
+SCREEN_VIDEO = {'playing': None, 'reports': {}}   # playing: {file, id, at[, loop, stop_at, until]}; reports: how each TV got on, by IP
+SHOW_STOP_BEFORE = 5 * 60      # a slideshow loops on the TVs until this long before the meet (session) starts
+
+
+def _show_stop_at(now=None):
+    """When a looping slideshow comes down: 5 minutes before the next session that starts today (MeetDeck's
+    session start times; on the meet's first day the warm-up slide's start time, which can be changed here).
+    (epoch seconds, '2:55 PM') or (None, '') when nothing starts later today."""
+    now = now or datetime.datetime.now()
+    day = now.strftime('%Y-%m-%d')
+    meet = settings.get('schedule_meet') or {}
+    starts = sorted(str(s.get('start') or '') for s in (meet.get('sessions') or [])
+                    if isinstance(s, dict) and str(s.get('date') or '')[:10] == day and _HHMM.match(str(s.get('start') or '')))
+    first = settings.get('warmup_start') or ''
+    if str(meet.get('date') or '')[:10] == day and _HHMM.match(first):
+        starts = [first] + starts[1:]
+    best = None
+    for hm in starts:
+        m = _HHMM.match(hm)
+        at = now.replace(hour=int(m.group(1)), minute=int(m.group(2)), second=0, microsecond=0) \
+            - datetime.timedelta(seconds=SHOW_STOP_BEFORE)
+        if at > now and (best is None or at < best):
+            best = at
+    if best is None:
+        return None, ''
+    return time.mktime(best.timetuple()), best.strftime('%I:%M %p').lstrip('0')
+
+
+def _screen_video_msg(pl):
+    """The 'screen_video' message that plays pl on the meet boards."""
+    msg = {'file': pl['file'], 'id': pl['id']}
+    if pl['file'].endswith('.show'):
+        msg['show'] = '/screen_show/' + urllib.parse.quote(pl['file'][:-5]) + '/'
+    else:
+        msg['url'] = '/screen_video/file/' + urllib.parse.quote(pl['file'])
+    if pl.get('loop'):
+        msg['loop'] = True
+    if pl.get('stop_at'):
+        msg['stop_in'] = max(1.0, round(pl['stop_at'] - time.time(), 1))
+    return msg
+
+
+def screen_show_auto_stop(now=None):
+    """Takes a looping slideshow off the TVs at its stop time. Returns True when it did."""
+    pl = SCREEN_VIDEO['playing']
+    if not pl or not pl.get('stop_at') or (now or time.time()) < pl['stop_at']:
+        return False
+    SCREEN_VIDEO['playing'] = None
+    _socketio_emit('screen_video', {'stop': True, 'id': pl['id']}, namespace='/scoreboard')
+    print('Slideshow %s stopped: the meet starts in 5 minutes' % pl['file'])
+    return True
 
 
 def _screen_video_folder():
@@ -4336,14 +4393,14 @@ def _screen_videos():
 
 def _screen_video_state():
     pl = SCREEN_VIDEO['playing']
-    if pl and time.time() - pl['at'] > 3600:      # never stuck as "playing"
+    if pl and time.time() - pl['at'] > (43200 if pl.get('loop') else 3600):      # never stuck as "playing"
         SCREEN_VIDEO['playing'] = pl = None
     now = time.time()
     reps = [r for r in SCREEN_VIDEO['reports'].values() if now - r['at'] < 3600]
     return {'videos': _screen_videos(), 'playing': pl, 'reports': sorted(reps, key=lambda r: r['ip'])}
 
 
-_REPORT_KEYS = ('id', 'stage', 'hist', 't', 'dur', 'rs', 'ns', 'buf', 'vw', 'vh', 'muted', 'err', 'fully', 'ua', 'page')
+_REPORT_KEYS = ('id', 'stage', 'hist', 't', 'dur', 'pass', 'rs', 'ns', 'buf', 'vw', 'vh', 'muted', 'err', 'fully', 'ua', 'page')
 
 
 def _screen_video_report(d):
@@ -4389,13 +4446,11 @@ def route_api_screen_video():
             elif not name or name != d['play'] or not os.path.isfile(os.path.join(_screen_video_folder(), name)):
                 return flask.jsonify({'error': 'no such video'}), 404
             pl = {'file': name, 'id': int(time.time() * 1000), 'at': time.time()}
+            if stem:                     # slideshows loop, and come down 5 minutes before the meet starts
+                pl['loop'] = True
+                pl['stop_at'], pl['until'] = _show_stop_at()
             SCREEN_VIDEO['playing'] = pl
-            msg = {'file': name, 'id': pl['id']}
-            if stem:
-                msg['show'] = '/screen_show/' + urllib.parse.quote(stem) + '/'
-            else:
-                msg['url'] = '/screen_video/file/' + urllib.parse.quote(name)
-            _socketio_emit('screen_video', msg, namespace='/scoreboard')
+            _socketio_emit('screen_video', _screen_video_msg(pl), namespace='/scoreboard')
         elif d.get('stop'):
             pl = SCREEN_VIDEO['playing']
             SCREEN_VIDEO['playing'] = None
@@ -4405,7 +4460,7 @@ def route_api_screen_video():
             return flask.jsonify({'ok': True})
         elif d.get('ended') is not None:
             pl = SCREEN_VIDEO['playing']
-            if pl and str(pl['id']) == str(d['ended']):
+            if pl and str(pl['id']) == str(d['ended']) and not pl.get('loop'):   # a loop ends with Stop or its stop time
                 SCREEN_VIDEO['playing'] = None
     return flask.jsonify(_screen_video_state())
 
@@ -4806,6 +4861,11 @@ def route_api_startlists():
         m = (doc or {}).get('meet') or {}
         settings['schedule_meet'] = {'id': str(m.get('id') or '')[:40], 'name': str(m.get('name') or '')[:120],
                                      'date': str(m.get('date') or '')[:20]}
+        ss = (doc or {}).get('sessions')                        # MeetDeck's session start times (a looping slideshow stops before them)
+        if isinstance(ss, list):
+            settings['schedule_meet']['sessions'] = [
+                {'date': str(s.get('date') or '')[:10], 'start': str(s.get('start') or '')[:5]}
+                for s in ss[:20] if isinstance(s, dict) and _HHMM.match(str(s.get('start') or ''))]
         if isinstance((doc or {}).get('breaks'), list):        # the meet's sessions say where the breaks are
             b = _break_cfg()
             brk = [int(x) for x in doc['breaks'] if str(x).isdigit()][:10]

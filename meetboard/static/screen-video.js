@@ -1,4 +1,6 @@
 /* Videos on the TVs: "Play" under Screens (Settings > Screens > Videos holds the files) sends {url, id, file};
+   a slideshow comes as {show, id, file, loop, stop_in}: it loops, and fades back to the board after stop_in seconds
+   (5 minutes before the meet starts; a board that reloads meanwhile is sent it again and joins in).
    every meet board plays it full screen, over everything (go-black too), then fades back to the board.
    {stop: true} takes it down early. Sound plays where the TV's browser allows it, otherwise muted.
    If the page's browser won't play it (a TV browser that wants a tap first), Fully Kiosk's own player
@@ -87,75 +89,91 @@ window.mbScreenVideo = function (socket) {
     box = b;
     document.body.appendChild(b);
     report(id, 'got', null, {page: location.pathname});
+    var loop = !!d.loop, until = d.stop_in > 0 ? Date.now() + d.stop_in * 1000 : 0;
     fetch(base + 'show.json', {cache: 'no-store'}).then(function (r) { return r.json(); }).then(function (show) {
       if (box !== b) return;
-      var slides = show.slides || [], xf = show.xf || 2, layers = {}, timers = [];
+      var slides = show.slides || [], xf = show.xf || 2, timers = [];
+      b._timers = timers;
       var starts = [], t = 0;
       slides.forEach(function (s, i) { starts.push(t); t += s.dur - (i < slides.length - 1 ? xf : 0); });
       var total = t;
       var ban = document.createElement('div'); ban.className = 'scb'; ban.textContent = show.banner || '';
       var fade = document.createElement('div'); fade.className = 'scf';
       b.appendChild(ban); b.appendChild(fade);
-      var pre = {};
-      function preload(i) {
-        if (i >= slides.length || pre[i]) return;
-        var im = new Image(); im.src = base + encodeURIComponent(slides[i].img); pre[i] = im;
-      }
       function later(fn, ms) { var h = setTimeout(fn, Math.max(0, ms)); timers.push(h); }
-      function show_i(i) {
+      if (until) {          // the meet starts soon: fade out and back to the board (the server says stop too)
+        later(function () { fade.style.transition = 'opacity 1.5s'; fade.style.opacity = '1'; ban.classList.remove('on'); },
+              until - Date.now() - 1500);
+        later(function () { report(id, 'stopped', null, {err: 'stop time (meet start)'}); close(id, true); }, until - Date.now());
+      }
+      var pass = 0;
+      function run() {                                   // one time through the slides
         if (box !== b) return;
-        var s = slides[i];
-        var L = document.createElement('div');
-        L.className = 'scs' + (s.kind === 'kb' ? ' kb' : '');
-        var im = pre[i] || new Image();
-        if (!pre[i]) im.src = base + encodeURIComponent(s.img);
-        im.alt = '';
-        var from = 'none', to = 'none', delay = 0, dur = s.dur, ease = 'linear';
-        if (s.kind === 'kb') {
-          var a = 'scale(1)', z = 'scale(' + (1 + (s.amt || 0.05)) + ')';
-          from = s.zoom === 'out' ? z : a; to = s.zoom === 'out' ? a : z;
-        } else if (s.kind === 'focus' && s.rect) {
-          var k = 1 / s.rect[2];
-          from = 'scale(1) translate(0%,0%)';
-          to = 'scale(' + k + ') translate(' + (-s.rect[0] * 100) + '%,' + (-s.rect[1] * 100) + '%)';
-          delay = 0.12 * s.dur; dur = 0.68 * s.dur; ease = 'ease-in-out';
+        pass++;
+        Array.prototype.slice.call(b.querySelectorAll('.scs')).forEach(function (L) { L.remove(); });
+        var layers = {}, pre = {};
+        function preload(i) {
+          if (i >= slides.length || pre[i]) return;
+          var im = new Image(); im.src = base + encodeURIComponent(slides[i].img); pre[i] = im;
         }
-        im.style.transform = from;
-        L.appendChild(im);
-        b.insertBefore(L, ban);
-        layers[i] = L;
-        L.getBoundingClientRect();                   // commit the start state before transitions
-        requestAnimationFrame(function () {
+        function show_i(i) {
+          if (box !== b) return;
+          var s = slides[i];
+          var L = document.createElement('div');
+          L.className = 'scs' + (s.kind === 'kb' ? ' kb' : '');
+          var im = pre[i] || new Image();
+          if (!pre[i]) im.src = base + encodeURIComponent(s.img);
+          im.alt = '';
+          var from = 'none', to = 'none', delay = 0, dur = s.dur, ease = 'linear';
+          if (s.kind === 'kb') {
+            var a = 'scale(1)', z = 'scale(' + (1 + (s.amt || 0.05)) + ')';
+            from = s.zoom === 'out' ? z : a; to = s.zoom === 'out' ? a : z;
+          } else if (s.kind === 'focus' && s.rect) {
+            var k = 1 / s.rect[2];
+            from = 'scale(1) translate(0%,0%)';
+            to = 'scale(' + k + ') translate(' + (-s.rect[0] * 100) + '%,' + (-s.rect[1] * 100) + '%)';
+            delay = 0.12 * s.dur; dur = 0.68 * s.dur; ease = 'ease-in-out';
+          }
+          im.style.transform = from;
+          L.appendChild(im);
+          b.insertBefore(L, ban);
+          layers[i] = L;
+          L.getBoundingClientRect();                   // commit the start state before transitions
           requestAnimationFrame(function () {
-            L.style.transition = 'opacity ' + (i ? xf : 0.01) + 's linear';
-            L.style.opacity = '1';
-            if (to !== 'none') {
-              im.style.transition = 'transform ' + dur + 's ' + ease + ' ' + delay + 's';
-              im.style.transform = to;
-            }
+            requestAnimationFrame(function () {
+              L.style.transition = 'opacity ' + (i ? xf : 0.01) + 's linear';
+              L.style.opacity = '1';
+              if (to !== 'none') {
+                im.style.transition = 'transform ' + dur + 's ' + ease + ' ' + delay + 's';
+                im.style.transform = to;
+              }
+            });
           });
-        });
-        preload(i + 1); preload(i + 2);
-        // drop slides that are fully covered now
+          preload(i + 1); preload(i + 2);
+          // drop slides that are fully covered now
+          later(function () {
+            Object.keys(layers).forEach(function (j) {
+              if (+j < i) { layers[j].remove(); delete layers[j]; delete pre[j]; }
+            });
+          }, xf * 1000 + 300);
+          report(id, i === 0 ? (pass > 1 ? 'loop' : 'playing') : 'slide', null, {t: Math.round(starts[i]), dur: Math.round(total),
+                 pass: pass, vw: im.naturalWidth || 0, err: im.complete && !im.naturalWidth ? 'picture not loaded: ' + s.img : undefined});
+        }
+        preload(0); preload(1);
+        var t0 = performance.now() + 400;               // a moment for the first pictures
+        slides.forEach(function (s, i) { later(function () { show_i(i); }, t0 - performance.now() + starts[i] * 1000); });
+        later(function () { fade.style.opacity = '0'; }, 400);
+        if (show.banner && slides.length > 2) {
+          later(function () { ban.classList.add('on'); }, 400 + (starts[1] + 0.5) * 1000);
+          later(function () { ban.classList.remove('on'); }, 400 + (starts[slides.length - 1] - 0.5) * 1000);
+        }
+        later(function () { fade.style.transition = 'opacity 1.5s'; fade.style.opacity = '1'; }, 400 + (total - 1.5) * 1000);
         later(function () {
-          Object.keys(layers).forEach(function (j) {
-            if (+j < i) { layers[j].remove(); delete layers[j]; delete pre[j]; }
-          });
-        }, xf * 1000 + 300);
-        report(id, i === 0 ? 'playing' : 'slide', null, {t: Math.round(starts[i]), dur: Math.round(total),
-               vw: im.naturalWidth || 0, err: im.complete && !im.naturalWidth ? 'picture not loaded: ' + s.img : undefined});
+          if (loop && (!until || Date.now() < until - 5000)) { run(); return; }
+          report(id, 'ended', null, {t: Math.round(total)}); close(id, true);
+        }, 400 + total * 1000 + 200);
       }
-      preload(0); preload(1);
-      var t0 = performance.now() + 400;               // a moment for the first pictures
-      slides.forEach(function (s, i) { later(function () { show_i(i); }, t0 - performance.now() + starts[i] * 1000); });
-      later(function () { fade.style.opacity = '0'; }, 400);
-      if (show.banner && slides.length > 2) {
-        later(function () { ban.classList.add('on'); }, 400 + (starts[1] + 0.5) * 1000);
-        later(function () { ban.classList.remove('on'); }, 400 + (starts[slides.length - 1] - 0.5) * 1000);
-      }
-      later(function () { fade.style.transition = 'opacity 1.5s'; fade.style.opacity = '1'; }, 400 + (total - 1.5) * 1000);
-      later(function () { report(id, 'ended', null, {t: Math.round(total)}); close(id, true); }, 400 + total * 1000 + 200);
-      b._timers = timers;
+      run();
     }).catch(function (e) {
       report(id, 'failed', null, {err: 'show.json: ' + e});
       close(id, false);

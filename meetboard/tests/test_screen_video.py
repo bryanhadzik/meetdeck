@@ -55,3 +55,14 @@ def test_screens_menu_on_meetdeck_pages_can_reach_it():
                                                 'Access-Control-Request-Headers': 'Content-Type'})
     assert r.status_code == 200 and 'POST' in r.headers.get('Access-Control-Allow-Methods', '')
     assert r.headers.get('Access-Control-Allow-Private-Network') == 'true'
+
+
+def test_boards_report_how_the_video_went():
+    c = C.app.test_client()
+    r = c.post('/api/screen_video', json={'report': {'id': 5, 'stage': 'playing', 'hist': 'got canplay playing',
+                                                     't': 3.5, 'vw': 1920, 'page': '/web/meetboard',
+                                                     'nested': {'x': 1}}})
+    assert r.get_json() == {'ok': True}
+    reps = c.get('/api/screen_video').get_json()['reports']
+    me = [x for x in reps if x['page'] == '/web/meetboard' and x['id'] == 5]
+    assert me and me[0]['stage'] == 'playing' and me[0]['vw'] == 1920 and 'nested' not in me[0]

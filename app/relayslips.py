@@ -149,9 +149,10 @@ def _name(m, ath):
     return f"{a.get('last', '')}, {a.get('first', '')}" + (f"  {g}" if g else "")
 
 
-def relay_entries(m, team=0, sort="team"):
-    """The relay entries a print covers, in print order (scratched relays are left out)."""
-    evs = {v["ptr"]: v for v in m["events"] if v["ind_rel"] == "R"}
+def relay_entries(m, team=0, sort="team", day=0):
+    """The relay entries a print covers, in print order (scratched relays are left out). day: only that day's
+    events of a multi-day meet (0 = every day)."""
+    evs = {v["ptr"]: v for v in m["events"] if v["ind_rel"] == "R" and (not day or (v.get("day") or 1) == day)}
     ord_ = {p: i for i, p in enumerate(sorted(evs, key=lambda p: (evs[p]["order"], evs[p]["no"])))}
     tname = lambda e: (m["teams"].get(e["team"]) or {}).get("name") or ""
     out = [e for e in m["entries"] if e["kind"] == "R" and e["event"] in evs and not e["scr"] and (not team or e["team"] == team)]
@@ -162,8 +163,8 @@ def relay_entries(m, team=0, sort="team"):
     return evs, out
 
 
-def relay_slips_pdf(m, team=0, sort="team") -> bytes:
-    evs, ents = relay_entries(m, team, sort)
+def relay_slips_pdf(m, team=0, sort="team", day=0) -> bytes:
+    evs, ents = relay_entries(m, team, sort, day)
     p = _Slips(m, f"{m['meet']['name']} - Relay slips")
     last = None
     for e in ents:

@@ -283,6 +283,17 @@ def _apply_seed_moves(moves: dict, entries: list, removed: set, seed_lanes: dict
     return moved
 
 
+def _mark_acked(meta: dict, issues: list) -> list:
+    """Rule-check problems accepted as is (Setup > Rule check > Accept as is): they stay listed, greyed, but don't count
+    as problems anywhere (team board, checklist, coach messages). Keyed by the problem's text, so a problem that
+    changes (another relay leg goes missing, a different event) shows up again."""
+    ack = meta.get("issue_ack") or {}
+    for i in issues:
+        if i.get("msg") in ack:
+            i["acked"] = ack[i["msg"]]
+    return issues
+
+
 def _state(d: Path) -> dict:
     meta = _meta(d)
     parsed = _parsed(d)
@@ -335,6 +346,7 @@ def _state(d: Path) -> dict:
             issues.append({"level": "warn", "swimmer": None, "entries": ids, "teams": sorted(tms),
                            "coach": f"{shown[nm]} is entered for both {_list(sorted(teams[x].get('name', x) for x in tms))}. Please confirm which team they swim for.",
                            "msg": f"{shown[nm]} appears on {len(tms)} teams ({', '.join(sorted(tms))}) - same swimmer entered twice?"})
+    _mark_acked(meta, issues)
     # per-team status board
     team_status = []
     act = [e for e in entries if e["id"] not in removed]
@@ -343,19 +355,21 @@ def _state(d: Path) -> dict:
         te = [e for e in act if e["team"] == code]
         tids = {e["id"] for e in entries if e["team"] == code}
         tsw = {x["key"] for x in sw}
-        ti = [i for i in issues if (set(i["entries"]) & tids) or (i.get("swimmer") in tsw)]
+        ti_all = [i for i in issues if (set(i["entries"]) & tids) or (i.get("swimmer") in tsw)]
+        ti = [i for i in ti_all if not i.get("acked")]
         f = next((f for f in files if code in f["teams"]), {})
         team_status.append({"code": code, "name": t.get("name", code), "girls": sum(x["gender"] in "FWG" for x in sw),
                             "boys": sum(x["gender"] not in "FWG" for x in sw),
                             "individual": sum(e["kind"] == "ind" for e in te), "relays": sum(e["kind"] == "relay" for e in te),
                             "removed": sum(1 for e in entries if e["team"] == code and e["id"] in removed),
                             "errors": sum(i["level"] == "error" for i in ti), "warnings": sum(i["level"] == "warn" for i in ti),
+                            "accepted": len(ti_all) - len(ti),
                             "file": f.get("name", ""), "original": f.get("original", ""), "kind_label": f.get("kind_label", ""),
                             "received": f.get("received", ""), "parse_warnings": len(f.get("warnings", []))})
     coach_msgs = []
     for ts in team_status:
         code = ts["code"]
-        mine = [i for i in issues if code in i.get("teams", []) and i.get("coach")]
+        mine = [i for i in issues if code in i.get("teams", []) and i.get("coach") and not i.get("acked")]
         notes = [w for f in files if code in f["teams"] for w in f.get("warnings", [])
                  if not w.startswith("line") or "read as" not in w]
         if not mine and not notes:
@@ -1303,7 +1317,7 @@ def _table_view(d: Path) -> dict:
                             "swimmers": [legs[i] for i in sorted(legs) if i <= 4], "legs_changed": False})
     removed = {e["id"] for e in entries if e["removed"]}
     order = [abbr[no] for no in sorted(m["teams"]) if any(s["team"] == abbr[no] for s in swimmers.values())]
-    issues = validate(swimmers, entries, removed, _champ_rules(meta, rules, len(order)), {c: t["name"] for c, t in teams.items()})
+    issues = _mark_acked(meta, validate(swimmers, entries, removed, _champ_rules(meta, rules, len(order)), {c: t["name"] for c, t in teams.items()}))
     events = [{"no": evno(v), "name": v["label"], "gender": v["gender"], "kind": "relay" if v["ind_rel"] == "R" else "ind", "ptr": v["ptr"]}
               for v in m["events"]]
     return {"id": d.name, "source": "db", "teams": teams, "swimmers": swimmers, "entries": entries, "issues": issues,
@@ -1501,6 +1515,25 @@ def table_op(mid: str, body: dict):
     if ops:
         _close_new_empty_heats(d, _dbfile(d), m)      # Set up meet: a scratch that empties a heat removes it
     return _table_view(d)
+
+
+@app.post("/api/meets/{mid}/issue-ack")
+def issue_ack(mid: str, body: dict):
+    """Accept a rule-check problem as is (on), or bring it back (off). Entries only have to be right by the time the
+    race starts - e.g. a coach who will hand in a relay change at the meet. body: {msg, on}."""
+    d = _dir(mid)
+    msg = str(body.get("msg") or "").strip()
+    if not msg:
+        raise HTTPException(400, "Which problem?")
+    meta = _meta(d)
+    ack = dict(meta.get("issue_ack") or {})
+    if body.get("on", True):
+        ack[msg] = datetime.now().strftime("%Y-%m-%d %H:%M")
+    else:
+        ack.pop(msg, None)
+    meta["issue_ack"] = ack
+    _save(d, meta)
+    return _state(d)
 
 
 @app.post("/api/meets/{mid}/exhibition")
@@ -2714,7 +2747,7 @@ def db_get(mid: str):
         print("records broken:", x)
         broken = []
     return {"exists": True, "started": _meet_started(m), "records_broken": broken, "test": _is_test(_meta(d)), "missing_teams": missing, "championship": _is_champ(_meta(d), _db_teams(m)), "reseed": rs, "session_break": gap, "timeline": tl, "info": {k: v for k, v in info.items() if k not in ("hyb", "scoring", "scoring_stack")}, "meet_name": _meta(d)["name"],
-            "model": meetdb.json_safe(m), "watch_ask": _meta(d).get("watch_ask") or [], "exc_ack": _meta(d).get("exc_ack") or {}, "locked": _meta(d).get("locked"), "phone_watches": _meta(d).get("phone_watches") or {}, "meetboard_url": (_settings().get("meetboard_url") or "") if _pool(_settings()) else "", "video": (_meta(d).get("video") or {}) if _pool(_settings()) else {}, "time_ok": _meta(d).get("time_ok") or {}, "record_watch": _record_watch(d, m), "problems": meetdb.check(m), "date_gap": _date_gap(d, m), "log": log[::-1],
+            "model": meetdb.json_safe(m), "rules": {**DEFAULT_RULES, **_meta(d).get("rules", {})}, "watch_ask": _meta(d).get("watch_ask") or [], "exc_ack": _meta(d).get("exc_ack") or {}, "locked": _meta(d).get("locked"), "phone_watches": _meta(d).get("phone_watches") or {}, "meetboard_url": (_settings().get("meetboard_url") or "") if _pool(_settings()) else "", "video": (_meta(d).get("video") or {}) if _pool(_settings()) else {}, "time_ok": _meta(d).get("time_ok") or {}, "record_watch": _record_watch(d, m), "problems": meetdb.check(m), "date_gap": _date_gap(d, m), "log": log[::-1],
             "races": meetdb.race_numbers(m, info.get("races")), "race_overrides": info.get("races") or {},
             "scoring": scoring, "event_sigs": {str(v["ptr"]): meetdb.event_sig(m, v["ptr"]) for v in m["events"]},
             "scoring_methods": {k: {"name": c["name"], "ind_max": c["ind_max"], "rel_max": c["rel_max"]} for k, c in meetdb.SCORING.items()},

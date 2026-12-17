@@ -90,6 +90,7 @@ def startlist(m: dict, source: str = "MeetDeck", store=None) -> dict:
     return {
         "format": FORMAT, "version": 1, "source": source,
         "breaks": session_breaks(m),
+        "sessions": session_starts(m),
         "meet": {"name": meet.get("name", ""), "facility": meet.get("location", ""), "date": meet.get("start", ""),
                  "start": meet.get("start_time", "")},
         "teams": {(teams.get(t) or {}).get("abbr", ""): (teams.get(t) or {}).get("name", "")
@@ -98,6 +99,24 @@ def startlist(m: dict, source: str = "MeetDeck", store=None) -> dict:
         **({"state_src": {"name": "utahswimcoach.com", "season": store.data.get("season", ""), "as_of": store.data.get("fetched_at", "")}}
            if store and store.data else {}),
     }
+
+
+def session_starts(m: dict) -> list:
+    """When each session starts, by date: [{"date": "2026-12-18", "start": "15:00"}, ...]. The meet board stops a
+    looping slideshow on the TVs 5 minutes before. [] when the meet has no start date."""
+    import datetime as _dt
+    try:
+        d0 = _dt.date.fromisoformat(str((m.get("meet") or {}).get("start") or "")[:10])
+    except ValueError:
+        return []
+    out = []
+    for s in sorted(m.get("sessions") or [], key=lambda s: (s.get("day") or 1, s.get("start") or 0, s.get("no") or 0)):
+        secs = int(s.get("start") or 0)
+        if not s.get("items") or secs <= 0:
+            continue
+        out.append({"date": (d0 + _dt.timedelta(days=max(1, int(s.get("day") or 1)) - 1)).isoformat(),
+                    "start": "%02d:%02d" % (secs // 3600 % 24, secs // 60 % 60)})
+    return out
 
 
 def session_breaks(m: dict) -> list:

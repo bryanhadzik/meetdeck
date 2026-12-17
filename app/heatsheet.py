@@ -1,5 +1,5 @@
 """Heat sheet ("Meet Program") PDF laid out like Meet Manager's: letter page, three columns,
-each event kept together, every lane printed, relay swimmers two per line.
+events run on from column to column (split between heats), every lane printed, relay swimmers two per line.
 
 Positions are measured from a Meet Manager 8.0 heat sheet (points from the top of the page;
 text positions are the top of the line, converted to a baseline below)."""
@@ -255,12 +255,16 @@ class _Sheet:
             self.y = TOP
 
     def event(self, v, heats):
-        h = _height(v, heats, len(event_records(self.m, v)))
-        if self.y + h - GAP_AFTER > LAST_LANE and self.y > TOP:
+        """Events run straight on: one that doesn't fit the rest of the column fills it heat by heat and goes on in
+        the next column ("continued"). Only when not even its title and first heat fit does it start a new column."""
+        nrec = len(event_records(self.m, v))
+        if self.y + _height(v, heats, nrec) - GAP_AFTER <= LAST_LANE or not heats:
+            return self.draw_event(v, heats, 0, len(heats))
+        if self.y > TOP and self.y + _height(v, heats[:1], nrec) - GAP_AFTER > LAST_LANE:
             self.next_col()
-            if self.y + h - GAP_AFTER > LAST_LANE:
-                return self.event_split(v, heats)
-        self.draw_event(v, heats, 0, len(heats))
+            if self.y + _height(v, heats, nrec) - GAP_AFTER <= LAST_LANE:
+                return self.draw_event(v, heats, 0, len(heats))
+        self.event_split(v, heats)
 
     def event_split(self, v, heats):
         """An event taller than a column (many heats): break between heats, title repeated."""

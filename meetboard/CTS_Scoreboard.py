@@ -4243,7 +4243,7 @@ def route_screens_reload():
 # Settings > Screens > Videos: MP4s in DATA_DIR/screen_videos. "Play" in the Screens menu sends
 # 'screen_video' to every meet board page, which plays it full screen and goes back to the board.
 SCREEN_VIDEO_EXT = ('.mp4', '.m4v', '.webm', '.mov')
-SCREEN_VIDEO = {'playing': None}      # {file, id, at} while the boards play one
+SCREEN_VIDEO = {'playing': None, 'reports': {}}   # playing: {file, id, at}; reports: how each TV got on, by IP
 
 
 def _screen_video_folder():
@@ -4276,7 +4276,23 @@ def _screen_video_state():
     pl = SCREEN_VIDEO['playing']
     if pl and time.time() - pl['at'] > 3600:      # never stuck as "playing"
         SCREEN_VIDEO['playing'] = pl = None
-    return {'videos': _screen_videos(), 'playing': pl}
+    now = time.time()
+    reps = [r for r in SCREEN_VIDEO['reports'].values() if now - r['at'] < 3600]
+    return {'videos': _screen_videos(), 'playing': pl, 'reports': sorted(reps, key=lambda r: r['ip'])}
+
+
+_REPORT_KEYS = ('id', 'stage', 'hist', 't', 'dur', 'rs', 'ns', 'buf', 'vw', 'vh', 'muted', 'err', 'fully', 'ua', 'page')
+
+
+def _screen_video_report(d):
+    """A meet board saying how the last video went there (started, refused, stuck loading...), for the TV check."""
+    if not isinstance(d, dict):
+        return
+    r = {k: (str(d[k])[:300] if isinstance(d[k], str) else d[k]) for k in _REPORT_KEYS
+         if k in d and isinstance(d[k], (str, int, float, bool))}
+    r['ip'] = flask.request.remote_addr or '?'
+    r['at'] = time.time()
+    SCREEN_VIDEO['reports'][r['ip'] + ' ' + str(r.get('page', ''))[:60]] = r
 
 
 @app.route('/screen_video/file/<name>')
@@ -4305,6 +4321,9 @@ def route_api_screen_video():
             pl = SCREEN_VIDEO['playing']
             SCREEN_VIDEO['playing'] = None
             _socketio_emit('screen_video', {'stop': True, 'id': pl['id'] if pl else 0}, namespace='/scoreboard')
+        elif d.get('report'):
+            _screen_video_report(d['report'])
+            return flask.jsonify({'ok': True})
         elif d.get('ended') is not None:
             pl = SCREEN_VIDEO['playing']
             if pl and str(pl['id']) == str(d['ended']):

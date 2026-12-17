@@ -170,6 +170,32 @@ tr.relaybad td{background:rgba(248,81,73,.10)} tr.relaybad td:first-child{box-sh
 a{color:var(--accent)}a:visited{color:var(--accent)}mark{background:#ffe066;color:#111;border-radius:2px;padding:0 1px}
 body:not(.meetPanels) #scBox, body:not(.meetPanels) #mbBox, body:not(.meetPanels) #pubBox, body:not(.meetPanels) #timing, body:not(.meetPanels) #lastMin { display:none !important; }
 .lmEv{padding:2px 0}.lmEv a{font-size:12px;margin-left:6px}
+/* Relays tab: the relay cards from Set up meet > Changes at the table */
+.rlwrap{display:grid;grid-template-columns:minmax(220px,300px) 1fr;gap:14px;align-items:start}
+@media (max-width:820px){.rlwrap{grid-template-columns:1fr}}
+#rlSwimmers{position:sticky;top:8px;max-height:calc(100vh - 140px);overflow:auto;border:1px solid var(--line);border-radius:8px;background:var(--card)}
+#rlSwimmers table{width:100%;font-size:13px}
+#rlSwimmers tr.sw{cursor:grab}
+#rlSwimmers tr.sw:hover td{background:var(--sel)}
+#rlSwimmers .cnt{font:12px ui-monospace,monospace;white-space:nowrap;text-align:right}
+#rlSwimmers .cnt.over{color:var(--err);font-weight:700}
+#rlCards .rgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,400px),1fr));gap:10px}
+#rlCards .rc{border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:var(--card)}
+#rlCards .rc.bad{border-color:var(--err);box-shadow:0 0 0 1px var(--err)}
+#rlCards .rc.gone,#rlCards .rc.swum{opacity:.55}
+#rlCards .rc.flash{animation:rlflash 1.2s}
+@keyframes rlflash{0%{background:var(--sel)}100%{background:var(--card)}}
+#rlCards .rc h4{margin:0 0 6px;font-size:13.5px;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+#rlCards .leg{display:flex;align-items:center;gap:6px;margin:3px 0}
+#rlCards .leg[draggable=true]{cursor:grab}
+#rlCards .leg .grip{color:var(--muted);padding:0 2px;user-select:none;font-size:14px;line-height:1}
+#rlCards .leg .n{width:54px;font-size:12px;color:var(--muted)}
+#rlCards .leg select{flex:1;min-width:0}
+#rlCards .leg button{padding:2px 7px}
+#rlCards .leg.dragging{opacity:.35}
+#rlCards .leg.dropto{outline:2px dashed var(--accent);outline-offset:1px;border-radius:6px;background:var(--sel)}
+#rlCards .leg.dropto.swap{outline-color:var(--warn)}
+#rlCards .rc .why{font-size:12.5px;color:var(--err);margin-top:4px}
 </style>
 <script src="/static/ao.js"></script>
 <script src="/static/utah-rules.js"></script>
@@ -184,7 +210,7 @@ body:not(.meetPanels) #scBox, body:not(.meetPanels) #mbBox, body:not(.meetPanels
   <span class="muted" id="src" style="font-size:12.5px"></span>
   <span class="muted" id="verTag" style="font-size:11.5px;white-space:nowrap" title="MeetDeck version"></span>
   <span class="grow"></span>
-  <nav id="tabs" class="hidden"><button data-tab="events" class="on">Events</button><button data-tab="swimmers">Swimmers</button><button data-tab="scores">Scores</button>
+  <nav id="tabs" class="hidden"><button data-tab="events" class="on">Events</button><button data-tab="swimmers">Swimmers</button><button data-tab="relays" title="Put swimmers on relays: pick a team, drag swimmers onto legs">Relays</button><button data-tab="scores">Scores</button>
     <div class="menu" id="moreMenu"><button type="button" id="moreBtn">More &#9662;</button>
       <div class="pop hidden" id="morePop" style="min-width:170px;left:0;right:auto"><button data-tab="teams">Teams</button><button data-tab="rules">Rules</button><button data-tab="changes">Changes</button></div></div></nav>
   <a class="hidden" id="finishBtn" href="#" style="text-decoration:none;background:var(--accent);color:var(--accent-ink);border-radius:6px;padding:5px 11px;font-size:13px;white-space:nowrap" title="Send results: emails, files, Meet Manager backup">Finish the meet &rarr;</a>
@@ -364,6 +390,16 @@ body:not(.meetPanels) #scBox, body:not(.meetPanels) #mbBox, body:not(.meetPanels
       <div id="swList"></div>
     </section>
 
+    <section id="tab-relays" class="hidden">
+      <div class="row" style="margin-bottom:8px;gap:8px">
+        <label class="muted">Team <select id="rlTeam"></select></label>
+        <select id="rlFilter" title="Show only some relays"></select>
+        <input id="rlFind" placeholder="Find a swimmer" size="20" autocomplete="off">
+        <span class="muted" style="font-size:12.5px">Coaches can hand in relay swimmers up to the race. Drag a swimmer onto a leg, pick one in the list, or drag legs to change the order. Relays already swum can't change.</span>
+      </div>
+      <div class="rlwrap"><div id="rlSwimmers"></div><div id="rlCards"></div></div>
+    </section>
+
     <section id="tab-scores" class="hidden"><div id="scoreView"></div></section>
 
     <section id="tab-teams" class="hidden"><div id="teamList"></div></section>
@@ -414,6 +450,7 @@ const API = `/api/meets/${MID}/db`;
 let AUTO_BUILT = false;
 let S = null, M = null, EV = null, TAB = "events", EDIT_SW = null, RELAY_SW = null, TOL = 0.30;
 let MB = {url: "", auto: false, sig: null, timer: null, busy: false, pool: false};
+if (location.hash === "#relays") TAB = "relays";      // Set up meet's "Relays tab" link
 fetch("/api/settings").then(r => r.json()).then(st => { document.body.classList.toggle("dbgOn", !!st.debug_tools); if (st.time_tolerance) TOL = st.time_tolerance; MB.pool = !!st.pool_features; MB.url = MB.pool ? st.meetboard_url || "" : ""; MB.auto = !!st.meetboard_auto; mbShow(); }).catch(() => {});
 try { EV = +sessionStorage.getItem("db-ev-" + MID) || null; } catch (e) {}
 
@@ -895,9 +932,10 @@ function render() {
   $("#moreBtn").innerHTML = ({teams: "Teams", meet: "Meet info", rules: "Rules", changes: "Changes"}[TAB] || "More") + " &#9662;";
   $("#morePop").classList.add("hidden");
   document.body.classList.toggle("meetPanels", TAB === "events" || TAB === "swimmers");   // board / phone / console panels
-  ["events", "swimmers", "scores", "scans", "teams", "meet", "rules", "changes"].forEach(t => $("#tab-" + t).classList.toggle("hidden", t !== TAB));
+  ["events", "swimmers", "relays", "scores", "scans", "teams", "meet", "rules", "changes"].forEach(t => $("#tab-" + t).classList.toggle("hidden", t !== TAB));
   if (TAB === "events") renderEvents();
   if (TAB === "swimmers") renderSwimmers();
+  if (TAB === "relays") renderRelays();
   if (TAB === "teams") renderTeams();
   if (TAB === "meet") { const a = document.getElementById("miLink"); if (a) a.href = "/#meet/" + MID; }
   if (TAB === "rules") setTimeout(() => $("#rq").focus(), 0);
@@ -1943,6 +1981,164 @@ $("#addSwBtn").onclick = () => {
     box.classList.add("hidden");
   };
 };
+
+// ---------------- relays: the relay cards from Set up meet > Changes at the table, in the meet database ----------------
+// Relays only: a coach may declare or change relay swimmers up to the race (individual events are done for once the
+// meet is under way). Every change goes through change("legs") like the Legs button on an event.
+let RL = {team: null, filter: "", flash: null};
+try { RL.team = +sessionStorage.getItem("db-rlteam-" + MID) || null; } catch (e) {}
+const RL_MEDLEY = ["Back", "Breast", "Fly", "Free"];
+const rlWomen = g => ["F", "W", "G"].includes(g);
+const rlEvG = v => { const g = (v && (v.gender || v.sex)) || ""; return g === "X" ? "X" : rlWomen(g) ? "F" : "M"; };
+const rlAthG = a => rlWomen(a.sex) ? "F" : "M";
+const rlLegs = e => [0, 1, 2, 3].map(i => e.legs[i] || null);
+const rlSwum = e => !!(e.time || e.place || (e.stat || "").trim());
+function rlCounts(no) {
+  const live = M.entries.filter(e => !e.scr && ((e.kind === "I" && e.ath === no) || (e.kind === "R" && rlLegs(e).includes(no))));
+  const ind = live.filter(e => e.kind === "I").length, r = S.rules || {max_individual: 2, max_total: 4};
+  return {ind, tot: live.length, over: ind > r.max_individual || live.length > r.max_total};
+}
+function rlProblems(e) {
+  if (e.scr || rlSwum(e)) return [];
+  const legs = rlLegs(e), v = evOf(e.event), g = rlEvG(v), out = [];
+  const open = legs.map((x, i) => x ? 0 : i + 1).filter(Boolean);
+  if (open.length === 4) return [];          // nobody declared yet: normal until the coach hands in the slip
+  if (open.length) out.push(`leg ${open.join(", ")} open`);
+  legs.forEach((x, i) => {
+    if (!x) return;
+    const a = M.athletes[x];
+    if (legs.indexOf(x) !== i) out.push(`${athName(x)} is on two legs`);
+    else if (!a) out.push(`leg ${i + 1}: swimmer not in the meet`);
+    else {
+      if (a.team !== e.team) out.push(`${athName(x)} swims for ${teamAbbr(a.team)}`);
+      if (g !== "X" && rlAthG(a) !== g) out.push(`${athName(x)} is in a ${g === "F" ? "women's" : "men's"} relay`);
+      const c = rlCounts(x), r = S.rules || {max_individual: 2, max_total: 4};
+      if (c.over) out.push(`${athName(x)} is in ${c.tot} events (${c.ind} individual; limit ${r.max_individual} / ${r.max_total})`);
+    }
+  });
+  relayIssues(e).filter(x => x.ath).forEach(x => out.push(x.msg));     // scratched from all their individual events
+  return [...new Set(out)];
+}
+function renderRelays() {
+  const teams = Object.values(M.teams).filter(t => M.entries.some(e => e.kind === "R" && e.team === t.no)).sort((a, b) => (a.name || a.abbr).localeCompare(b.name || b.abbr));
+  if (!teams.length) { $("#rlSwimmers").innerHTML = ""; $("#rlCards").innerHTML = `<div class="muted">No relays in this meet.</div>`; return; }
+  if (!teams.some(t => t.no === RL.team)) RL.team = teams[0].no;
+  const bad = t => M.entries.filter(e => e.kind === "R" && e.team === t.no && rlProblems(e).length).length;
+  const ts = $("#rlTeam"), to = teams.map(t => { const n = bad(t); return `<option value="${t.no}">${esc(t.name || t.abbr)} (${esc(t.abbr)})${n ? ` · ${n} to fix` : ""}</option>`; }).join("");
+  if (ts.dataset.o !== to) { ts.innerHTML = to; ts.dataset.o = to; }
+  ts.value = RL.team;
+  const all = M.entries.filter(e => e.kind === "R" && e.team === RL.team)
+    .sort((a, b) => ((evOf(a.event)?.order || [0, 0])[0] - (evOf(b.event)?.order || [0, 0])[0]) || ((evOf(a.event)?.no || 0) - (evOf(b.event)?.no || 0)) || (a.ltr || "").localeCompare(b.ltr || ""));
+  const evs = [...new Map(all.map(e => [e.event, evOf(e.event)])).values()].filter(Boolean);
+  const fs = $("#rlFilter"), fo = `<option value="">All relays (${all.length})</option><option value="todo">Not swum yet</option><option value="bad">To fix (open legs, problems)</option><option value="none">Swimmers not declared</option><option value="g:F">Women</option><option value="g:M">Men</option>` +
+    evs.map(v => `<option value="e:${v.ptr}">#${v.no}${esc(v.ltr || "")} ${esc(v.label)}</option>`).join("");
+  if (fs.dataset.o !== fo) { fs.innerHTML = fo; fs.dataset.o = fo; }
+  fs.value = RL.filter; if (fs.value !== RL.filter) { RL.filter = ""; fs.value = ""; }
+  const f = RL.filter;
+  const rels = all.filter(e => !f || (f === "todo" ? !e.scr && !rlSwum(e) : f === "bad" ? rlProblems(e).length > 0 : f === "none" ? !e.scr && !rlSwum(e) && rlLegs(e).every(x => !x) : f.startsWith("g:") ? rlEvG(evOf(e.event)) === f.slice(2) : f.startsWith("e:") ? e.event === +f.slice(2) : true));
+  // the team's swimmers: drag one onto a leg
+  const q = $("#rlFind").value.trim().toLowerCase();
+  const sws = Object.values(M.athletes).filter(a => a.team === RL.team && (!q || `${a.first} ${a.last} ${a.pref}`.toLowerCase().includes(q)))
+    .sort((a, b) => rlAthG(a).localeCompare(rlAthG(b)) || a.last.localeCompare(b.last) || a.first.localeCompare(b.first));
+  const r = S.rules || {max_individual: 2, max_total: 4};
+  $("#rlSwimmers").innerHTML = `<table><tr><th>Swimmer</th><th></th><th class="cnt" title="individual / total events (limits ${r.max_individual} / ${r.max_total})">Ind / tot</th></tr>` + sws.map(a => {
+    const c = rlCounts(a.no);
+    return `<tr class="sw" draggable="true" data-rlsw="${a.no}" title="Drag onto a relay leg"><td>${esc(a.last)}, ${esc(a.pref || a.first)}</td><td class="muted" style="font-size:12px">${esc(rlAthG(a))}</td><td class="cnt ${c.over ? "over" : ""}">${c.ind} / ${c.tot}</td></tr>`;
+  }).join("") + `</table>` + (sws.length ? "" : `<div class="muted" style="padding:8px">No swimmers match.</div>`);
+  const pool = Object.values(M.athletes).filter(a => a.team === RL.team).sort((a, b) => a.last.localeCompare(b.last) || a.first.localeCompare(b.first));
+  $("#rlCards").innerHTML = !rels.length ? `<div class="muted">${all.length ? "No relays match the filter." : "No relays for this team."}</div>` : `<div class="rgrid">` + rels.map(e => {
+    const v = evOf(e.event), g = rlEvG(v), medley = (v?.stroke === "E") || /Medley/.test(v?.label || ""), legs = rlLegs(e);
+    const swum = rlSwum(e), fixed = swum || e.scr || S.locked, why = rlProblems(e);
+    const opts = pool.filter(a => g === "X" || rlAthG(a) === g);
+    const legRow = (k, i) => {
+      const o = opts.map(a => { const c = rlCounts(a.no); return `<option value="${a.no}" ${a.no === k ? "selected" : ""}>${esc(a.last)}, ${esc(a.pref || a.first)} (${c.ind}/${c.tot})</option>`; }).join("");
+      const extra = k && !opts.find(a => a.no === k) ? `<option value="${k}" selected>${esc(athName(k))} (other team/gender)</option>` : "";
+      return `<div class="leg" ${fixed ? "" : `draggable="true"`} data-rlleg="${esc(e.key)}|${i}"><span class="grip">${fixed ? "" : "&#10303;"}</span><span class="n">${medley ? RL_MEDLEY[i] : "Leg " + (i + 1)}</span>
+        <select data-rlsel="${esc(e.key)}" data-i="${i}" ${fixed ? "disabled" : ""}><option value="">&mdash; open &mdash;</option>${extra}${o}</select>
+        <button class="ghost small" data-rlup="${esc(e.key)}" data-i="${i}" ${i && !fixed ? "" : "disabled"} title="Swim earlier">&#9650;</button><button class="ghost small" data-rldn="${esc(e.key)}" data-i="${i}" ${i < 3 && !fixed ? "" : "disabled"} title="Swim later">&#9660;</button></div>`;
+    };
+    const where = e.heat ? `heat ${e.heat}${e.lane ? " lane " + e.lane : ""}` : "no heat yet";
+    return `<div class="rc${why.length ? " bad" : ""}${e.scr ? " gone" : ""}${swum ? " swum" : ""}${RL.flash === e.key ? " flash" : ""}">
+      <h4>#${v?.no ?? ""}${esc(v?.ltr || "")} ${esc(v?.label || "")} &middot; ${esc(e.ltr)} <span class="muted" style="font-weight:400">${esc(where)}</span><span class="grow"></span>
+        ${e.scr ? `<span class="muted" style="font-weight:400">scratched</span>` : swum ? `<span class="muted" style="font-weight:400">swum</span>` : `<a href="#" data-goev="${e.event}" style="font-weight:400;font-size:12.5px">open event</a>`}</h4>
+      ${legs.map(legRow).join("")}${why.map(x => `<div class="why">${esc(x)}</div>`).join("")}${!fixed && legs.every(x => !x) ? `<div class="muted" style="font-size:12.5px;margin-top:4px">Swimmers not declared yet</div>` : ""}</div>`;
+  }).join("") + `</div>`;
+  RL.flash = null;
+}
+function rlSave(e, legs) {
+  if (legs.filter(Boolean).length !== new Set(legs.filter(Boolean)).size) return toast("That swimmer is already on this relay");
+  RL.flash = e.key;
+  change("legs", {key: e.key, legs: legs.map(x => x || null)});
+}
+$("#rlTeam").onchange = ev => { RL.team = +ev.target.value; try { sessionStorage.setItem("db-rlteam-" + MID, RL.team); } catch (e) {} $("#rlFind").value = ""; renderRelays(); };
+$("#rlFilter").onchange = ev => { RL.filter = ev.target.value; renderRelays(); };
+$("#rlFind").oninput = renderRelays;
+document.addEventListener("change", ev => {
+  const t = ev.target; if (!t.dataset || t.dataset.rlsel === undefined) return;
+  const e = M.entries.find(x => x.key === +t.dataset.rlsel || String(x.key) === t.dataset.rlsel); if (!e) return;
+  const legs = rlLegs(e); legs[+t.dataset.i] = t.value ? +t.value : null;
+  rlSave(e, legs);
+});
+document.addEventListener("click", ev => {
+  const b = ev.target.closest && ev.target.closest("#rlCards [data-rlup],#rlCards [data-rldn]"); if (!b) return;
+  const k = b.dataset.rlup || b.dataset.rldn, e = M.entries.find(x => String(x.key) === k); if (!e) return;
+  const legs = rlLegs(e), i = +b.dataset.i, j = b.dataset.rlup ? i - 1 : i + 1;
+  [legs[i], legs[j]] = [legs[j], legs[i]];
+  rlSave(e, legs);
+});
+// drag and drop: swimmer row -> leg puts them on it (if already on this relay, the two swap); leg -> leg on the same
+// relay moves it to that spot; leg -> another relay swaps the two swimmers
+let RLDRAG = null;
+document.addEventListener("dragstart", ev => {
+  const leg = ev.target.closest && ev.target.closest("#rlCards [data-rlleg][draggable]");
+  const sw = ev.target.closest && ev.target.closest("#rlSwimmers tr[data-rlsw]");
+  if (leg) { const [k, i] = leg.dataset.rlleg.split("|"); RLDRAG = {kind: "leg", key: k, i: +i}; leg.classList.add("dragging"); }
+  else if (sw) RLDRAG = {kind: "sw", ath: +sw.dataset.rlsw};
+  else return;
+  ev.dataTransfer.effectAllowed = "move";
+  try { ev.dataTransfer.setData("text/plain", JSON.stringify(RLDRAG)); } catch (e) {}
+});
+document.addEventListener("dragend", () => { RLDRAG = null; document.querySelectorAll("#rlCards .dragging,#rlCards .dropto").forEach(x => x.classList.remove("dragging", "dropto", "swap")); });
+document.addEventListener("dragover", ev => {
+  const leg = RLDRAG && ev.target.closest && ev.target.closest("#rlCards [data-rlleg][draggable]");
+  if (!leg) return;
+  ev.preventDefault(); ev.dataTransfer.dropEffect = "move";
+  document.querySelectorAll("#rlCards .dropto").forEach(x => x !== leg && x.classList.remove("dropto", "swap"));
+  leg.classList.add("dropto");
+  leg.classList.toggle("swap", RLDRAG.kind === "leg" && leg.dataset.rlleg.split("|")[0] !== RLDRAG.key);
+});
+document.addEventListener("dragleave", ev => { const leg = ev.target.closest && ev.target.closest("#rlCards [data-rlleg]"); if (leg && !leg.contains(ev.relatedTarget)) leg.classList.remove("dropto", "swap"); });
+document.addEventListener("drop", ev => {
+  const leg = RLDRAG && ev.target.closest && ev.target.closest("#rlCards [data-rlleg][draggable]");
+  if (!leg) return;
+  ev.preventDefault();
+  const drag = RLDRAG; RLDRAG = null;
+  const [tk, ti] = leg.dataset.rlleg.split("|"), j = +ti;
+  const dst = M.entries.find(e => String(e.key) === tk); if (!dst) return;
+  const dl = rlLegs(dst);
+  if (drag.kind === "sw") {
+    const a = M.athletes[drag.ath], g = rlEvG(evOf(dst.event));
+    if (a && g !== "X" && rlAthG(a) !== g) return toast(`${athName(drag.ath)} can't swim a ${g === "F" ? "women's" : "men's"} relay`);
+    const was = dl.indexOf(drag.ath);
+    if (was === j) return;
+    if (was >= 0) dl[was] = dl[j];
+    dl[j] = drag.ath;
+    return rlSave(dst, dl);
+  }
+  if (drag.key === tk) {                       // same relay: move to the new spot
+    if (drag.i === j) return;
+    const [k] = dl.splice(drag.i, 1); dl.splice(j, 0, k);
+    return rlSave(dst, dl);
+  }
+  const src = M.entries.find(e => String(e.key) === drag.key); if (!src) return;   // another relay: swap the two swimmers
+  const sl = rlLegs(src), a = sl[drag.i], b = dl[j];
+  if (a && dl.includes(a) && dl.indexOf(a) !== j) return toast(`${athName(a)} is already on that relay`);
+  if (b && sl.includes(b) && sl.indexOf(b) !== drag.i) return toast(`${athName(b)} is already on that relay`);
+  sl[drag.i] = b || null; dl[j] = a || null;
+  RL.flash = dst.key;
+  change("legs", {key: src.key, legs: sl});
+  change("legs", {key: dst.key, legs: dl});
+});
 
 // ---------------- teams / changes ----------------
 function renderTeams() {

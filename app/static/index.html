@@ -58,6 +58,7 @@ th{color:var(--muted);font-weight:600}
 .issue{border-radius:8px;padding:10px 12px;margin-bottom:8px}
 .issue.error{background:var(--err-bg);color:var(--err)}
 .issue.warn{background:var(--warn-bg);color:var(--warn)}
+.issue.acked{background:var(--bg);color:var(--muted);border:1px dashed var(--line);padding:6px 12px;font-size:13px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .issue .ents{margin-top:6px;display:flex;flex-direction:column;gap:4px;color:var(--ink)}
 .ent{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .okbox{background:var(--ok-bg);color:var(--ok);border-radius:8px;padding:10px 12px}
@@ -886,7 +887,7 @@ const RESULTS_TO = "utahtop50@yahoo.com";
 const OPS = [
   {id: "entries", ao: "entries", t: "Entries in and rule check clean", go: "meets",
    st: (o, M) => { if (!M.files.length && o.has_db) return [1, "Opened from a Meet Manager file"];
-     const e = M.issues.filter(i => i.level === "error").length;
+     const e = M.issues.filter(i => i.level === "error" && !i.acked).length;
      return !M.files.length ? [0, "No entry files yet"] : e ? [-1, `${e} rule-check problem${e > 1 ? "s" : ""} to fix`] : [1, `${M.files.length} entry file${M.files.length > 1 ? "s" : ""}, rule check clean`]; }},
   {id: "db", ao: "seeding", t: "Meet database built and seeded", db: true,
    st: o => !o.has_db ? [0, "No meet database yet"] : o.unseeded ? [-1, `${o.unseeded} entr${o.unseeded > 1 ? "ies have" : "y has"} no heat or lane`] : [1, `${o.entries} entries seeded${o.created ? " · built " + o.created : ""}`]},
@@ -1395,7 +1396,10 @@ $("#seedResetAll").onclick = async () => { if (!confirm("Undo every hand move an
 const swName = k => { const s = M.swimmers[k]; return s ? `${s.first} ${s.last}` : k; };
 // entry problems grouped by team (errors first inside each team); problems that aren't one team's go under "Whole meet"
 function issuesByTeam(byId) {
-  const one = i => `<div class="issue ${i.level}"><b>${esc(i.msg)}</b>${i.rule ? `<div class="muted" style="font-size:12px">Rule: ${esc(i.rule)}</div>` : ""}
+  const one = i => i.acked ? `<div class="issue acked"><span>&#10003; <b>Accepted as is:</b> ${esc(i.msg)}</span>
+      <span class="muted" style="font-size:12px">${esc(i.acked)}</span> <button class="ghost small" data-ackoff="${esc(i.msg)}" title="Count it as a problem again">Undo</button></div>` :
+    `<div class="issue ${i.level}"><div class="row" style="gap:8px;align-items:flex-start"><b style="flex:1">${esc(i.msg)}</b>
+      <button class="ghost small" data-ackon="${esc(i.msg)}" title="Entries only have to be right when the race starts (e.g. the coach will hand in a relay change at the meet). Keeps it listed here, but it no longer counts as a problem.">Accept as is</button></div>${i.rule ? `<div class="muted" style="font-size:12px">Rule: ${esc(i.rule)}</div>` : ""}
       <div class="ents">${i.entries.map(id => byId[id]).filter(Boolean).map(e => `<div class="ent"><span>${esc(entLabel(e))}${e.kind === "relay" ? " — " + esc(e.swimmers.map(swName).join(", ")) : ""}</span>
       <button class="small" data-${e.added ? "rmadd" : "rm"}="${esc(e.id)}">Remove entry</button></div>`).join("")}</div></div>`;
   const teamOf = i => (i.teams && i.teams.length === 1 ? i.teams[0] : null) || (() => { const t = [...new Set(i.entries.map(id => byId[id]?.team).filter(Boolean))]; return t.length === 1 ? t[0] : ""; })();
@@ -1403,10 +1407,11 @@ function issuesByTeam(byId) {
   M.issues.forEach(i => { const t = teamOf(i); if (!groups.has(t)) groups.set(t, []); groups.get(t).push(i); });
   const name = t => t ? ((M.teams[t] && M.teams[t].name) || t) : "Whole meet";
   return [...groups.entries()].sort((a, b) => (a[0] === "") - (b[0] === "") || name(a[0]).localeCompare(name(b[0]))).map(([t, list]) => {
-    list.sort((a, b) => (a.level !== "error") - (b.level !== "error"));
-    const ne = list.filter(i => i.level === "error").length, nw = list.length - ne;
+    list.sort((a, b) => !!a.acked - !!b.acked || (a.level !== "error") - (b.level !== "error"));
+    const live = list.filter(i => !i.acked), na = list.length - live.length;
+    const ne = live.filter(i => i.level === "error").length, nw = live.length - ne;
     return `<details open style="margin-bottom:10px"><summary style="font-weight:700;font-size:15px;cursor:pointer;padding:4px 0">${esc(name(t))}
-      <span class="muted" style="font-weight:400;font-size:13px">&middot; ${ne ? `<span style="color:var(--err)">${ne} error${ne > 1 ? "s" : ""}</span>` : ""}${ne && nw ? ", " : ""}${nw ? `${nw} warning${nw > 1 ? "s" : ""}` : ""}</span></summary>
+      <span class="muted" style="font-weight:400;font-size:13px">&middot; ${ne ? `<span style="color:var(--err)">${ne} error${ne > 1 ? "s" : ""}</span>` : ""}${ne && nw ? ", " : ""}${nw ? `${nw} warning${nw > 1 ? "s" : ""}` : ""}${(ne || nw) && na ? ", " : ""}${na ? `${na} accepted as is` : ""}</span></summary>
       ${list.map(one).join("")}</details>`;
   }).join("");
 }
@@ -1602,13 +1607,13 @@ function render() {
     `<table><tr><th>Team</th><th>Swimmers</th><th>Individual</th><th>Relays</th><th>Status</th><th>From</th></tr>` +
     M.team_status.map(t => `<tr><td><b>${esc(t.name)}</b> <span class="muted">(${esc(t.code)})</span></td>
       <td>${t.girls} G · ${t.boys} B</td><td>${t.individual}</td><td>${t.relays}</td>
-      <td>${t.errors ? `<span class="badge no" style="background:var(--err-bg);color:var(--err)">${t.errors} problem${t.errors > 1 ? "s" : ""}</span> ` : ""}${t.warnings ? `<span class="badge no">${t.warnings} warning${t.warnings > 1 ? "s" : ""}</span> ` : ""}${!t.errors && !t.warnings ? `<span class="badge ok">OK</span>` : ""}${t.removed ? ` <span class="muted" style="font-size:12px">${t.removed} removed</span>` : ""}${t.parse_warnings ? ` <span class="muted" style="font-size:12px">${t.parse_warnings} reading note(s)</span>` : ""}</td>
+      <td>${t.errors ? `<span class="badge no" style="background:var(--err-bg);color:var(--err)">${t.errors} problem${t.errors > 1 ? "s" : ""}</span> ` : ""}${t.warnings ? `<span class="badge no">${t.warnings} warning${t.warnings > 1 ? "s" : ""}</span> ` : ""}${!t.errors && !t.warnings ? `<span class="badge ok">OK</span>` : ""}${t.accepted ? ` <span class="muted" style="font-size:12px" title="Rule-check problems accepted as is">${t.accepted} accepted as is</span>` : ""}${t.removed ? ` <span class="muted" style="font-size:12px">${t.removed} removed</span>` : ""}${t.parse_warnings ? ` <span class="muted" style="font-size:12px">${t.parse_warnings} reading note(s)</span>` : ""}</td>
       <td style="font-size:13px">${esc(t.kind_label)}<div class="muted" style="font-size:12px">${esc(t.received)}</div></td></tr>`).join("") +
     missing.map(x => `<tr><td><b>${esc(x.name)}</b></td><td colspan="4"><span class="badge no">Not received yet</span></td><td></td></tr>`).join("") + `</table>`;
   if (document.activeElement !== $("#expectTeams")) $("#expectTeams").value = M.expected_teams.map(x => x.name).join(", ");
   $("#rInd").value = M.rules.max_individual; $("#rTot").value = M.rules.max_total; $("#rCap").value = M.rules.team_cap_per_event; $("#rType").value = M.rules.meet_type || "regular"; $("#rCap").disabled = M.rules.meet_type === "exhibition";
   const byId = Object.fromEntries(M.entries.map(e => [e.id, e]));
-  const errs = M.issues.filter(i => i.level === "error").length;
+  const errs = M.issues.filter(i => i.level === "error" && !i.acked).length;
   $("#issues").innerHTML = !M.entries.length ? `<div class="muted">Upload entries to check them.</div>` :
     M.issues.length ? issuesByTeam(byId)
     : `<div class="okbox">All ${M.entries.filter(e => !e.removed).length} entries pass the rules.</div>`;
@@ -1765,7 +1770,7 @@ const TBTIP = {
   pullPre: "Before the meet starts: drops every event they're entered in and takes them off their relays (those legs need a new swimmer).",
 };
 const LEG_MEDLEY = ["Back", "Breast", "Fly", "Free"];
-const tbIssues = () => TD().issues.filter(i => i.teams.includes(TB.team) || i.entries.some(id => TD().entries.find(e => e.id === id && e.team === TB.team)));
+const tbIssues = () => TD().issues.filter(i => !i.acked).filter(i => i.teams.includes(TB.team) || i.entries.some(id => TD().entries.find(e => e.id === id && e.team === TB.team)));
 const swEntries = key => TD().entries.filter(e => e.kind === "ind" ? e.swimmers.includes(key) : Object.values(e.legs || {}).includes(key));
 function swCounts(key) {
   const act = swEntries(key).filter(e => !e.removed);
@@ -1821,7 +1826,7 @@ function renderTable() {
   if (locked) { $("#tbDbNote").innerHTML = `<div class="issue warn" style="font-size:13.5px;margin-bottom:8px"><b>The meet has started &mdash; changes at the table are closed.</b>
       From here on NFHS rules apply. Open <a href="/db?meet=${M.id}">Run the meet</a> and use
       <b data-tip="${TBTIP.dfs}" style="text-decoration:underline dotted">DFS</b> to take a swimmer out of one event, or
-      <b data-tip="${TBTIP.pull}" style="text-decoration:underline dotted">Pull from meet</b> to scratch them from the rest of the meet. Relay swimmers are changed there too.</div>`; }
+      <b data-tip="${TBTIP.pull}" style="text-decoration:underline dotted">Pull from meet</b> to scratch them from the rest of the meet. Relay swimmers are changed on its <a href="/db?meet=${M.id}#relays">Relays</a> tab.</div>`; }
   else $("#tbDbNote").innerHTML = M.has_db ? `<div class="okbox" style="font-size:13px;margin-bottom:8px">Changes here go straight into the meet database${(M.files || []).length ? "" : " (opened from Meet Manager)"}. Every change is logged &mdash; <button class="ghost small" data-tbundo="1">Undo last change</button> (full list in <a href="/db?meet=${M.id}">Run the meet</a> &rarr; Changes). A swimmer or relay added here has no heat yet &mdash; place them in Seeding below or in Run the meet.${(M.files || []).length ? ` Changes to the entries above (new files, removed entries, relay swimmers) are brought in automatically.` : ""}</div>` +
     (TB.note ? `<div class="okbox" style="font-size:13px;margin-bottom:8px;background:var(--ok-bg, #e6f5ec)"><b>${esc(TB.note)}.</b> New entries have no heat yet.</div>` : "") : "";
   if (locked) $("#tbDone").innerHTML = ""; else { const done = M.changes_done || {}, codes2 = codes;
@@ -1839,7 +1844,7 @@ function renderTable() {
       return `<li><a href="#" ${go}>${esc(i.msg)}</a></li>`;
     }).join("") + `</ul></div>`;
   const badSw = new Set(probs.map(i => i.swimmer).filter(Boolean));
-  TD().issues.forEach(i => { if (!i.swimmer && /same swimmer on two legs/.test(i.msg)) i.entries.forEach(id => { const e = TD().entries.find(x => x.id === id); if (e) relayLegs(e).forEach(k => { if (k && relayLegs(e).filter(x => x === k).length > 1) badSw.add(k); }); }); });
+  TD().issues.forEach(i => { if (!i.acked && !i.swimmer && /same swimmer on two legs/.test(i.msg)) i.entries.forEach(id => { const e = TD().entries.find(x => x.id === id); if (e) relayLegs(e).forEach(k => { if (k && relayLegs(e).filter(x => x === k).length > 1) badSw.add(k); }); }); });
   // swimmers
   const q = $("#tbFind").value.trim().toLowerCase();
   const sws = Object.values(TD().swimmers).filter(s => s.team === TB.team && (!q || `${s.first} ${s.last} ${s.pref}`.toLowerCase().includes(q)))
@@ -1882,7 +1887,7 @@ function renderTable() {
     `<option value="bad">With a problem</option><option value="open">With an empty leg</option>` +
     evs2.map(([no, name]) => `<option value="e:${esc(no)}">#${esc(no)} ${esc(name)}</option>`).join("");
   if (rf.dataset.k !== fopts) { rf.innerHTML = fopts; rf.dataset.k = fopts; rf.value = TB.relf || ""; if (rf.value !== (TB.relf || "")) TB.relf = ""; }
-  const relBad = e => TD().issues.some(i => i.entries.includes(e.id));
+  const relBad = e => TD().issues.some(i => !i.acked && i.entries.includes(e.id));
   const rels = allRels.filter(e => { const f = TB.relf || ""; if (!f) return true;
     if (f.startsWith("g:")) return gNorm(e.gender) === f.slice(2);
     if (f.startsWith("e:")) return String(e.event_no) === f.slice(2);
@@ -1891,7 +1896,7 @@ function renderTable() {
     return true; });
   const teamSw = Object.values(TD().swimmers).filter(s => s.team === TB.team).sort((a, b) => a.last.localeCompare(b.last) || a.first.localeCompare(b.first));
   $("#tbRelays").innerHTML = !rels.length ? `<div class="muted">${allRels.length ? "No relays match the filter." : "No relays for this team."}</div>` : `<div class="rgrid">` + rels.map(e => {
-    const legs = relayLegs(e), why = TD().issues.filter(i => i.entries.includes(e.id) && (!i.swimmer || legs.includes(i.swimmer)));
+    const legs = relayLegs(e), why = TD().issues.filter(i => !i.acked && i.entries.includes(e.id) && (!i.swimmer || legs.includes(i.swimmer)));
     const g = gNorm(e.gender), medley = /Medley/.test(e.event);
     const pool = teamSw.filter(s => !s.gender || g === "X" || s.gender === g);
     const legRow = (k, i) => {
@@ -2065,6 +2070,12 @@ document.addEventListener("click", async ev => {
   else if (t.dataset.addgo) { ev.preventDefault(); doAdd(t.dataset.addgo); }
   else if (t.dataset.addcancel) { ev.preventDefault(); document.querySelectorAll(".addslot").forEach(x => x.innerHTML = ""); }
   else if (t.dataset.rmadd) { ev.preventDefault(); M = await api(`/api/meets/${M.id}/entries/${encodeURIComponent(t.dataset.rmadd)}`, {method: "DELETE"}); render(); }
+  else if (t.dataset.ackon !== undefined || t.dataset.ackoff !== undefined) {     // rule check: accept a problem as is, or undo
+    ev.preventDefault();
+    const on = t.dataset.ackon !== undefined;
+    try { M = await api(`/api/meets/${M.id}/issue-ack`, J("POST", {msg: on ? t.dataset.ackon : t.dataset.ackoff, on})); render(); if (M.has_db) tvLoad(); }
+    catch (x) { alert(x.message); }
+  }
   else if (t.dataset.rm) { ev.preventDefault(); toggle(t.dataset.rm, true); }
   else if (t.dataset.rs) { ev.preventDefault(); toggle(t.dataset.rs, false); }
   else if (t.dataset.delfile) { await api(`/api/meets/${M.id}/files/${encodeURIComponent(t.dataset.delfile)}`, {method: "DELETE"}); open(M.id); }

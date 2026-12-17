@@ -131,6 +131,8 @@ td select.hl{width:52px}
 .legs{font-size:12px;color:var(--muted)}
 tr.relaybad td{background:rgba(248,81,73,.10)} tr.relaybad td:first-child{box-shadow:inset 3px 0 0 var(--err)}
 .relaybad{font-size:12px;color:var(--err);font-weight:600;margin-top:2px}
+tr.relaywarn td{background:rgba(212,160,23,.10)} tr.relaywarn td:first-child{box-shadow:inset 3px 0 0 var(--warn)}
+.relaywarn{font-size:12px;color:var(--warn);font-weight:600;margin-top:2px}
 .scr td{opacity:.5;text-decoration:line-through}
 .scr td.act{opacity:1;text-decoration:none}
 .badge{display:inline-block;font-size:11px;border-radius:9px;padding:0 6px;background:var(--bg);border:1px solid var(--line)}
@@ -195,7 +197,8 @@ body:not(.meetPanels) #scBox, body:not(.meetPanels) #mbBox, body:not(.meetPanels
 #rlCards .leg.dragging{opacity:.35}
 #rlCards .leg.dropto{outline:2px dashed var(--accent);outline-offset:1px;border-radius:6px;background:var(--sel)}
 #rlCards .leg.dropto.swap{outline-color:var(--warn)}
-#rlCards .rc .why{font-size:12.5px;color:var(--err);margin-top:4px}
+#rlCards .rc .why{font-size:12.5px;color:var(--err);margin-top:4px} #rlCards .rc .why.w{color:var(--warn)}
+#rlCards .rc.warn{border-color:var(--warn)}
 </style>
 <script src="/static/ao.js"></script>
 <script src="/static/utah-rules.js"></script>
@@ -1379,8 +1382,8 @@ function eventState(v) {
   const unseeded = evEntries(v.ptr).filter(e => !e.scr && (!e.heat || !e.lane)).length;
   const label = status === "none" && unseeded ? (heats.length ? `${unseeded} not in a heat` : "Not seeded")
     : {scored: "Scored", stale: "Rescore", timed: "Timed", prog: `${doneHeats} of ${heats.length} heat${heats.length > 1 ? "s" : ""}`, none: "Not started"}[status];
-  const bad = evEntries(v.ptr).filter(e => relayIssues(e).length).length;
-  return {heats, doneHeats, status: status === "none" && unseeded ? "unseeded" : status, label, dq, ns, placed, pts, entered: act.length + unseeded, bad, unseeded};
+  const bad = evEntries(v.ptr).filter(e => relayIssues(e).some(b => !b.warn)).length, rwarn = evEntries(v.ptr).filter(e => relayIssues(e).length).length - bad;
+  return {heats, doneHeats, status: status === "none" && unseeded ? "unseeded" : status, label, dq, ns, placed, pts, entered: act.length + unseeded, bad, rwarn, unseeded};
 }
 function renderEvents() {
   if (!EV || !evOf(EV)) EV = M.events[0]?.ptr;
@@ -1392,7 +1395,7 @@ function renderEvents() {
       <span><span class="pill none">${tally("none")}</span> not started</span>${tally("unseeded") ? `<span><span class="pill unseeded">${tally("unseeded")}</span> not seeded</span>` : ""}${tally("stale") ? `<span><span class="pill stale">${tally("stale")}</span> changed since scoring</span>` : ""}</div>` +
     M.events.map((v, i) => {
       const st = states[i];
-      const extra = [SC_EV[v.no] ? `<b style="color:var(--warn)" title="Referee sheet: DQs or finish order to check">&#128196; ${SC_EV[v.no]}</b>` : "", st.bad ? `<b style="color:var(--err)" title="A relay has a scratched swimmer or an open leg">&#9888; relay</b>` : "", st.dq ? `${st.dq} DQ` : "", st.ns ? `${st.ns} NS` : ""].filter(Boolean).join(" · ");
+      const extra = [SC_EV[v.no] ? `<b style="color:var(--warn)" title="Referee sheet: DQs or finish order to check">&#128196; ${SC_EV[v.no]}</b>` : "", st.bad ? `<b style="color:var(--err)" title="A relay has a scratched swimmer">&#9888; relay</b>` : st.rwarn ? `<b style="color:var(--warn)" title="A relay has an open leg - fine until the race">&#9888; relay</b>` : "", st.dq ? `${st.dq} DQ` : "", st.ns ? `${st.ns} NS` : ""].filter(Boolean).join(" · ");
       return `<button data-ev="${v.ptr}" class="${v.ptr === EV ? "on" : ""}" title="${esc(st.label)}${st.status === "timed" ? " - places set; points come from Meet Manager's scoring" : ""}">
         <b>${v.no}</b> ${esc(v.label)}
         ${st.heats.length ? `<span class="hrow">${st.heats.map(x => `<i class="${x.cls}" data-goheat="${x.h}" title="Heat ${x.h}: ${x.r} of ${x.n} done - click to go to it"></i>`).join("")}</span>` : ""}
@@ -1433,10 +1436,11 @@ function recBadge(e) {
 }
 function nameCell(e) {
   if (e.kind === "I") { const a = M.athletes[e.ath] || {}; return `${esc(a.last)}, ${esc(a.first)} <span class="muted" style="font-size:12px">${esc(a.grade || a.yr || "")}</span>`; }
-  const bad = relayIssues(e);
+  const bad = relayIssues(e), hard = bad.some(b => !b.warn);
   const scrAth = new Set(bad.filter(b => b.ath).map(b => b.ath));
-  return `<b>${esc(M.teams[e.team]?.short || M.teams[e.team]?.name || "?")} "${esc(e.ltr)}"</b><div class="legs">${e.legs.map((x, i) => `<span style="white-space:nowrap"><span class="muted" style="opacity:.7">${i + 1}</span> ` + (x ? (scrAth.has(x) ? `<s style="color:var(--err)">${esc(athName(x))}</s>` : esc(athName(x))) : `<i${bad.length ? ' style="color:var(--err)"' : ""}>open</i>`) + `</span>`).join(" &nbsp;")}</div>` +
-    (bad.length ? `<div class="relaybad">&#9888; Relay not complete &mdash; ${bad.map(b => esc(b.msg)).join("; ")}. Fix it with <b>Swimmers</b>.</div>` : "");
+  return `<b>${esc(M.teams[e.team]?.short || M.teams[e.team]?.name || "?")} "${esc(e.ltr)}"</b><div class="legs">${e.legs.map((x, i) => `<span style="white-space:nowrap"><span class="muted" style="opacity:.7">${i + 1}</span> ` + (x ? (scrAth.has(x) ? `<s style="color:var(--err)">${esc(athName(x))}</s>` : esc(athName(x))) : `<i${bad.length ? ` style="color:var(--${hard ? "err" : "warn"})"` : ""}>open</i>`) + `</span>`).join(" &nbsp;")}</div>` +
+    (bad.length ? (hard ? `<div class="relaybad">&#9888; Relay not complete &mdash; ${bad.map(b => esc(b.msg)).join("; ")}. Fix it with <b>Select swimmers</b>.</div>`
+      : `<div class="relaywarn">&#9888; ${bad.map(b => esc(b.msg)).join("; ")} &mdash; fine until the race. Fill it with <b>Select swimmers</b>.</div>`) : "");
 }
 // A relay is not complete when a declared swimmer has been scratched, or some legs are filled and others left open
 // (scratching a swimmer from the meet takes them off the relay and leaves their leg open).
@@ -1453,7 +1457,7 @@ function relayIssues(e) {
     if (ind.length && scr.length === ind.length) out.push({ath: x, msg: `${athName(x)} is scratched from ${ind.length > 1 ? "all their individual events" : "their only individual event"} \u2014 still on this relay?`});
   });
   const open = e.legs.map((x, i) => x ? 0 : i + 1).filter(Boolean);
-  if (open.length && open.length < e.legs.length) out.push({msg: `leg ${open.join(", ")} open`});
+  if (open.length && open.length < e.legs.length) out.push({msg: `leg ${open.join(", ")} open`, warn: true});   // legal: swimmers can be named up to the race
   return out;
 }
 function statBadge(e) {
@@ -1781,7 +1785,7 @@ function renderEvent() {
   const dto = (h, l) => MOVING && h && l ? ` data-dto="${h}|${l}"` : "";
   const grip = e => MOVING && !e.scr ? `<span class="grip" title="Drag to another lane or heat">&#10303;</span>` : "";
   const row = (e, lane, h) => !e ? `<tr class="empty"${dto(h, lane)}><td class="ln">${lane}</td><td colspan="${(MOVING ? 14 : 13) + (hasVid() ? 1 : 0)}" class="muted">${MOVING ? "empty &middot; drop here" : "empty"}</td></tr>` :
-    `<tr class="${e.scr ? "scr" : relayIssues(e).length ? "relaybad" : ""}"${MOVING && !e.scr ? ` draggable="true" data-dkey="${e.key}"` : ""}${e.scr ? "" : dto(e.heat, e.lane <= lanes ? e.lane : 0)}><td class="ln">${grip(e)}${e.lane || ""}</td><td class="nm">${nameCell(e)}${e.exh ? ' <span class="badge">exh</span>' : ""}${recBadge(e)}</td><td>${esc(teamAbbr(e.team))}</td>
+    `<tr class="${e.scr ? "scr" : relayIssues(e).some(b => !b.warn) ? "relaybad" : relayIssues(e).length ? "relaywarn" : ""}"${MOVING && !e.scr ? ` draggable="true" data-dkey="${e.key}"` : ""}${e.scr ? "" : dto(e.heat, e.lane <= lanes ? e.lane : 0)}><td class="ln">${grip(e)}${e.lane || ""}</td><td class="nm">${nameCell(e)}${e.exh ? ' <span class="badge">exh</span>' : ""}${recBadge(e)}</td><td>${esc(teamAbbr(e.team))}</td>
       <td class="seedc mono" style="text-align:right;white-space:nowrap" title="Seed time (change seeds in Set up meet)">${esc(fmt(e.seed) || "NT")}</td>
       ${MOVING ? `<td style="white-space:nowrap">${e.scr ? "" : hsel(e) + " " + lsel(e)}</td>` : ""}
       ${e.scr ? `<td colspan="${hasVid() ? 7 : 6}"></td>` : timerCells(e)}
@@ -2054,7 +2058,7 @@ function renderRelays() {
   const pool = Object.values(M.athletes).filter(a => a.team === RL.team).sort((a, b) => a.last.localeCompare(b.last) || a.first.localeCompare(b.first));
   $("#rlCards").innerHTML = !rels.length ? `<div class="muted">${all.length ? "No relays match the filter." : "No relays for this team."}</div>` : `<div class="rgrid">` + rels.map(e => {
     const v = evOf(e.event), g = rlEvG(v), medley = (v?.stroke === "E") || /Medley/.test(v?.label || ""), legs = rlLegs(e);
-    const swum = rlSwum(e), fixed = swum || e.scr || S.locked, why = rlProblems(e);
+    const swum = rlSwum(e), fixed = swum || e.scr || S.locked, why = rlProblems(e), whyHard = why.filter(x => !/^leg [\d, ]+ open$/.test(x));
     const opts = pool.filter(a => g === "X" || rlAthG(a) === g);
     const legRow = (k, i) => {
       const o = opts.map(a => { const c = rlCounts(a.no); return `<option value="${a.no}" ${a.no === k ? "selected" : ""}>${esc(a.last)}, ${esc(a.pref || a.first)} (${c.ind}/${c.tot})</option>`; }).join("");
@@ -2064,10 +2068,10 @@ function renderRelays() {
         <button class="ghost small" data-rlup="${esc(e.key)}" data-i="${i}" ${i && !fixed ? "" : "disabled"} title="Swim earlier">&#9650;</button><button class="ghost small" data-rldn="${esc(e.key)}" data-i="${i}" ${i < 3 && !fixed ? "" : "disabled"} title="Swim later">&#9660;</button></div>`;
     };
     const where = e.heat ? `heat ${e.heat}${e.lane ? " lane " + e.lane : ""}` : "no heat yet";
-    return `<div class="rc${why.length ? " bad" : ""}${e.scr ? " gone" : ""}${swum ? " swum" : ""}${RL.flash === e.key ? " flash" : ""}">
+    return `<div class="rc${whyHard.length ? " bad" : why.length ? " warn" : ""}${e.scr ? " gone" : ""}${swum ? " swum" : ""}${RL.flash === e.key ? " flash" : ""}">
       <h4>#${v?.no ?? ""}${esc(v?.ltr || "")} ${esc(v?.label || "")} &middot; ${esc(e.ltr)} <span class="muted" style="font-weight:400">${esc(where)}</span><span class="grow"></span>
         ${e.scr ? `<span class="muted" style="font-weight:400">scratched</span>` : swum ? `<span class="muted" style="font-weight:400">swum</span>` : `<a href="#" data-goev="${e.event}" style="font-weight:400;font-size:12.5px">open event</a>`}</h4>
-      ${legs.map(legRow).join("")}${why.map(x => `<div class="why">${esc(x)}</div>`).join("")}${!fixed && legs.every(x => !x) ? `<div class="muted" style="font-size:12.5px;margin-top:4px">Swimmers not declared yet</div>` : ""}</div>`;
+      ${legs.map(legRow).join("")}${why.map(x => `<div class="why${whyHard.includes(x) ? "" : " w"}">${esc(x)}${whyHard.includes(x) ? "" : " (fine until the race)"}</div>`).join("")}${!fixed && legs.every(x => !x) ? `<div class="muted" style="font-size:12.5px;margin-top:4px">Swimmers not declared yet</div>` : ""}</div>`;
   }).join("") + `</div>`;
   RL.flash = null;
 }

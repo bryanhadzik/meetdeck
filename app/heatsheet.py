@@ -124,9 +124,10 @@ def event_records(m, v):
     return [t for _, t in sorted(out, key=lambda x: x[0])]
 
 
-def _height(v, heats, recs=0):
-    """Top of title to top of the next event's title."""
-    y = 21.6 + recs * REC_ROW               # first heat line
+def _height(v, heats, recs=0, cont=False):
+    """Top of title to top of the next event's title. cont: the rest of an event carried into a new column, which
+    starts straight at its heat line, "Heat 3 (#4 Men 200 Yard Freestyle)", like Meet Manager."""
+    y = 0.0 if cont else 21.6 + recs * REC_ROW     # first heat line
     relay = v["ind_rel"] == "R"
     for i, lanes in enumerate(heats):
         if i:
@@ -271,7 +272,7 @@ class _Sheet:
         i = 0
         while i < len(heats):
             j = i + 1
-            while j < len(heats) and self.y + _height(v, heats[i:j + 1], 0 if i else len(event_records(self.m, v))) - GAP_AFTER <= LAST_LANE:
+            while j < len(heats) and self.y + _height(v, heats[i:j + 1], 0 if i else len(event_records(self.m, v)), cont=bool(i)) - GAP_AFTER <= LAST_LANE:
                 j += 1
             self.draw_event(v, heats, i, j)
             i = j
@@ -282,8 +283,11 @@ class _Sheet:
         c, T = COLS[self.col], self.y
         relay = v["ind_rel"] == "R"
         aths, teams = self.m["athletes"], self.m["teams"]
-        self.text(c, T, event_title(v, self.m["meet"].get("course") or 3) + (" (continued)" if a else ""), bold=True, w=COL_W)
-        recs = [] if a else event_records(self.m, v)
+        title = event_title(v, self.m["meet"].get("course") or 3)
+        if a:                                 # carried on from the last column: just the heat line, naming the event
+            return self._draw_heats(v, heats, a, b, c, T, relay, aths, teams, cont=title)
+        self.text(c, T, title, bold=True, w=COL_W)
+        recs = event_records(self.m, v)
         for k, line in enumerate(recs):       # the host school's and the pool's record, under the title like Meet Manager
             self.text(c, T + 9.6 + k * REC_ROW, line, size=SZ - 0.6, w=COL_W)
         T += len(recs) * REC_ROW
@@ -298,15 +302,20 @@ class _Sheet:
             self.text(c + 111.6, T + 10.8, "School", bold=True)
         self.text(c + 179.9, T + 10.8, "Seed Time", bold=True, align="r")
         self.rule(c, c + COL_W, T + 19.1)
-        y = T + 21.6
+        self._draw_heats(v, heats, a, b, c, T + 21.6, relay, aths, teams)
+
+    def _draw_heats(self, v, heats, a, b, c, y, relay, aths, teams, cont=None):
         for hi in range(a, b):
             if hi > a:
                 y += ROW
             self.text(c, y, "Heat", bold=True)
-            hs = f"{hi + 1} of {len(heats)}"
-            self.text(c + 22.6, y, hs, bold=True)
-            fx = max(c + 48.4, c + 22.6 + pdfmetrics.stringWidth(hs, self.bold, SZ) + 5.4)
-            self.text(fx, y, "Finals", bold=True)
+            if cont and hi == a:
+                self.text(c + 22.6, y, f"{hi + 1} ({cont})", bold=True, w=COL_W - 22.6)
+            else:
+                hs = f"{hi + 1} of {len(heats)}"
+                self.text(c + 22.6, y, hs, bold=True)
+                fx = max(c + 48.4, c + 22.6 + pdfmetrics.stringWidth(hs, self.bold, SZ) + 5.4)
+                self.text(fx, y, "Finals", bold=True)
             y += 9.1
             prev = None
             for j, e in enumerate(heats[hi]):

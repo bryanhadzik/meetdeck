@@ -10,7 +10,7 @@ window.mbScreenVideo = function (socket) {
   if (new URLSearchParams(location.search).has('novideo')) return;
   var css = document.createElement('style');
   css.textContent = [
-    '.scv{position:fixed;inset:0;z-index:2147483640;background:#000;display:none}',
+    '.scv{position:fixed;inset:0;z-index:2147483647;background:#000;display:none}',
     '.scv.on{display:block}',
     '.scv video{width:100%;height:100%;object-fit:contain;display:block;background:#000}'
   ].join('\n');

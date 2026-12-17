@@ -124,21 +124,26 @@ def event_records(m, v):
     return [t for _, t in sorted(out, key=lambda x: x[0])]
 
 
+def _named(e):
+    """A relay entry with swimmers listed: its names take two lines under the lane line."""
+    return bool(e) and any(e.get("legs") or [])
+
+
 def _height(v, heats, recs=0, cont=False):
     """Top of title to top of the next event's title. cont: the rest of an event carried into a new column, which
     starts straight at its heat line, "Heat 3 (#4 Men 200 Yard Freestyle)", like Meet Manager."""
     y = 0.0 if cont else 21.6 + recs * REC_ROW     # first heat line
     relay = v["ind_rel"] == "R"
     for i, lanes in enumerate(heats):
-        if i:
-            y += ROW                        # heat line after the previous lane
+        if i:                               # heat line after the previous lane (below its relay swimmers)
+            y += 28.1 if (relay and heats[i - 1] and _named(heats[i - 1][-1])) else ROW
         y += 9.1                            # heat line -> lane 1
         for j, e in enumerate(lanes):
             if j:
-                y += 28.1 if (relay and prev) else ROW
+                y += 28.1 if (relay and _named(prev)) else ROW
             prev = e
         last = y
-    if relay and heats and heats[-1] and heats[-1][-1]:
+    if relay and heats and heats[-1] and _named(heats[-1][-1]):
         last += RELAY_TAIL                  # the last relay's swimmer names hang below its lane line
     return last + GAP_AFTER
 
@@ -306,8 +311,8 @@ class _Sheet:
 
     def _draw_heats(self, v, heats, a, b, c, y, relay, aths, teams, cont=None):
         for hi in range(a, b):
-            if hi > a:
-                y += ROW
+            if hi > a:                        # clear of the last relay's swimmer names
+                y += 28.1 if (relay and heats[hi - 1] and _named(heats[hi - 1][-1])) else ROW
             self.text(c, y, "Heat", bold=True)
             if cont and hi == a:
                 self.text(c + 22.6, y, f"{hi + 1} ({cont})", bold=True, w=COL_W - 22.6)
@@ -320,7 +325,7 @@ class _Sheet:
             prev = None
             for j, e in enumerate(heats[hi]):
                 if j:
-                    y += 28.1 if (relay and prev) else ROW
+                    y += 28.1 if (relay and _named(prev)) else ROW
                 prev = e
                 self.text(c + 13.0, y, str(j + 1), align="r")
                 if not e:
@@ -341,7 +346,7 @@ class _Sheet:
                         self.text(c + 99.8, y, a_["grade"], w=13)
                     self.text(c + 114.0, y, teams.get(a_.get("team"), {}).get("abbr", ""), w=40)
                     self.text(c + 180.0, y, _seed(e), align="r")
-        if relay and b > a and heats[b - 1] and heats[b - 1][-1]:
+        if relay and b > a and heats[b - 1] and _named(heats[b - 1][-1]):
             y += RELAY_TAIL                   # keep the next event clear of the last relay's swimmer names
         self.y = y + GAP_AFTER
 

@@ -130,8 +130,6 @@ class _Slips:
                 self.text(RX, y, tag, FI, size=10)
             y += 21
         y += 9
-        self.text(LM, y, "T1 __:__:___  T2 __:__:___  T3 __:__:___  Official Time __:__:___", w=RM - LM)
-        y += 22
 
     def done(self):
         if not self.n:

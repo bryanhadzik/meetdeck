@@ -229,7 +229,7 @@ body:not(.meetPanels) #scBox, body:not(.meetPanels) #mbBox, body:not(.meetPanels
       <div class="prow"><span>Results sign <span class="muted">(QR code to the phone page)</span></span><button class="small" data-pr="qrsign">Print</button><button class="ghost small" data-pdf="qrsign">PDF</button></div>
       <div class="prow"><span>DQ codes <span class="muted" style="font-size:11px">(for the referee's clipboard)</span></span><button class="small" data-pr="dqcodes">Print</button><button class="ghost small" data-pdf="dqcodes">PDF</button></div>
       <div class="pgrp">Relay slips <span class="muted">coaches declare the swimmers and lead-off</span></div>
-      <div class="prow"><span title="One slip per relay entry, three to a page: event, heat and lane, team and relay letter, seed time, the four swimmers in swim order with the lead-off marked. Swimmers already declared are printed; the rest are blank lines for the coach.">Relay slips <select id="prRelBy" title="Every team sorted by team (a stack per coach), every team in event order, or one team"><option value="team">all teams, by team</option><option value="event">all teams, event order</option></select></span><button class="small" data-pr="relayslips">Print</button><button class="ghost small" data-pdf="relayslips">PDF</button></div>
+      <div class="prow"><span title="One slip per relay entry, three to a page: event, heat and lane, team and relay letter, seed time, the four swimmers in swim order with the lead-off marked. Swimmers already declared are printed; the rest are blank lines for the coach.">Relay slips <select id="prRelBy" title="Every team sorted by team (a stack per coach), every team in event order, or one team"><option value="team">all teams, by team</option><option value="event">all teams, event order</option></select> <select id="prRelDay" class="hidden" title="A multi-day meet: one day's relays, or every day"></select></span><button class="small" data-pr="relayslips">Print</button><button class="ghost small" data-pdf="relayslips">PDF</button></div>
       <div class="prow"><span style="display:flex;flex-wrap:wrap;align-items:center;gap:4px" title="Slips with the event printed and the team, relay letter and swimmers left blank - for the box at the table. Each event starts on its own page.">Blank relay slips <select id="prRelEv" title="Every relay event, or one"><option value="0">every relay event</option></select> <label style="font-size:12px" title="Blank slips per event (3 fill a page)">&times; <input id="prRelN" type="number" min="1" max="60" value="3" style="width:40px;font-size:12px"></label></span><button class="small" data-pr="relayblank">Print</button><button class="ghost small" data-pdf="relayblank">PDF</button></div>
       <div class="pgrp">Referee</div>
       <div class="prow"><span>Referee program</span><button class="small" data-pr="referee">Print</button><button class="ghost small" data-pdf="referee">PDF</button></div>
@@ -570,6 +570,11 @@ function show() {
       + Object.values(M.teams).filter(t => M.entries.some(e => e.kind === "R" && e.team === t.no && !e.scr)).sort((a, b) => (a.name || "").localeCompare(b.name || ""))
         .map(t => `<option value="t${t.no}">${esc(t.name || t.abbr)} only</option>`).join("");
     if (sel.dataset.o !== o) { sel.innerHTML = o; sel.dataset.o = o; sel.value = cur && [...sel.options].some(x => x.value === cur) ? cur : "team"; } }
+  { const days = [...new Set(M.events.filter(v => v.ind_rel === "R").map(v => v.day || 1))].sort((a, b) => a - b), sel = $("#prRelDay"), cur = sel.value;
+    const dn = d => { const t = new Date((M.meet.start || "") + "T12:00"); if (isNaN(t)) return `day ${d}`; t.setDate(t.getDate() + d - 1); return `day ${d} (${t.toLocaleDateString(undefined, {weekday: "short"})})`; };
+    const o = `<option value="0">every day</option>` + days.map(d => `<option value="${d}">${dn(d)} only</option>`).join("");
+    sel.classList.toggle("hidden", days.length < 2);
+    if (sel.dataset.o !== o) { sel.innerHTML = o; sel.dataset.o = o; sel.value = cur && [...sel.options].some(x => x.value === cur) ? cur : "0"; } }
   { const sel = $("#prRelEv"), cur = sel.value, o = `<option value="0">every relay event</option>` + M.events.filter(v => v.ind_rel === "R")
       .map(v => `<option value="${v.ptr}">#${v.no}${v.ltr || ""} ${esc(v.label)}</option>`).join("");
     if (sel.dataset.o !== o) { sel.innerHTML = o; sel.dataset.o = o; sel.value = cur && [...sel.options].some(x => x.value === cur) ? cur : "0"; } }
@@ -783,7 +788,8 @@ setTimeout(mmLoad, 1200);
 setInterval(() => { if (!document.hidden) mmLoad(); }, 30000);
 // relay slips: which teams / sort, or which event and how many blanks
 function relayArgs(kind) {
-  if (kind === "relayslips") { const v = $("#prRelBy").value || "team"; return v[0] === "t" && v !== "team" ? {team: +v.slice(1)} : {sort: v}; }
+  if (kind === "relayslips") { const v = $("#prRelBy").value || "team", day = +$("#prRelDay").value || 0;
+    return {...(v[0] === "t" && v !== "team" ? {team: +v.slice(1)} : {sort: v}), ...(day ? {day} : {})}; }
   if (kind === "relayblank") return {event: +$("#prRelEv").value || 0, n: Math.max(1, Math.min(60, +$("#prRelN").value || 3))};
   return {};
 }

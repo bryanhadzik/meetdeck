@@ -1363,6 +1363,15 @@ def timeline_pdf(m, licensee="", printed=None, gap_min=None) -> bytes:
         except Exception:
             printed = dt.datetime.now()
     sh = _Sheet(m, licensee, printed)
+    # landscape, in larger type: the portrait layout below, scaled up by LZ and centred on a landscape page
+    from reportlab.lib.pagesizes import landscape
+    sh.c.setPageSize(landscape(letter))
+    LZ = 1.36
+    def land():
+        sh.c.translate(landscape(letter)[0] / 2 - (PAGE_W / 2) * LZ, landscape(letter)[1] - 8 - PAGE_H * LZ)
+        sh.c.scale(LZ, LZ)
+    BOTTOM = (landscape(letter)[1] - 8 - 36) / LZ     # last usable line, in the portrait units below
+    land()
     sh.c.setTitle(f"{m['meet']['name']} - Session Report")
     mt = m["meet"]
     try:
@@ -1378,6 +1387,7 @@ def timeline_pdf(m, licensee="", printed=None, gap_min=None) -> bytes:
     for page, s in enumerate(sessions, 1):
         if page > 1:
             sh.c.showPage()
+            land()
         sh.text(18.0, 34.1, licensee, size=HSZ)
         stamp = f"MeetDeck - {printed.strftime('%I:%M %p').lstrip('0')}  {printed.month}/{printed.day}/{printed.year}  Page {page}"
         sh.text(557.7, 34.1, stamp, size=HSZ, align="r")
@@ -1406,8 +1416,9 @@ def timeline_pdf(m, licensee="", printed=None, gap_min=None) -> bytes:
             sh.text(S(X_ST + 66), y, _clock(r["start"]), size=SZ + 0.5, align="r")
             sh.rule(S(X_END - 43), S(X_END), y + 9.5, 0.5)
             y += 13.5
-            if y > 740:
+            if y > BOTTOM:
                 sh.c.showPage()
+                land()
                 y = 60.0
         if s["rows"]:
             sh.text(S(X_EV + 6), y, f"Swimmers Counts for Warm-ups: {s['swimmers']}", size=SZ + 0.5)

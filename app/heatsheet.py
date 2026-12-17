@@ -241,6 +241,12 @@ class _Sheet:
         try:
             d = dt.date.fromisoformat(mt["start"])
             when = f"{d.month}/{d.day}/{d.year}"
+            try:                              # a multi-day meet: "12/18/2026 to 12/19/2026", like Meet Manager
+                e_ = dt.date.fromisoformat(mt.get("end") or "")
+                if e_ > d:
+                    when += f" to {e_.month}/{e_.day}/{e_.year}"
+            except Exception:
+                pass
         except Exception:
             when = mt.get("start") or ""
         self.text(PAGE_W / 2, 46.1, f"{mt['name']} - {when}" if when else mt["name"], bold=True, size=HSZ, align="c")
@@ -542,6 +548,12 @@ class _Referee2(_Sheet):
         try:
             d = dt.date.fromisoformat(mt["start"])
             when = f"{d.month}/{d.day}/{d.year}"
+            try:                              # a multi-day meet: "12/18/2026 to 12/19/2026", like Meet Manager
+                e_ = dt.date.fromisoformat(mt.get("end") or "")
+                if e_ > d:
+                    when += f" to {e_.month}/{e_.day}/{e_.year}"
+            except Exception:
+                pass
         except Exception:
             when = mt.get("start") or ""
         self.text(PAGE_W / 2, 46.1, f"{mt['name']} - {when}" if when else mt["name"], bold=True, size=HSZ, align="c")
@@ -750,6 +762,12 @@ class _Timer(_Sheet):
         try:
             d = dt.date.fromisoformat(mt["start"])
             when = f"{d.month}/{d.day}/{d.year}"
+            try:                              # a multi-day meet: "12/18/2026 to 12/19/2026", like Meet Manager
+                e_ = dt.date.fromisoformat(mt.get("end") or "")
+                if e_ > d:
+                    when += f" to {e_.month}/{e_.day}/{e_.year}"
+            except Exception:
+                pass
         except Exception:
             when = mt.get("start") or ""
         self.text(293.85, 63.7, f"{mt['name']} - {when}" if when else mt["name"], bold=True, size=HSZ, align="c")
@@ -920,6 +938,12 @@ class _Results(_Sheet):
         try:
             d = dt.date.fromisoformat(mt["start"])
             when = f"{d.month}/{d.day}/{d.year}"
+            try:                              # a multi-day meet: "12/18/2026 to 12/19/2026", like Meet Manager
+                e_ = dt.date.fromisoformat(mt.get("end") or "")
+                if e_ > d:
+                    when += f" to {e_.month}/{e_.day}/{e_.year}"
+            except Exception:
+                pass
         except Exception:
             when = mt.get("start") or ""
         self.text(PAGE_W / 2, 47.2, f"{mt['name']} - {when}" if when else mt["name"], bold=True, size=RTSZ, align="c")

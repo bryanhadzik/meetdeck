@@ -22,6 +22,17 @@ switch ($cmd) {
   'next'      { $it.NextTrack() }
   'prev'      { $it.BackTrack() }
   'volume'    { $it.SoundVolume = [int]$arg }
+  'search'    {
+      $res = @()
+      $hits = $it.LibraryPlaylist.Search($arg, 0)
+      if ($hits) { $n = [Math]::Min($hits.Count, 60)
+        for ($i = 1; $i -le $n; $i++) { $h = $hits.Item($i)
+          $res += @{id = ('{0}.{1}.{2}.{3}' -f $h.SourceID, $h.PlaylistID, $h.TrackID, $h.TrackDatabaseID);
+                    name = $h.Name; artist = $h.Artist; album = $h.Album; time = $h.Time} } }
+      @{ok = $true; results = $res} | ConvertTo-Json -Compress -Depth 4
+      return
+  }
+  'playid'    { $p = $arg -split '\.'; $it.GetITObjectByID([int]$p[0], [int]$p[1], [int]$p[2], [int]$p[3]).Play() }
   'speakers'  {
       $want = @($arg -split '\|' | Where-Object { $_ -ne '' })
       foreach ($d in $it.AirPlayDevices) { $d.Selected = ($want -contains $d.Name) }
@@ -65,6 +76,9 @@ def run(cmd='status', arg=''):
         return {'ok': False, 'error': 'unexpected answer from iTunes'}
     sp = d.get('speakers')
     d['speakers'] = sp if isinstance(sp, list) else ([sp] if isinstance(sp, dict) else [])
+    if 'results' in d:
+        r = d.get('results')
+        d['results'] = r if isinstance(r, list) else ([r] if isinstance(r, dict) else [])
     return d
 
 

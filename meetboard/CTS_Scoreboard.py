@@ -2576,6 +2576,7 @@ def _ann_settings():
     a.setdefault('kokoro_url', tts.DEFAULT_URL)
     a.setdefault('kokoro_voice', tts.DEFAULT_VOICE)
     a.setdefault('kokoro_speed', 1.0)
+    a.setdefault('final_hold', False)    # final heat of an event: not announced automatically (Announce final heat names the lanes)
     a.setdefault('lanes', True)          # Kokoro only: "Lane one, Emma Larsen, Tooele." for every swimmer
     a.setdefault('say_like', dict(tts.BUILTIN_SAY_LIKE))   # Kokoro only: words it says wrong -> phonemes or respelling
     race_book.near_yards = 5 if (a.get('auto') and a.get('when') == 'near') else 0
@@ -2601,6 +2602,42 @@ def _ann_pieces(key):
     # every heat says the event number and name, then the heat ("Event three. Girls 200 free. Heat two. ...")
     pieces = announce.build(e, h, meta_heats(e), meta, new_event=True)
     return announce.resolve(pieces, announce.clips_on_disk(_ann_folder()), meta), meta
+
+
+def _ann_is_final(key):
+    """The last heat of its event."""
+    try:
+        return bool(key) and int(key[1]) >= (meta_heats(key[0]) or 10 ** 6)
+    except Exception:
+        return False
+
+
+def _ann_final_items(key):
+    """Final heat with every lane's swimmer (or relay) from the recorded clips: [{'url', 'say'}], text, missing clips."""
+    e, h = key
+    meta = (getattr(event_info, 'event_meta', {}) or {}).get(e) or {}
+    try:
+        lanes = meet_board.lanes_for(event_info, key, int(settings.get('num_lanes', 8) or 8))
+    except Exception:
+        lanes = []
+    names = _team_names()
+    teams = meet_board.team_colors(settings, [l.get('team') for l in lanes if l.get('team')], names)
+
+    def school_of(code):
+        out = ['school_' + code]
+        home = (teams.get(code) or {}).get('alias_of')
+        if home:
+            out.append('school_' + home)
+        return [c for c in out if announce.SAFE.match(c)]
+
+    def team_name(code):
+        return ((teams.get(code) or {}).get('name') or names.get(code) or code).strip()
+    have = announce.clips_on_disk(_ann_folder())
+    parts = announce.build_final(e, meta, lanes, school_of, team_name, relay=bool(meta.get('relay')))
+    pieces = announce.resolve(announce.pick_clips(parts, have), have, meta)
+    items = [{'url': '/announce/clip/%s.mp3' % p['clip'], 'say': p['say']} if p['clip'] in have else {'say': p['say']}
+             for p in pieces]
+    return items, announce.text_of(pieces), [p['clip'] or p['say'] for p in pieces if p['clip'] not in have]
 
 
 def _ann_lane_lines(key):
@@ -2698,12 +2735,20 @@ def _ann_view():
                          'text': _ann_items(key, make=False)[1] if kok else announce.text_of(pieces),
                          'missing': [] if kok else [p['clip'] for p in pieces if p['clip'] not in have],
                          'override': _ann['override'] == key,
+                         'final': _ann_is_final(key),
                          'playing': bool(pl and pl['key'] == key and time.time() < pl['until'])}
     have = announce.clips_on_disk(_ann_folder())
     out['extras'] = [{'clip': k, 'label': lab, 'text': t, 'have': k in have} for k, lab, t in announce.EXTRAS]
     out['now'] = _ann['now']
     out['break_close'] = ({'label': _ann_brk['label'], 'in': max(0, int(_ann_brk['ends'] - time.time()))}
                           if _ann_brk['timer'] else None)
+    out['final_hold'] = bool(a.get('final_hold'))
+    if out['target'] and out['target']['final']:
+        try:
+            _i, ftext, fmiss = _ann_final_items(key)
+            out['target']['final_text'], out['target']['final_missing'] = ftext, fmiss
+        except Exception as e:
+            print('final heat announcement:', e)
     out['test'] = bool(_ann.get('test'))
     out['voice'] = a.get('voice', 'clips')
     out['kokoro'] = {'url': a.get('kokoro_url'), 'voice': a.get('kokoro_voice'), 'speed': a.get('kokoro_speed', 1.0),
@@ -2912,12 +2957,15 @@ def on_announce_done(d):
         _ann_broadcast()
 
 
-def _ann_play(key, why='button'):
+def _ann_play(key, why='button', final=False):
     if not key:
         return 'nothing left to announce'
     if not music_state.speaker_sid and not _music_output_wiim():
         return 'no speaker tab open (/music?speaker=1 on the pool PC)'
-    items, text = _ann_items(key)
+    if final:
+        items, text, _m = _ann_final_items(key)
+    else:
+        items, text = _ann_items(key)
     _ann['seq'] += 1
     err = _ann_send(items, text)
     if err:
@@ -2962,6 +3010,16 @@ def _ann_auto_ok(k):
     return True
 
 
+def _ann_final_held(key):
+    """'Final heats: announce by hand' is on and the next heat is a final: the automatic announcement waits
+    for the Announce final heat button."""
+    if key and _ann_settings().get('final_hold') and _ann_is_final(key):
+        print('Auto announce: %s/%s is a final heat - waiting for Announce final heat' % key)
+        _ann_broadcast()
+        return True
+    return False
+
+
 def _ann_near_end(event, heat):
     """The last swimmer is about 5 yards out (estimated from splits): announce the next heat now."""
     a = _ann_settings()
@@ -2977,6 +3035,8 @@ def _ann_near_end(event, heat):
     _ann['near_done'] = k
     if not _ann_auto_ok(k):
         _ann_broadcast()
+        return
+    if _ann_final_held(_ann_target()):
         return
     err = _ann_play(_ann_target(), 'near the finish')
     if err:
@@ -3009,6 +3069,8 @@ def _ann_race_over(event, heat):
             _ann['timer'] = None
             if not _ann_auto_ok(k):
                 _ann_broadcast()
+                return
+            if _ann_final_held(_ann_target()):
                 return
             err = _ann_play(_ann_target(), 'auto')
             if err:
@@ -3160,6 +3222,12 @@ def route_api_announce():
                 _ann['timer'].cancel()
                 _ann['timer'] = None
             err = _ann_play(_ann_target())
+        elif act == 'play_final':
+            if _ann['timer']:
+                _ann['timer'].cancel()
+                _ann['timer'] = None
+            key = _ann_target()
+            err = _ann_play(key, 'final heat', final=True) if _ann_is_final(key) else 'the next heat is not a final heat'
         elif act == 'extra':
             err = _ann_play_extra(str(d.get('clip') or ''))
         elif act == 'test':
@@ -3203,6 +3271,8 @@ def route_api_announce():
                     pass
             if 'lanes' in d:
                 a['lanes'] = bool(d['lanes'])
+            if 'final_hold' in d:
+                a['final_hold'] = bool(d['final_hold'])
             if isinstance(d.get('say_like'), str):
                 a['say_like'] = tts.parse_say_like(d['say_like'][:5000])
             _ann_settings()                  # near-end estimate on/off follows auto + when
@@ -3290,11 +3360,11 @@ def route_api_announce_clips():
                 with _zf.ZipFile(f.stream) as z:
                     for n in z.namelist():
                         b = os.path.basename(n)
-                        if b.lower().endswith('.mp3') and b[:-4] in known:
+                        if b.lower().endswith('.mp3') and (b[:-4] in known or announce.is_final_clip(b[:-4])):
                             with open(os.path.join(folder, b), 'wb') as out:
                                 out.write(z.read(n))
                             saved.append(b[:-4])
-            elif fn.lower().endswith('.mp3') and fn[:-4] in known:
+            elif fn.lower().endswith('.mp3') and (fn[:-4] in known or announce.is_final_clip(fn[:-4])):
                 f.save(os.path.join(folder, fn))
                 saved.append(fn[:-4])
         _ann_broadcast()

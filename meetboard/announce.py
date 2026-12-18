@@ -181,3 +181,65 @@ def clips_on_disk(folder):
 
 
 SAFE = re.compile(r'^[A-Za-z0-9_]{1,40}$')
+
+
+# ---------------------------------------------------------------- final heat: who is in each lane
+# "Event seven." + "Women's 50 freestyle." + "Final heat." + per lane "Lane one." + "Jenna Torman." + "Morgan."
+# (relays: "Lane one." + "Morgan." + "A relay.") + "Please report to the blocks."
+#     lane_<n>              "Lane <n>."                n = 1..10
+#     final_heat            "Final heat."
+#     school_<team code>    "Morgan."                  the team code in the meet file (MOR)
+#     relay_<A..E>          "A relay."
+#     name_<first_last>     "Jenna Torman."            lower case, letters/digits, spaces -> _
+FINAL_PREFIXES = ('lane_', 'final_heat', 'school_', 'relay_', 'name_')
+
+
+def is_final_clip(name):
+    return bool(SAFE.match(name or '')) and name.startswith(FINAL_PREFIXES)
+
+
+def name_clip(name):
+    """'Bre O'Brien' -> 'name_bre_obrien'."""
+    s = re.sub(r"['\u2019`.]", '', (name or '').strip().rstrip('*').strip().lower())
+    s = re.sub(r'[^a-z0-9]+', '_', s).strip('_')
+    return ('name_' + s)[:40] if s else ''
+
+
+def build_final(event_number, meta, lanes, school_of, team_name, relay=False):
+    """Pieces for a final-heat announcement naming every lane. lanes: [{'lane', 'name', 'team'}];
+    school_of(code) -> the school clip names to try; team_name(code) -> the spoken school name."""
+    parts = [('event_%d' % int(event_number), 'Event %s.' % words(event_number))]
+    if meta:
+        parts.append((event_key(meta), event_label(meta) + '.'))
+    parts.append(('final_heat', 'Final heat.'))
+    for l in lanes:
+        name = (l.get('name') or '').strip().rstrip('*').strip()
+        code = (l.get('team') or '').strip()
+        if not name and not code:
+            continue
+        parts.append(('lane_%d' % int(l['lane']), 'Lane %s.' % words(int(l['lane']))))
+        school = (school_of(code) if code else []) or ['']
+        spoken = team_name(code) if code else ''
+        m = re.match(r'^(.*\S)\s+([A-E])$', name)
+        if relay or (m and spoken and m.group(1).lower() == spoken.lower()):
+            letter = m.group(2) if m else ''
+            if code:
+                parts.append((school, spoken + '.'))
+            if letter:
+                parts.append(('relay_' + letter, '%s relay.' % letter))
+        else:
+            parts.append((name_clip(name), name + '.'))
+            if code:
+                parts.append((school, spoken + '.'))
+    parts.append(('report', 'Please report to the blocks.'))
+    return parts
+
+
+def pick_clips(parts, have):
+    """[{'clip', 'say'}]: a part whose clip is a list of choices takes the first one that's recorded."""
+    out = []
+    for c, say in parts:
+        if isinstance(c, list):
+            c = next((x for x in c if x in have), c[0] if c else '')
+        out.append({'clip': c, 'say': say})
+    return out

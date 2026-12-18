@@ -10,6 +10,7 @@ import subprocess
 import threading
 
 _lock = threading.Lock()
+_last = {}
 
 _PS = r'''
 $ErrorActionPreference = 'Stop'
@@ -75,13 +76,24 @@ def run(cmd='status', arg=''):
     if not available():
         return {'ok': False, 'error': 'iTunes control only works on the Windows pool PC'}
     env = dict(os.environ, MB_ITUNES_CMD=cmd, MB_ITUNES_ARG=str(arg or ''))
-    with _lock:
+    # one call at a time; a status poll never waits behind a stuck call (iTunes with a dialog open
+    # blocks every call until someone closes it) - it gets the last answer instead
+    if not _lock.acquire(timeout=0 if cmd == 'status' else 30):
+        d = dict(_last) if _last else {'ok': False}
+        d['ok'] = False
+        d['error'] = 'iTunes is not answering - is a window or dialog open in iTunes on the pool PC?'
+        return d
+    try:
         try:
             p = subprocess.run(['powershell', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
-                                '-Command', _PS], capture_output=True, text=True, timeout=25, env=env,
+                                '-Command', _PS], capture_output=True, text=True, timeout=(12 if cmd == 'status' else 40), env=env,
                                creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        except subprocess.TimeoutExpired:
+            return {'ok': False, 'error': 'iTunes is not answering - is a window or dialog open in iTunes on the pool PC?'}
         except Exception as e:          # noqa: BLE001
-            return {'ok': False, 'error': 'could not run PowerShell (%s)' % e}
+            return {'ok': False, 'error': 'could not run PowerShell (%s)' % str(e)[:120]}
+    finally:
+        _lock.release()
     out = (p.stdout or '').strip().splitlines()
     if p.returncode != 0 or not out:
         err = (p.stderr or p.stdout or '').strip().splitlines()
@@ -91,6 +103,7 @@ def run(cmd='status', arg=''):
     except ValueError:
         return {'ok': False, 'error': 'unexpected answer from iTunes'}
     sp = d.get('speakers')
+    _last.clear(); _last.update(d) if cmd == 'status' else None
     d['speakers'] = sp if isinstance(sp, list) else ([sp] if isinstance(sp, dict) else [])
     if 'playlists' in d:
         r = d.get('playlists')

@@ -12,9 +12,8 @@ while True:
         urllib.request.urlopen(M.rsplit('/',1)[0],timeout=10); break
     except Exception as e:
         print(time.strftime('%H:%M'),'waiting:',str(e)[:80],flush=True); time.sleep(180)
-time.sleep(20)
 urllib.request.urlretrieve(M+'/db/backup','/tmp/uhs_fresh.zip')
-subprocess.run('cd /tmp && rm -rf uhs_fresh && mkdir uhs_fresh && cd uhs_fresh && unzip -q ../uhs_fresh.zip && docker cp /tmp/uhs_fresh swimmeet:/tmp/ && docker cp ~/claude/swimmeet/queue/uhs_check.py swimmeet:/tmp/',shell=True)
+subprocess.run('rm -rf /tmp/uhs_fresh && python3 -c "import zipfile;zipfile.ZipFile(\'/tmp/uhs_fresh.zip\').extractall(\'/tmp/uhs_fresh\')" && docker exec swimmeet rm -rf /tmp/uhs_fresh; docker cp /tmp/uhs_fresh swimmeet:/tmp/ && docker cp ~/claude/swimmeet/queue/uhs_check.py swimmeet:/tmp/',shell=True)
 r=subprocess.run('docker exec swimmeet sh -c "python /tmp/uhs_check.py \\"$(find /tmp/uhs_fresh -name *.mdb | head -1)\\""',shell=True,capture_output=True,text=True)
 print(r.stdout,r.stderr,flush=True)
 if r.returncode: print('ABORT: names/keys do not match fresh backup',flush=True); raise SystemExit(1)

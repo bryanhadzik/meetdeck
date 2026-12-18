@@ -1,2 +1,149 @@
 23:29 waiting: <urlopen error timed out>
 23:32 waiting: <urlopen error timed out>
+23:35 waiting: <urlopen error timed out>
+23:38 waiting: <urlopen error timed out>
+23:42 waiting: <urlopen error timed out>
+23:45 waiting: <urlopen error timed out>
+23:48 waiting: <urlopen error timed out>
+23:51 waiting: <urlopen error timed out>
+23:54 waiting: <urlopen error timed out>
+23:57 waiting: <urlopen error timed out>
+00:01 waiting: <urlopen error timed out>
+00:04 waiting: <urlopen error timed out>
+00:07 waiting: <urlopen error timed out>
+00:10 waiting: <urlopen error timed out>
+00:13 waiting: <urlopen error timed out>
+00:16 waiting: <urlopen error timed out>
+00:20 waiting: <urlopen error timed out>
+00:23 waiting: <urlopen error timed out>
+00:26 waiting: <urlopen error timed out>
+00:29 waiting: <urlopen error timed out>
+00:32 waiting: <urlopen error timed out>
+00:35 waiting: <urlopen error timed out>
+00:39 waiting: <urlopen error timed out>
+00:42 waiting: <urlopen error timed out>
+00:45 waiting: <urlopen error timed out>
+00:48 waiting: <urlopen error timed out>
+00:51 waiting: <urlopen error timed out>
+00:54 waiting: <urlopen error timed out>
+00:58 waiting: <urlopen error timed out>
+01:01 waiting: <urlopen error timed out>
+01:04 waiting: <urlopen error timed out>
+01:07 waiting: <urlopen error timed out>
+01:10 waiting: <urlopen error timed out>
+01:13 waiting: <urlopen error timed out>
+01:17 waiting: <urlopen error timed out>
+01:20 waiting: <urlopen error timed out>
+01:23 waiting: <urlopen error timed out>
+01:26 waiting: <urlopen error timed out>
+01:29 waiting: <urlopen error timed out>
+01:32 waiting: <urlopen error timed out>
+01:36 waiting: <urlopen error timed out>
+01:39 waiting: <urlopen error timed out>
+01:42 waiting: <urlopen error timed out>
+01:45 waiting: <urlopen error timed out>
+01:48 waiting: <urlopen error timed out>
+01:51 waiting: <urlopen error timed out>
+01:55 waiting: <urlopen error timed out>
+01:58 waiting: <urlopen error timed out>
+02:01 waiting: <urlopen error timed out>
+02:04 waiting: <urlopen error timed out>
+02:07 waiting: <urlopen error timed out>
+02:10 waiting: <urlopen error timed out>
+02:14 waiting: <urlopen error timed out>
+02:17 waiting: <urlopen error timed out>
+02:20 waiting: <urlopen error timed out>
+02:23 waiting: <urlopen error timed out>
+02:26 waiting: <urlopen error timed out>
+02:29 waiting: <urlopen error timed out>
+02:33 waiting: <urlopen error timed out>
+02:36 waiting: <urlopen error timed out>
+02:39 waiting: <urlopen error timed out>
+02:42 waiting: <urlopen error timed out>
+02:45 waiting: <urlopen error timed out>
+02:48 waiting: <urlopen error timed out>
+02:52 waiting: <urlopen error timed out>
+02:55 waiting: <urlopen error timed out>
+02:58 waiting: <urlopen error timed out>
+03:01 waiting: <urlopen error timed out>
+03:04 waiting: <urlopen error timed out>
+03:07 waiting: <urlopen error timed out>
+03:11 waiting: <urlopen error timed out>
+03:14 waiting: <urlopen error timed out>
+03:17 waiting: <urlopen error timed out>
+03:20 waiting: <urlopen error timed out>
+03:23 waiting: <urlopen error timed out>
+03:26 waiting: <urlopen error timed out>
+03:30 waiting: <urlopen error timed out>
+03:33 waiting: <urlopen error timed out>
+03:36 waiting: <urlopen error timed out>
+03:39 waiting: <urlopen error timed out>
+03:42 waiting: <urlopen error timed out>
+03:45 waiting: <urlopen error timed out>
+03:49 waiting: <urlopen error timed out>
+03:52 waiting: <urlopen error timed out>
+03:55 waiting: <urlopen error timed out>
+03:58 waiting: <urlopen error timed out>
+04:01 waiting: <urlopen error timed out>
+04:04 waiting: <urlopen error timed out>
+04:08 waiting: <urlopen error timed out>
+04:11 waiting: <urlopen error timed out>
+04:14 waiting: <urlopen error timed out>
+04:17 waiting: <urlopen error timed out>
+04:20 waiting: <urlopen error timed out>
+04:23 waiting: <urlopen error timed out>
+04:27 waiting: <urlopen error timed out>
+04:30 waiting: <urlopen error timed out>
+04:33 waiting: <urlopen error timed out>
+04:36 waiting: <urlopen error timed out>
+04:39 waiting: <urlopen error timed out>
+04:42 waiting: <urlopen error timed out>
+04:46 waiting: <urlopen error timed out>
+04:49 waiting: <urlopen error timed out>
+04:52 waiting: <urlopen error timed out>
+04:55 waiting: <urlopen error timed out>
+04:58 waiting: <urlopen error timed out>
+/bin/sh: 1: unzip: not found
+ Traceback (most recent call last):
+  File "/app/meetdb.py", line 46, in _call
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.12/urllib/request.py", line 215, in urlopen
+    return opener.open(url, data, timeout)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.12/urllib/request.py", line 521, in open
+    response = meth(req, response)
+               ^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.12/urllib/request.py", line 630, in http_response
+    response = self.parent.error(
+               ^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.12/urllib/request.py", line 559, in error
+    return self._call_chain(*args)
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.12/urllib/request.py", line 492, in _call_chain
+    result = func(*args)
+             ^^^^^^^^^^^
+  File "/usr/local/lib/python3.12/urllib/request.py", line 639, in http_error_default
+    raise HTTPError(req.full_url, code, msg, hdrs, fp)
+urllib.error.HTTPError: HTTP Error 500: Internal Server Error
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/tmp/uhs_check.py", line 2, in <module>
+    m=meetdb.load(sys.argv[1]); A=m['athletes']
+      ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/app/meetdb.py", line 141, in load
+    t = {k: v["rows"] for k, v in read(db).items()}
+                                  ^^^^^^^^
+  File "/app/meetdb.py", line 64, in read
+    return call("/read", {"db": str(db), "tables": tables or TABLES})["tables"]
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/app/meetdb.py", line 54, in call
+    return _call(path, body)
+           ^^^^^^^^^^^^^^^^^
+  File "/app/meetdb.py", line 49, in _call
+    raise RuntimeError(json.loads(e.read() or b"{}").get("error", str(e)))
+RuntimeError: FileSystemException: : Is a directory
+
+ABORT: names/keys do not match fresh backup

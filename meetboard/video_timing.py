@@ -14,6 +14,7 @@ needed to read touches off those clips later.
 Never official: clips are a reference for checking a disputed lane, nothing more.
 """
 import glob, json, os, re, shutil, subprocess, threading, time, urllib.request, zipfile
+import orphans
 
 FFMPEG_RELEASE = 'https://api.github.com/repos/BtbN/FFmpeg-Builds/releases/latest'
 FFMPEG_FALLBACK = 'https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-lgpl.zip'
@@ -296,6 +297,7 @@ class VideoTiming:
 
     def _ring_start(self, ff, url):
         os.makedirs(self.ring_dir, exist_ok=True)
+        orphans.kill_recorders(os.path.join(self.ring_dir, 'r'))    # an earlier run's recorders
         prefix = 'r%d_' % int(time.time())
         args = [ff, '-hide_banner', '-loglevel', 'error', '-nostats']
         if url.lower().startswith('rtsp'):

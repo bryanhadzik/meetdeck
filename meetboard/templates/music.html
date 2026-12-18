@@ -303,6 +303,19 @@
     <a href="/music?speaker=1" target="_blank">/music?speaker=1</a> and click <em>Enable sound</em> once. Leave that tab open.
     This page (on any phone, tablet or PC) is the remote.</p>
   {% endif %}
+  <h2>iTunes (Apple Music on the pool PC)</h2>
+  <div class="card" id="itCard">
+    <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+      <button class="btn" type="button" id="itPrev" title="Previous">&#9198;</button>
+      <button class="btn primary" type="button" id="itPlay">Play / Pause</button>
+      <button class="btn" type="button" id="itNext" title="Next">&#9197;</button>
+      <div style="min-width:220px"><div id="itTrack" style="font-weight:600">&mdash;</div><div class="small" id="itArtist"></div></div>
+      <label class="vol">iTunes volume <input type="range" id="itVol" min="0" max="100" value="50"> <span id="itVolT"></span></label>
+    </div>
+    <div style="margin-top:8px"><strong>Play on</strong> <span id="itSpk" class="small">Loading&hellip;</span></div>
+    <label style="display:block;margin-top:8px"><input type="checkbox" id="itDuck"> Pause iTunes during announcements on the WiiM, then resume</label>
+    <div class="small" id="itMsg" style="margin-top:6px"></div>
+  </div>
   <h2>Music output</h2>
   <div class="card" id="outCard">
     <div style="display:flex;flex-wrap:wrap;gap:14px;align-items:center">
@@ -867,6 +880,47 @@ $('up').addEventListener('submit', function (ev) {
     $('annInfo').textContent = info.join(' ');
   };
   $('annBtn').addEventListener('click', function () { $('annInfo').textContent = ''; annPost({action: 'play'}); });
+
+  /* ---- iTunes on the pool PC (COM through PowerShell on the server) ---- */
+  (function () {
+    if (!document.getElementById('itCard')) return;
+    var busy = false, speakers = [];
+    function show(d) {
+      if (!d.ok) { $('itMsg').textContent = d.error || 'iTunes not reachable'; return; }
+      $('itMsg').textContent = '';
+      $('itTrack').textContent = (d.state === 1 ? '\u25B6 ' : '\u275A\u275A ') + (d.track || 'Nothing playing');
+      $('itArtist').textContent = [d.artist, d.album].filter(Boolean).join(' \u00B7 ');
+      if (document.activeElement !== $('itVol')) { $('itVol').value = d.volume; $('itVolT').textContent = d.volume + '%'; }
+      $('itDuck').checked = !!d.duck;
+      speakers = d.speakers || [];
+      var box = $('itSpk'); box.innerHTML = '';
+      if (!speakers.length) box.textContent = 'No AirPlay speakers found (is Bonjour running?)';
+      speakers.forEach(function (sp) {
+        var l = document.createElement('label'); l.style.marginRight = '14px';
+        var c = document.createElement('input'); c.type = 'checkbox'; c.checked = !!sp.selected; c.value = sp.name;
+        c.addEventListener('change', function () {
+          var want = [].filter.call(box.querySelectorAll('input'), function (x) { return x.checked; }).map(function (x) { return x.value; });
+          send('speakers', want);
+        });
+        l.appendChild(c); l.appendChild(document.createTextNode(' ' + sp.name + (sp.available === false ? ' (offline)' : '')));
+        box.appendChild(l);
+      });
+    }
+    function send(cmd, arg) {
+      busy = true;
+      return fetch('/api/itunes', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({cmd: cmd, arg: arg})})
+        .then(function (r) { return r.json(); }).then(show).catch(function () { $('itMsg').textContent = 'iTunes not reachable'; })
+        .then(function () { busy = false; });
+    }
+    function poll() { if (!busy && !document.hidden) fetch('/api/itunes').then(function (r) { return r.json(); }).then(show).catch(function () {}); }
+    $('itPlay').addEventListener('click', function () { send('playpause'); });
+    $('itNext').addEventListener('click', function () { send('next'); });
+    $('itPrev').addEventListener('click', function () { send('prev'); });
+    $('itVol').addEventListener('input', function () { $('itVolT').textContent = this.value + '%'; });
+    $('itVol').addEventListener('change', function () { send('volume', +this.value); });
+    $('itDuck').addEventListener('change', function () { send('duck', this.checked); });
+    poll(); setInterval(poll, 5000);
+  })();
   $('annStop').addEventListener('click', function () { annPost({action: 'stop'}); });
   $('annFinal').addEventListener('click', function () { $('annInfo').textContent = ''; annPost({action: 'play_final'}); });
   $('annFinalSchool').addEventListener('change', function () { annPost({action: 'settings', final_school: this.checked}); });

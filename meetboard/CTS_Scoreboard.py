@@ -41,6 +41,7 @@ import obs_client
 import underwater
 import music
 import music_mute
+import itunes
 import wiim
 import blackout as blackout_mod
 import stream_chapters
@@ -2031,6 +2032,8 @@ def _wiim_status(text):
 
 def _wiim_ann_done(ann_id):
     _ann_seqs.pop(ann_id, None)
+    if settings.get('itunes_duck', True):
+        threading.Thread(target=itunes.resume_after_announcement, daemon=True).start()
     pl = _ann.get('playing')
     if pl and pl.get('id') == ann_id:
         _ann['playing'] = None
@@ -2804,6 +2807,8 @@ def _ann_send(items, text):
         if len(names) < len(items):
             print('WiiM announcement: %d of %d pieces have no recorded clip and are skipped' % (len(items) - len(names), len(items)))
         _ann_seqs[_ann['seq']] = names
+        if settings.get('itunes_duck', True):
+            itunes.pause_for_announcement()     # iTunes on AirPlay to the WiiM: pause it, resume after
         wiim_player.announce(_ann['seq'], '%s/announce/seq/%d.mp3' % (_wiim_base(), _ann['seq']))
         return None
     if not music_state.speaker_sid:
@@ -3395,6 +3400,35 @@ def route_api_announce_clips():
     have = announce.clips_on_disk(folder)
     return _cors(flask.jsonify({'saved': saved, 'clips': [{'clip': c, 'text': t, 'have': c in have}
                                                            for c, t in announce.clip_script()]}))
+
+@app.route('/api/itunes', methods=['GET', 'POST', 'OPTIONS'])
+def route_api_itunes():
+    """iTunes on the pool PC: GET status; POST {cmd: playpause|play|pause|next|prev|volume|speakers, arg}."""
+    if flask.request.method == 'OPTIONS':
+        return _cors(flask.make_response('', 204))
+    if flask.request.method == 'POST':
+        d = flask.request.get_json(silent=True, force=True) or {}
+        cmd = str(d.get('cmd') or '')
+        if cmd == 'duck':
+            settings['itunes_duck'] = bool(d.get('arg'))
+            save_settings()
+            cmd = 'status'
+        if cmd not in ('playpause', 'play', 'pause', 'next', 'prev', 'volume', 'speakers', 'status'):
+            return _cors(flask.make_response(flask.jsonify({'ok': False, 'error': 'unknown command'}), 400))
+        arg = d.get('arg', '')
+        if cmd == 'volume':
+            try:
+                arg = max(0, min(100, int(arg)))
+            except (TypeError, ValueError):
+                arg = 50
+        if cmd == 'speakers':
+            arg = '|'.join(str(x) for x in (arg or []) if str(x).strip() and '|' not in str(x))
+        r = itunes.run(cmd, arg)
+    else:
+        r = itunes.run('status')
+    r['duck'] = bool(settings.get('itunes_duck', True))
+    return _cors(flask.jsonify(r))
+
 
 @app.route('/music')
 def route_music():

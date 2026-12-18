@@ -1,0 +1,87 @@
+"""iTunes on the pool PC (Windows), driven through its COM interface from PowerShell.
+
+Lets the Music page play / pause / skip iTunes (Apple Music library), set its volume, and pick its AirPlay
+speakers (the WiiM). Announcements on the WiiM pause iTunes first and resume it afterwards.
+Only works where iTunes is installed and meet-board runs in the signed-in user's session (not as a service).
+"""
+import json
+import os
+import subprocess
+import threading
+
+_lock = threading.Lock()
+
+_PS = r'''
+$ErrorActionPreference = 'Stop'
+$cmd = $env:MB_ITUNES_CMD; $arg = $env:MB_ITUNES_ARG
+$it = New-Object -ComObject iTunes.Application
+switch ($cmd) {
+  'playpause' { $it.PlayPause() }
+  'play'      { $it.Play() }
+  'pause'     { $it.Pause() }
+  'next'      { $it.NextTrack() }
+  'prev'      { $it.BackTrack() }
+  'volume'    { $it.SoundVolume = [int]$arg }
+  'speakers'  {
+      $want = @($arg -split '\|' | Where-Object { $_ -ne '' })
+      foreach ($d in $it.AirPlayDevices) { $d.Selected = ($want -contains $d.Name) }
+  }
+}
+$t = $it.CurrentTrack
+$devs = @()
+try { foreach ($d in $it.AirPlayDevices) { $devs += @{name = $d.Name; selected = [bool]$d.Selected; active = [bool]$d.Active; available = [bool]$d.Available} } } catch {}
+$o = @{ok = $true; state = $it.PlayerState; volume = $it.SoundVolume;
+       track = $(if ($t) { $t.Name } else { '' }); artist = $(if ($t) { $t.Artist } else { '' });
+       album = $(if ($t) { $t.Album } else { '' }); position = $it.PlayerPosition;
+       duration = $(if ($t) { $t.Duration } else { 0 }); speakers = $devs}
+$o | ConvertTo-Json -Compress -Depth 4
+'''
+
+
+def available():
+    return os.name == 'nt'
+
+
+def run(cmd='status', arg=''):
+    """Run one iTunes command and return its status: {ok, state (0 stopped, 1 playing, 2/3 seeking), volume,
+    track, artist, album, position, duration, speakers: [{name, selected, active, available}]} or {ok: False, error}."""
+    if not available():
+        return {'ok': False, 'error': 'iTunes control only works on the Windows pool PC'}
+    env = dict(os.environ, MB_ITUNES_CMD=cmd, MB_ITUNES_ARG=str(arg or ''))
+    with _lock:
+        try:
+            p = subprocess.run(['powershell', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
+                                '-Command', _PS], capture_output=True, text=True, timeout=25, env=env,
+                               creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        except Exception as e:          # noqa: BLE001
+            return {'ok': False, 'error': 'could not run PowerShell (%s)' % e}
+    out = (p.stdout or '').strip().splitlines()
+    if p.returncode != 0 or not out:
+        err = (p.stderr or p.stdout or '').strip().splitlines()
+        return {'ok': False, 'error': (err[0] if err else 'iTunes did not answer')[:200]}
+    try:
+        d = json.loads(out[-1])
+    except ValueError:
+        return {'ok': False, 'error': 'unexpected answer from iTunes'}
+    sp = d.get('speakers')
+    d['speakers'] = sp if isinstance(sp, list) else ([sp] if isinstance(sp, dict) else [])
+    return d
+
+
+_paused_for_ann = {'on': False}
+
+
+def pause_for_announcement():
+    """Before an announcement on the WiiM: pause iTunes if it's playing (remember to resume)."""
+    if not available():
+        return
+    s = run('status')
+    if s.get('ok') and s.get('state') == 1:
+        run('pause')
+        _paused_for_ann['on'] = True
+
+
+def resume_after_announcement():
+    if _paused_for_ann['on']:
+        _paused_for_ann['on'] = False
+        run('play')

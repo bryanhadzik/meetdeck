@@ -205,7 +205,7 @@ def name_clip(name):
     return ('name_' + s)[:40] if s else ''
 
 
-def build_final(event_number, meta, lanes, school_of, team_name, relay=False):
+def build_final(event_number, meta, lanes, school_of, team_name, relay=False, school=True):
     """Pieces for a final-heat announcement naming every lane. lanes: [{'lane', 'name', 'team'}];
     school_of(code) -> the school clip names to try; team_name(code) -> the spoken school name."""
     parts = [('event_%d' % int(event_number), 'Event %s.' % words(event_number))]
@@ -231,7 +231,7 @@ def build_final(event_number, meta, lanes, school_of, team_name, relay=False):
                 parts.append((name_clip(nm), nm + '.'))
         else:
             parts.append((name_clip(name), name + '.'))
-            if code:
+            if code and school:
                 parts.append((school, spoken + '.'))
     return parts
 

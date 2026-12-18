@@ -2577,7 +2577,8 @@ def _ann_settings():
     a.setdefault('kokoro_voice', tts.DEFAULT_VOICE)
     a.setdefault('kokoro_speed', 1.0)
     a.setdefault('final_hold', False)
-    a.setdefault('final_kind', 'both')   # which final heats name the swimmers: ind | relay | both    # final heat of an event: not announced automatically (Announce final heat names the lanes)
+    a.setdefault('final_kind', 'both')
+    a.setdefault('final_school', True)   # final heat: the school after each swimmer's name   # which final heats name the swimmers: ind | relay | both    # final heat of an event: not announced automatically (Announce final heat names the lanes)
     a.setdefault('lanes', True)          # Kokoro only: "Lane one, Emma Larsen, Tooele." for every swimmer
     a.setdefault('say_like', dict(tts.BUILTIN_SAY_LIKE))   # Kokoro only: words it says wrong -> phonemes or respelling
     race_book.near_yards = 5 if (a.get('auto') and a.get('when') == 'near') else 0
@@ -2638,7 +2639,8 @@ def _ann_final_items(key):
     def team_name(code):
         return ((teams.get(code) or {}).get('name') or names.get(code) or code).strip()
     have = announce.clips_on_disk(_ann_folder())
-    parts = announce.build_final(e, meta, lanes, school_of, team_name, relay=bool(meta.get('relay')))
+    parts = announce.build_final(e, meta, lanes, school_of, team_name, relay=bool(meta.get('relay')),
+                                 school=bool(_ann_settings().get('final_school', True)))
     pieces = announce.resolve(announce.pick_clips(parts, have), have, meta)
     items = [{'url': '/announce/clip/%s.mp3' % p['clip'], 'say': p['say']} if p['clip'] in have else {'say': p['say']}
              for p in pieces]
@@ -2749,6 +2751,7 @@ def _ann_view():
                           if _ann_brk['timer'] else None)
     out['final_hold'] = bool(a.get('final_hold'))
     out['final_kind'] = a.get('final_kind', 'both')
+    out['final_school'] = bool(a.get('final_school', True))
     if out['target'] and out['target']['final']:
         try:
             _i, ftext, fmiss = _ann_final_items(key)
@@ -3279,6 +3282,8 @@ def route_api_announce():
                 a['lanes'] = bool(d['lanes'])
             if 'final_hold' in d:
                 a['final_hold'] = bool(d['final_hold'])
+            if 'final_school' in d:
+                a['final_school'] = bool(d['final_school'])
             if d.get('final_kind') in ('ind', 'relay', 'both'):
                 a['final_kind'] = d['final_kind']
             if isinstance(d.get('say_like'), str):

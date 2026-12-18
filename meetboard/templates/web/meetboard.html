@@ -508,7 +508,7 @@ function renderCurrent(){
   // so the names get the room
   var colL = box.closest('.colL') || box.parentNode;
   if (colL) colL.classList.toggle('preseed', !anyTime);
-  lanes.forEach(function(L){
+  (s.lane1_bottom === false ? lanes : lanes.slice().reverse()).forEach(function(L){
     var r = el('div', 'row' + (L.place === '1' && L.fin ? ' lead' : '') + (L.qc === 'sb' ? ' sbrow' : ''));
     paint(r, L.team);
     r.appendChild(el('div','stripe'));
@@ -568,7 +568,8 @@ function renderNext(){
   // area once the heat is on the blocks)
   var n = numLanes();
   var relayR = lanes.slice(0, n).some(function(l){ return (l.legs || []).some(function(x){ return trim(x); }); });
-  lanes.slice(0, n).forEach(function(l){
+  var nl = lanes.slice(0, n);
+  (s.lane1_bottom === false ? nl : nl.reverse()).forEach(function(l){
     var r = el('div','row');
     paint(r, l.team);
     r.appendChild(el('div','stripe'));
@@ -581,7 +582,7 @@ function renderNext(){
     box.appendChild(r);
   });
   var then = document.getElementById('then');
-  if (s.then_event !== '' && s.then_event != null){
+  if (false){   // the THEN line (heat after next) is not shown
     then.style.display = '';
     document.getElementById('thenTxt').textContent =
       'EV ' + s.then_event + ' · HEAT ' + s.then_heat +

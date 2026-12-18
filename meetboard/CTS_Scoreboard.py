@@ -111,6 +111,7 @@ settings = {
     'team_colors': {},           # {code: {name, color, alt}} overrides
     'board_home_team': '',
     'board_style': 'classic',
+    'board_lane1_bottom': True,  # lane 1 at the bottom of the board (closest to the spectators)
     'obs_url': 'ws://127.0.0.1:4455',  # OBS on this PC; obs-websocket v5
     'obs_password': '',    # classic | lanes | pool | light       # team that keeps its primary color on the board
     'github_token': '',          # only needed if the repo is private
@@ -1101,6 +1102,7 @@ def send_event_info():
     update["home_team"] = settings.get('board_home_team') or settings.get('team_home_tag', '')
     update["meet_title"] = settings.get('meet_title', '')
     update["board_style"] = settings.get('board_style', 'classic')
+    update["lane1_bottom"] = bool(settings.get('board_lane1_bottom', True))
     update["state_cut"] = _state_cut_payload(last_event_sent[0])
     update["state_now"] = _usc_event(last_event_sent[0])
     # lets the board tell a split from a finish time
@@ -5498,6 +5500,7 @@ def route_team_colors():
         style = flask.request.form.get('board_style', '')
         if style in meet_board.BOARD_STYLES:
             settings['board_style'] = style
+        settings['board_lane1_bottom'] = bool(flask.request.form.get('board_lane1_bottom'))
         home = flask.request.form.get('board_home_team', '').strip()
         settings['board_home_team'] = home
         save_settings()
@@ -5509,6 +5512,7 @@ def route_team_colors():
                                  in_meet=set(teams_in_meet),
                                  home_team=settings.get('board_home_team') or settings.get('team_home_tag', ''),
                                  board_style=settings.get('board_style', 'classic'),
+                                 lane1_bottom=settings.get('board_lane1_bottom', True),
                                  board_styles=meet_board.BOARD_STYLES,
                                  logos=_meet_logos(order),   # STAN shows the logo saved as SHS
                                  score_teams=[(k, label, settings.get(k, ''), settings.get(k + '_tag', ''))

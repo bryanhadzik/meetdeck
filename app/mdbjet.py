@@ -569,6 +569,8 @@ def build(tpl, spec, out_path) -> dict:
                 r["Relay_no"], r["Event_ptr"], r["Team_no"] = rel_no, ptr, tn
                 put_text(p, "Relay", r, "Team_ltr", ltr)
                 put_text(p, "Relay", r, "Rel_sex", "F" if e["gender"] == "W" else e["gender"])
+                if e.get("exh"):
+                    put_text(p, "Relay", r, "Fin_exh", "X")
                 if "lane" in e:
                     r["Fin_heat"], r["Fin_lane"] = int(e["heat"]), int(e["lane"])
                     n_seeded += 1

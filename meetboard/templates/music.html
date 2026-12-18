@@ -150,6 +150,7 @@
   <div class="card" id="annCard">
     <div class="ann">
       <button class="big" type="button" id="annBtn" disabled>Announce</button>
+      <button class="big" type="button" id="annStop" hidden title="Stop the announcement that is playing now">Stop announcement</button>
       <button class="big" type="button" id="annFinal" hidden title="Final heat of the event: says who is in every lane (lane, swimmer, school), then announcements go back to normal.">Announce final heat</button>
       <div class="what">
         <div class="k" id="annK">Next to announce</div>
@@ -827,6 +828,7 @@ $('up').addEventListener('submit', function (ev) {
     [].forEach.call(ex.children, function (b) { b.disabled = !d.speaker; });
     $('annSay').textContent = t ? '"' + (t.final && d.final_hold && t.final_text ? t.final_text : t.text) + '"' : '';
     $('annFinal').hidden = !(t && t.final);
+    $('annStop').hidden = !playing;
     $('annFinal').disabled = !t || !d.speaker || playing;
     $('annFinal').title = t && t.final_missing && t.final_missing.length ? 'Not recorded yet (spoken by the PC voice, skipped on the WiiM): ' + t.final_missing.join(', ') : 'Says who is in every lane, then announcements go back to normal.';
     $('annFinalHold').checked = !!d.final_hold;
@@ -865,6 +867,7 @@ $('up').addEventListener('submit', function (ev) {
     $('annInfo').textContent = info.join(' ');
   };
   $('annBtn').addEventListener('click', function () { $('annInfo').textContent = ''; annPost({action: 'play'}); });
+  $('annStop').addEventListener('click', function () { annPost({action: 'stop'}); });
   $('annFinal').addEventListener('click', function () { $('annInfo').textContent = ''; annPost({action: 'play_final'}); });
   $('annFinalSchool').addEventListener('change', function () { annPost({action: 'settings', final_school: this.checked}); });
   $('annFinalKind').addEventListener('change', function () { annPost({action: 'settings', final_kind: this.value}); });
@@ -1088,6 +1091,15 @@ if (SPEAKER) {
     noise.src.connect(noise.gain); noise.gain.connect(master);
     noise.src.start(); noise.gain.gain.setTargetAtTime(noiseLevel(d.db), ctx.currentTime, 0.1);
     annDuck(true);
+  });
+  socket.on('announce_stop', function () {          // the remote's Stop: cut the announcement off now
+    if (!ready) return;
+    var id = annId;
+    annQueue = []; annBusy = false; annId = null;
+    try { annPlayer.pause(); } catch (e) {}
+    if (window.speechSynthesis) speechSynthesis.cancel();
+    annDuck(false);
+    if (id != null) socket.emit('announce_done', {id: id});
   });
   socket.on('announce_play', function (d) {
     if (!ready || !d || !d.items) return;

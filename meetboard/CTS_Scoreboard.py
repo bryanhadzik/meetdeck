@@ -3237,6 +3237,17 @@ def route_api_announce():
                 _ann['timer'] = None
             key = _ann_target()
             err = _ann_play(key, 'final heat', final=True) if _ann_is_final(key) else 'the next heat is not a final heat'
+        elif act == 'stop':                  # stop the announcement being said right now
+            if _ann['timer']:
+                _ann['timer'].cancel()
+                _ann['timer'] = None
+            if _music_output_wiim():
+                wiim_player.cancel_announce()
+            if music_state.speaker_sid:
+                socketio.emit('announce_stop', {}, namespace='/music', to=music_state.speaker_sid)
+            socketio.emit('announce_stream_stop', {}, namespace='/scoreboard')
+            _ann['playing'] = None
+            print('Announcement stopped')
         elif act == 'extra':
             err = _ann_play_extra(str(d.get('clip') or ''))
         elif act == 'test':

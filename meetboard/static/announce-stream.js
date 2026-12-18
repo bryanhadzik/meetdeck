@@ -41,6 +41,11 @@ window.mbAnnounceStream = function (socket) {
   player.addEventListener('ended', function () { setTimeout(step, 120); });
   player.addEventListener('error', function () { step(); });
 
+  socket.on('announce_stream_stop', function () {
+    if (!busy) return;
+    queue = []; try { player.pause(); } catch (e) {} if (window.speechSynthesis) window.speechSynthesis.cancel();
+    done();
+  });
   socket.on('announce_stream', function (d) {
     if (!d || !d.items || !d.items.length) return;
     if (busy) { try { player.pause(); } catch (e) {} if (window.speechSynthesis) window.speechSynthesis.cancel(); }

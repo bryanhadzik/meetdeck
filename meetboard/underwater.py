@@ -11,6 +11,7 @@ full screen: it seeks to the dive, plays it in slow motion (playbackRate), and c
 it works with any ffmpeg build; the camera should send H.264.
 """
 import glob, os, subprocess, threading, time
+import orphans
 
 SEG_S = 1                   # buffer piece length (pieces still split only at the camera's keyframes)
 RING_KEEP_S = 90            # pieces older than this are dropped
@@ -117,6 +118,7 @@ class UnderwaterBoard:
 
     def _ring_start(self, ff, url):
         os.makedirs(self.ring_dir, exist_ok=True)
+        orphans.kill_recorders(os.path.join(self.ring_dir, 'u'))    # an earlier run's recorders
         prefix = 'u%d_' % int(time.time())
         args = [ff, '-hide_banner', '-loglevel', 'error', '-nostats']
         if url.lower().startswith('rtsp'):

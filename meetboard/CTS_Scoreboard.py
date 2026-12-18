@@ -2576,7 +2576,8 @@ def _ann_settings():
     a.setdefault('kokoro_url', tts.DEFAULT_URL)
     a.setdefault('kokoro_voice', tts.DEFAULT_VOICE)
     a.setdefault('kokoro_speed', 1.0)
-    a.setdefault('final_hold', False)    # final heat of an event: not announced automatically (Announce final heat names the lanes)
+    a.setdefault('final_hold', False)
+    a.setdefault('final_kind', 'both')   # which final heats name the swimmers: ind | relay | both    # final heat of an event: not announced automatically (Announce final heat names the lanes)
     a.setdefault('lanes', True)          # Kokoro only: "Lane one, Emma Larsen, Tooele." for every swimmer
     a.setdefault('say_like', dict(tts.BUILTIN_SAY_LIKE))   # Kokoro only: words it says wrong -> phonemes or respelling
     race_book.near_yards = 5 if (a.get('auto') and a.get('when') == 'near') else 0
@@ -2605,11 +2606,15 @@ def _ann_pieces(key):
 
 
 def _ann_is_final(key):
-    """The last heat of its event."""
+    """The last heat of its event, for the kind of event chosen (individual / relay / both)."""
     try:
-        return bool(key) and int(key[1]) >= (meta_heats(key[0]) or 10 ** 6)
+        if not key or int(key[1]) < (meta_heats(key[0]) or 10 ** 6):
+            return False
     except Exception:
         return False
+    kind = _ann_settings().get('final_kind', 'both')
+    relay = bool(((getattr(event_info, 'event_meta', {}) or {}).get(key[0]) or {}).get('relay'))
+    return kind == 'both' or (kind == 'relay') == relay
 
 
 def _ann_final_items(key):
@@ -2743,6 +2748,7 @@ def _ann_view():
     out['break_close'] = ({'label': _ann_brk['label'], 'in': max(0, int(_ann_brk['ends'] - time.time()))}
                           if _ann_brk['timer'] else None)
     out['final_hold'] = bool(a.get('final_hold'))
+    out['final_kind'] = a.get('final_kind', 'both')
     if out['target'] and out['target']['final']:
         try:
             _i, ftext, fmiss = _ann_final_items(key)
@@ -3273,6 +3279,8 @@ def route_api_announce():
                 a['lanes'] = bool(d['lanes'])
             if 'final_hold' in d:
                 a['final_hold'] = bool(d['final_hold'])
+            if d.get('final_kind') in ('ind', 'relay', 'both'):
+                a['final_kind'] = d['final_kind']
             if isinstance(d.get('say_like'), str):
                 a['say_like'] = tts.parse_say_like(d['say_like'][:5000])
             _ann_settings()                  # near-end estimate on/off follows auto + when

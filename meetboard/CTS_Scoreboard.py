@@ -2640,7 +2640,7 @@ def _ann_final_items(key):
         return ((teams.get(code) or {}).get('name') or names.get(code) or code).strip()
     have = announce.clips_on_disk(_ann_folder())
     parts = announce.build_final(e, meta, lanes, school_of, team_name, relay=bool(meta.get('relay')),
-                                 school=bool(_ann_settings().get('final_school', True)))
+                                 with_school=bool(_ann_settings().get('final_school', True)))
     pieces = announce.resolve(announce.pick_clips(parts, have), have, meta)
     items = [{'url': '/announce/clip/%s.mp3' % p['clip'], 'say': p['say']} if p['clip'] in have else {'say': p['say']}
              for p in pieces]

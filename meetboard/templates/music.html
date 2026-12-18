@@ -313,6 +313,9 @@
       <label class="vol">iTunes volume <input type="range" id="itVol" min="0" max="100" value="50"> <span id="itVolT"></span></label>
     </div>
     <div style="margin-top:8px"><strong>Play on</strong> <span id="itSpk" class="small">Loading&hellip;</span></div>
+    <div style="margin-top:10px;display:flex;gap:8px;align-items:center"><input type="text" id="itQ" placeholder="Search your iTunes library (song, artist, album)" style="flex:1;max-width:420px">
+      <button class="btn" type="button" id="itGo">Search</button></div>
+    <div id="itRes" style="max-height:260px;overflow:auto;margin-top:6px"></div>
     <label style="display:block;margin-top:8px"><input type="checkbox" id="itDuck"> Pause iTunes during announcements on the WiiM, then resume</label>
     <div class="small" id="itMsg" style="margin-top:6px"></div>
   </div>
@@ -919,6 +922,26 @@ $('up').addEventListener('submit', function (ev) {
     $('itVol').addEventListener('input', function () { $('itVolT').textContent = this.value + '%'; });
     $('itVol').addEventListener('change', function () { send('volume', +this.value); });
     $('itDuck').addEventListener('change', function () { send('duck', this.checked); });
+    function search() {
+      var q = $('itQ').value.trim(); if (!q) return;
+      $('itRes').textContent = 'Searching\u2026';
+      fetch('/api/itunes', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({cmd: 'search', arg: q})})
+        .then(function (r) { return r.json(); }).then(function (d) {
+          var box = $('itRes'); box.innerHTML = '';
+          if (!d.ok) { box.textContent = d.error || 'Search failed'; return; }
+          if (!d.results.length) { box.textContent = 'No songs found in the library. Add them in iTunes first (Apple Music songs must be added to the library).'; return; }
+          d.results.forEach(function (t) {
+            var row = document.createElement('div'); row.style.cssText = 'display:flex;gap:10px;align-items:center;padding:3px 0;border-bottom:1px solid #e3eaeb';
+            var b = document.createElement('button'); b.className = 'btn'; b.type = 'button'; b.textContent = '\u25B6 Play';
+            b.addEventListener('click', function () { send('playid', t.id); });
+            var tx = document.createElement('div'); tx.innerHTML = '<b></b> <span class="small"></span>';
+            tx.firstChild.textContent = t.name; tx.lastChild.textContent = [t.artist, t.album, t.time].filter(Boolean).join(' \u00B7 ');
+            row.appendChild(b); row.appendChild(tx); box.appendChild(row);
+          });
+        }).catch(function () { $('itRes').textContent = 'iTunes not reachable'; });
+    }
+    $('itGo').addEventListener('click', search);
+    $('itQ').addEventListener('keydown', function (e) { if (e.key === 'Enter') search(); });
     poll(); setInterval(poll, 5000);
   })();
   $('annStop').addEventListener('click', function () { annPost({action: 'stop'}); });

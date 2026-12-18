@@ -50,8 +50,21 @@ def _school(t: dict) -> str:
     return n.strip()
 
 
+def swum(m, v) -> bool:
+    """Every heat of the event is done: each swimmer still in it has a time or a status (DQ, no-show...).
+    Awards only print for finished events - places can still change while heats are left to swim."""
+    ents = [e for e in m["entries"] if e["event"] == v["ptr"] and not e["scr"]]
+    done = lambda e: e["time"] or (e["stat"] or "").strip()
+    heats = {e.get("heat") or 0 for e in ents}
+    # a heat counts as swum once any lane in it has a result (a no-show nobody marked doesn't hold the event back)
+    return bool(ents) and all(any(done(e) for e in ents if (e.get("heat") or 0) == h) for h in heats)
+
+
 def placed(m, v) -> list:
-    """[(place, entry)] for the swims that get an award: no exhibition, DQ or scratch; ties share a place."""
+    """[(place, entry)] for the swims that get an award: no exhibition, DQ or scratch; ties share a place.
+    Nothing for an event that hasn't been swum to the end."""
+    if not swum(m, v):
+        return []
     ents = [e for e in m["entries"] if e["event"] == v["ptr"] and not e["scr"]]
     fin = sorted((e for e in ents if e["time"] and not (e["stat"] or "").strip() and not e.get("exh")), key=lambda e: e["time"])
     top = TOP_REL if v.get("ind_rel") == "R" else TOP_IND
@@ -156,7 +169,8 @@ def _meet_line(mt) -> str:
 def awards_pdf(m, event: int = 0, skip: int = 0, rows=None) -> bytes:
     rows = labels(m, event) if rows is None else rows
     if not rows:
-        raise ValueError(("That event has" if event else "This meet has") + " no placed swims yet - nothing to print")
+        raise ValueError("That event hasn't been swum to the end yet - its awards print once every heat has results" if event
+                         else "No event has been swum to the end yet - awards print once every heat of an event has results")
     buf = io.BytesIO()
     c = canvas.Canvas(buf, pagesize=letter)
     c.setTitle(f"{m['meet'].get('name', '')} - award labels")

@@ -185,7 +185,7 @@ SAFE = re.compile(r'^[A-Za-z0-9_]{1,40}$')
 
 # ---------------------------------------------------------------- final heat: who is in each lane
 # "Event seven." + "Women's 50 freestyle." + "Final heat." + per lane "Lane one." + "Jenna Torman." + "Morgan."
-# (relays: "Lane one." + "Morgan." + "A relay.") + "Please report to the blocks."
+# (relays: "Lane one." + "Morgan." + "A relay.")
 #     lane_<n>              "Lane <n>."                n = 1..10
 #     final_heat            "Final heat."
 #     school_<team code>    "Morgan."                  the team code in the meet file (MOR)
@@ -231,7 +231,6 @@ def build_final(event_number, meta, lanes, school_of, team_name, relay=False):
             parts.append((name_clip(name), name + '.'))
             if code:
                 parts.append((school, spoken + '.'))
-    parts.append(('report', 'Please report to the blocks.'))
     return parts
 
 

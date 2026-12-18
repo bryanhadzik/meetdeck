@@ -4620,7 +4620,7 @@ def db_report(mid: str, kind: str, download: int = 0, lane: int = 0, team: int =
         url = _pub_url(st)
         if not url:
             raise HTTPException(400, "Set up Phone results first (Setup > Phone results) - the sign points to that page")
-        pdf, label = heatsheet.qr_sign_pdf(m, url, stream=bool(_stream(st) and st.get("stream_url"))), "results sign"
+        pdf, label = heatsheet.qr_sign_pdf(m, url, stream=bool(_stream(st))), "results sign"
     elif kind == "referee2":
         pdf, label = heatsheet.referee2_pdf(m, licensee), "referee program"
     elif kind in ("referee3a", "referee3b", "referee3c"):

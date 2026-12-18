@@ -168,6 +168,7 @@ public class Builder {
                 r.put("Team_no", tn);
                 put(r, rel, "Team_ltr", ltr);
                 put(r, rel, "Rel_sex", e.getString("gender").equals("W") ? "F" : e.getString("gender"));
+                if (e.optBoolean("exh")) put(r, rel, "Fin_exh", "X");
                 if (e.has("lane")) { r.put("Fin_heat", (short) e.getInt("heat")); r.put("Fin_lane", (short) e.getInt("lane")); nSeeded++; }
                 seed(r, rel, e);
                 rel.addRowFromMap(r);

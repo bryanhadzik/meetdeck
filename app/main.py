@@ -313,6 +313,8 @@ def _state(d: Path) -> dict:
     for e in entries:                       # Changes at the table: a swimmer marked exhibition (or not) for all their events
         if e["kind"] == "ind" and e["swimmers"] and e["swimmers"][0] in meta.get("exh", {}):
             e["exhibition"] = bool(meta["exh"][e["swimmers"][0]])
+        elif e["kind"] == "relay" and e["id"] in meta.get("exh_relay", {}):     # a relay marked exhibition
+            e["exhibition"] = bool(meta["exh_relay"][e["id"]])
     valid_ids = {e["id"] for e in entries}
     removed = set(meta.get("removed", [])) & valid_ids
     rules = {**DEFAULT_RULES, **meta.get("rules", {})}
@@ -1461,7 +1463,7 @@ def _db_apply(d: Path, ops: list, msg: str):
 @app.post("/api/meets/{mid}/table/op")
 def table_op(mid: str, body: dict):
     """Changes at the table on the meet database. op: event {swimmer, event_no, on, seed} | legs {id, legs}
-    | pull {swimmer} | relay_scratch {id, on} | add_relay {event_no, team, seed}."""
+    | pull {swimmer} | relay_scratch {id, on} | relay_exh {id, on} | add_relay {event_no, team, seed}."""
     d = _dir(mid)
     if not _dbfile(d).exists():
         raise HTTPException(400, "No meet database yet")
@@ -1497,6 +1499,8 @@ def table_op(mid: str, body: dict):
             ops, msg = meetdb.op_exh_athlete(m, ath_of(body["swimmer"]), bool(body.get("on")))
         elif op == "relay_scratch":
             ops, msg = meetdb.op_scratch(m, body["id"], bool(body.get("on")))
+        elif op == "relay_exh":
+            ops, msg = meetdb.op_exh(m, body["id"], bool(body.get("on")))
         elif op == "add_relay":
             ptr = ptr_of(body["event_no"])
             team = next((no for no, t in m["teams"].items() if t["abbr"] == body.get("team") or f"{t['abbr']}{no}" == body.get("team")), None)
@@ -1538,9 +1542,18 @@ def issue_ack(mid: str, body: dict):
 
 @app.post("/api/meets/{mid}/exhibition")
 def set_exhibition(mid: str, body: dict):
-    """Changes at the table (entry files): a swimmer swims exhibition in all their individual events, or not.
-    Goes into the meet database as Meet Manager's exhibition flag on each entry when it's built."""
+    """Changes at the table (entry files): a swimmer swims exhibition in all their individual events, or not;
+    or {relay: id, on}: one relay swims exhibition. Goes into the meet database as Meet Manager's exhibition flag
+    on each entry when it's built."""
     d = _dir(mid)
+    if body.get("relay"):
+        rid = str(body["relay"])
+        if not any(e["id"] == rid and e["kind"] == "relay" for e in _state(d)["entries"]):
+            raise HTTPException(400, "Unknown relay")
+        meta = _meta(d)
+        meta.setdefault("exh_relay", {})[rid] = bool(body.get("on"))
+        _save(d, meta)
+        return _state(d)
     key = body.get("swimmer", "")
     if key not in _state(d)["swimmers"]:
         raise HTTPException(400, "Unknown swimmer")
@@ -2248,7 +2261,7 @@ def _spec(d: Path) -> dict:
     entries = [{**common(e), **pos(e), "athlete": e["swimmers"][0], "exh": e["exhibition"], "who": who(e)}
                for e in active if e["kind"] == "ind"]
     relays = [{**common(e), **pos(e), "team": e["team"], "letter": e.get("relay", "A"),
-               "legs": {str(k): v for k, v in e["legs"].items()}} for e in active if e["kind"] == "relay"]
+               "legs": {str(k): v for k, v in e["legs"].items()}, "exh": bool(e.get("exhibition"))} for e in active if e["kind"] == "relay"]
     notes = {}
     for c in st["combos"]:
         if c["selected"] and c["fits"]:

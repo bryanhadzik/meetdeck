@@ -1905,8 +1905,8 @@ function renderTable() {
       return `<div class="leg" ${e.removed ? "" : `draggable="true"`} data-dleg="${esc(e.id)}|${i}" title="Drag to change the order, or onto another relay to swap"><span class="grip">&#10303;</span><span class="n">${medley ? LEG_MEDLEY[i] : "Leg " + (i + 1)}</span><select data-tbleg="${esc(e.id)}" data-i="${i}" ${e.removed ? "disabled" : ""}><option value="">&mdash; empty &mdash;</option>${extra}${o}</select>
         <button class="ghost small" data-tbup="${esc(e.id)}" data-i="${i}" ${i && !e.removed ? "" : "disabled"} title="Swim earlier">&#9650;</button><button class="ghost small" data-tbdn="${esc(e.id)}" data-i="${i}" ${i < 3 && !e.removed ? "" : "disabled"} title="Swim later">&#9660;</button></div>`;
     };
-    return `<div class="rc${why.length && !e.removed ? " bad" : ""}${e.removed ? " gone" : ""}${TB.flash === e.id ? " flash" : ""}" id="tbrel-${esc(e.id)}"><h4>#${esc(e.event_no)} ${esc(e.event)} &middot; ${esc(e.relay)} <span class="muted" style="font-weight:400">${esc(e.seed_fmt || "NT")}</span><span class="grow"></span>
-      ${TD() !== M ? `<button class="ghost small" data-tbrscr="${esc(e.id)}" data-on="${e.removed ? 0 : 1}">${e.removed ? "Put back" : "Scratch relay"}</button>` : e.added ? `<button class="ghost small" data-rmadd="${esc(e.id)}">Delete</button>` : `<button class="ghost small" data-${e.removed ? "rs" : "rm"}="${esc(e.id)}">${e.removed ? "Put back" : "Scratch relay"}</button>`}</h4>
+    return `<div class="rc${why.length && !e.removed ? " bad" : ""}${e.removed ? " gone" : ""}${TB.flash === e.id ? " flash" : ""}" id="tbrel-${esc(e.id)}"><h4>#${esc(e.event_no)} ${esc(e.event)} &middot; ${esc(e.relay)} <span class="muted" style="font-weight:400">${esc(e.seed_fmt || "NT")}</span>${e.exhibition ? ' <span class="chip" title="Exhibition relay: swims, gets a time, scores no points">exh</span>' : ""}<span class="grow"></span>
+      ${e.removed ? "" : `<button class="ghost small" ${TD() !== M ? "data-tbrexh" : "data-rexh"}="${esc(e.id)}" data-on="${e.exhibition ? 0 : 1}" title="${e.exhibition ? "Make this a scoring relay again" : "Exhibition: the relay swims and gets a time, but scores no points and gets no award"}">${e.exhibition ? "Not exh" : "Exh"}</button> `}${TD() !== M ? `<button class="ghost small" data-tbrscr="${esc(e.id)}" data-on="${e.removed ? 0 : 1}">${e.removed ? "Put back" : "Scratch relay"}</button>` : e.added ? `<button class="ghost small" data-rmadd="${esc(e.id)}">Delete</button>` : `<button class="ghost small" data-${e.removed ? "rs" : "rm"}="${esc(e.id)}">${e.removed ? "Put back" : "Scratch relay"}</button>`}</h4>
       ${legs.map(legRow).join("")}${e.removed ? "" : why.map(i => `<div class="why">${esc(i.msg)}</div>`).join("")}</div>`;
   }).join("") + `</div>`;
   if (TB.flash) { const el = document.getElementById("tbrel-" + TB.flash); if (el && TB.scroll) el.scrollIntoView({block: "center"}); TB.scroll = false; }
@@ -2006,6 +2006,8 @@ document.addEventListener("click", async ev => {
     return tbSaveLegs(rel, legs);
   }
   if (d.tbrscr) { ev.preventDefault(); return tbDb("relay_scratch", {id: d.tbrscr, on: d.on === "1"}, d.tbrscr); }
+  if (d.tbrexh) { ev.preventDefault(); return tbDb("relay_exh", {id: d.tbrexh, on: d.on === "1"}, d.tbrexh); }
+  if (d.rexh) { ev.preventDefault(); return tbCall(`/api/meets/${M.id}/exhibition`, J("POST", {relay: d.rexh, on: d.on === "1"}), d.rexh); }
   if (d.tbsw) {
     if (ev.target.closest("input,button,select")) return;
     ev.preventDefault();

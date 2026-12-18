@@ -195,6 +195,7 @@ class HytekEventLoader():
         self.age_codes_uncombined = {}
         self.seed_times_uncombined = {}
         self.relay_legs = {}   # (event, heat) -> {lane: [last names of the 4 legs]}
+        self.relay_leg_names = {}  # (event, heat) -> {lane: [full names of the legs]}
         self.team_names = {}   # team code -> full school name from the .hy3 (none in .scb)
         self.meet_info = {}    # {name, facility, date} from the .hy3 (none in .scb)
         self.combined = {}
@@ -224,6 +225,7 @@ class HytekEventLoader():
         self.age_codes.clear()
         self.seed_times.clear()
         self.relay_legs = {}
+        self.relay_leg_names = {}
         self.team_names = {}
         self.events_uncombined = copy.deepcopy(self.events)
         self.teams_uncombined = copy.deepcopy(self.teams)
@@ -413,6 +415,17 @@ class HytekEventLoader():
         except Exception:
             return None
 
+    def get_relay_leg_names(self, event_number, heat_number, lane):
+        """Full names (first last) of a relay's swimmers in leg order, when the start list has them."""
+        key = (event_number, heat_number)
+        legs = getattr(self, 'relay_leg_names', {}) or {}
+        if lane in legs.get(key, {}):
+            return list(legs[key][lane])
+        for src, dst in (self.combined or {}).items():
+            if dst == key and lane in legs.get(src, {}):
+                return list(legs[src][lane])
+        return []
+
     def get_relay_legs(self, event_number, heat_number, lane):
         """Last names of a relay's swimmers in leg order, or [] (also for
         .scb start lists, which carry no leg names)."""
@@ -445,6 +458,7 @@ class HytekEventLoader():
             "seed_times": self.seed_times,
             "seed_times_uncombined": self.seed_times_uncombined,
             "relay_legs": getattr(self, 'relay_legs', {}),
+            "relay_leg_names": getattr(self, 'relay_leg_names', {}) or {},
             "team_names": getattr(self, 'team_names', {}),
             "combined": self.combined,
         }, protocol=0).decode('utf8')
@@ -462,6 +476,7 @@ class HytekEventLoader():
         self.seed_times = o.get('seed_times', {})
         self.seed_times_uncombined = o.get('seed_times_uncombined', {})
         self.relay_legs = o.get('relay_legs', {})
+        self.relay_leg_names = o.get('relay_leg_names', {})
         self.team_names = o.get('team_names', {})
         self.combined = o['combined']
         self._compute_has_names()

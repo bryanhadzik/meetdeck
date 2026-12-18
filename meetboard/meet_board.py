@@ -337,6 +337,7 @@ def lanes_for(event_info, key, num_lanes):
             'team': event_info.get_team_code(e, h, lane),
             'seed': seed if seed is not None else '',
             'legs': event_info.get_relay_legs(e, h, lane) if hasattr(event_info, 'get_relay_legs') else [],
+            'leg_names': event_info.get_relay_leg_names(e, h, lane) if hasattr(event_info, 'get_relay_leg_names') else [],
         })
     return out
 

@@ -89,7 +89,7 @@
   .logo img { max-width:100%; max-height:100%; object-fit:contain; display:block; }
   .logo.none { visibility:hidden; }
   .tm.school { font-family:"Segoe UI", "Helvetica Neue", Arial, sans-serif; font-size:1.3cqw; font-weight:800;
-               letter-spacing:.02em; width:10cqw; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+               letter-spacing:.02em; width:11cqw; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .colR .logo { height:76%; border-radius:.4cqw; padding:.15cqw; box-shadow:0 0 0 .1cqw var(--tc, rgba(255,255,255,.2)); }
 
   /* column headings above the in-the-water lanes */
@@ -98,10 +98,13 @@
   .colhead > div { flex:0 0 auto; }
   .colhead .h-ln { width:.9cqw; } .colhead .h-sp { width:3cqw; }
   .colhead .h-nm { flex:1; }
-  .colhead .h-tm { width:10cqw; } .colhead .h-tm.code { width:8cqw; }
+  .colhead .h-tm { width:11cqw; } .colhead .h-tm.code { width:8cqw; }
   .colhead .h-drop { width:7cqw; text-align:right; color:#7fe0ab; }
   .colhead .h-tmr { width:13cqw; text-align:right; padding-right:.5cqw; }
   .colhead .h-pl { width:3cqw; text-align:center; }
+  /* on the blocks (seeds only): seed column hugs the time, no place column */
+  .colL.preseed .tmr, .colL.preseed .colhead .h-tmr { width:8.5cqw; padding-right:0; }
+  .colL.preseed .pl, .colL.preseed .colhead .h-pl { display:none; }
   .style-light .colhead { color:#51666d; } .style-light .colhead .h-drop { color:#127a3f; }
   .style-lanes .row.has-team .drop { color:var(--ink); }
   .style-light .drop { color:#127a3f; }
@@ -378,9 +381,9 @@ function alignLeft(box){
 }
 window.addEventListener('resize', function(){ var b = document.getElementById('rowsL'); if (b) alignLeft(b); });
 // Name cell; relays get their legs' last names on a second, smaller line
-function nameCell(name, team, legs){
+function nameCell(name, team, legs, relayHeat){
   legs = (legs || []).filter(function(x){ return trim(x); });
-  if (!legs.length) return el('div', 'nm' + (name ? '' : ' empty'), name || (team ? '' : '\u2014'));
+  if (!legs.length && !(relayHeat && name)) return el('div', 'nm' + (name ? '' : ' empty'), name || (team ? '' : '\u2014'));
   var d = el('div', 'nm relay');
   d.appendChild(el('div', 'nm1', name));
   var lg = el('div', 'legs');
@@ -500,13 +503,18 @@ function renderCurrent(){
     if (L.t) anyTime = true;
     lanes.push(L);
   });
+  var relayL = lanes.some(function(L){ return (s['lane_legs'+L.i] || []).some(function(x){ return trim(x); }); });
+  // on the blocks with only seeds showing: narrow seed column, no place column,
+  // so the names get the room
+  var colL = box.closest('.colL') || box.parentNode;
+  if (colL) colL.classList.toggle('preseed', !anyTime);
   lanes.forEach(function(L){
     var r = el('div', 'row' + (L.place === '1' && L.fin ? ' lead' : '') + (L.qc === 'sb' ? ' sbrow' : ''));
     paint(r, L.team);
     r.appendChild(el('div','stripe'));
     r.appendChild(el('div','ln mono', String(L.i)));
     if (logos) r.appendChild(logoCell(L.team));
-    r.appendChild(nameCell(L.name, L.team, s['lane_legs'+L.i]));
+    r.appendChild(nameCell(L.name, L.team, s['lane_legs'+L.i], relayL));
     r.appendChild(logos ? el('div','tm school', L.team ? schoolName(L.team) : '') : el('div','tm mono', L.team));
     if (states){
       var q = el('div','q mono');
@@ -559,6 +567,7 @@ function renderNext(){
   // No seed times here: swimmer names get the room (seeds show in the main
   // area once the heat is on the blocks)
   var n = numLanes();
+  var relayR = lanes.slice(0, n).some(function(l){ return (l.legs || []).some(function(x){ return trim(x); }); });
   lanes.slice(0, n).forEach(function(l){
     var r = el('div','row');
     paint(r, l.team);
@@ -566,7 +575,7 @@ function renderNext(){
     r.appendChild(el('div','ln mono', String(l.lane)));
     var lg = anyLogos();
     if (lg) r.appendChild(logoCell(l.team));
-    r.appendChild(nameCell(l.name, l.team, l.legs));
+    r.appendChild(nameCell(l.name, l.team, l.legs, relayR));
     // with logos the tile identifies the school; the code only where a team has no logo
     if (!lg || !(s.team_logos || {})[l.team]) r.appendChild(el('div','tm mono', l.team || ''));
     box.appendChild(r);
@@ -595,14 +604,23 @@ function renderScores(){
   });
 }
 
+// Shrink names that don't fit, but keep one size per column: every name in a
+// column takes the size its longest name needs, so the text is uniform.
 function fitNames(){
-  var cells = document.querySelectorAll('.nm:not(.relay), .nm.relay .nm1, .colL .tm');
-  for (var i = 0; i < cells.length; i++){
-    var c = cells[i]; c.style.fontSize = '';
-    if (c.scrollWidth <= c.clientWidth) continue;
-    var base = parseFloat(getComputedStyle(c).fontSize), f = base;
-    while (c.scrollWidth > c.clientWidth && f > base * 0.6){ f -= base * 0.03; c.style.fontSize = f + 'px'; }
-  }
+  ['.colL .nm:not(.relay)', '.colL .nm.relay .nm1', '.colL .tm',
+   '.colR .nm:not(.relay)', '.colR .nm.relay .nm1'].forEach(function(sel){
+    var cells = document.querySelectorAll(sel), min = Infinity, base = 0;
+    for (var i = 0; i < cells.length; i++) cells[i].style.fontSize = '';
+    for (var i = 0; i < cells.length; i++){
+      var c = cells[i];
+      if (!c.textContent) continue;
+      base = parseFloat(getComputedStyle(c).fontSize); var f = base;
+      while (c.scrollWidth > c.clientWidth && f > base * 0.6){ f -= base * 0.03; c.style.fontSize = f + 'px'; }
+      min = Math.min(min, f);
+    }
+    if (min < base) for (var j = 0; j < cells.length; j++) cells[j].style.fontSize = min + 'px';
+  });
+  var b = document.getElementById('rowsL'); if (b) alignLeft(b);
 }
 window.addEventListener('resize', function(){ fitNames(); });
 

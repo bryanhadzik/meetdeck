@@ -662,7 +662,7 @@ function renderMic() {
   if (document.activeElement !== sel) {
     sel.innerHTML = '';
     var o0 = document.createElement('option'); o0.value = ''; o0.textContent = 'Default input'; sel.appendChild(o0);
-    devs.forEach(function (d) { var o = document.createElement('option'); o.value = d.id; o.textContent = d.label || 'Input ' + (sel.options.length); sel.appendChild(o); });
+    devs.forEach(function (d) { var o = document.createElement('option'); o.value = d.id; o.textContent = d.label || 'Input ' + (sel.options.length) + ' (turn the mic on once to see its name)'; sel.appendChild(o); });
     if (want && !devs.some(function (d) { return d.id === want; })) { var ox = document.createElement('option'); ox.value = want; ox.textContent = '(saved input, not found)'; sel.appendChild(ox); }
     sel.value = want;
   }
@@ -1115,6 +1115,11 @@ if (SPEAKER) {
     audioInit();
     socket.emit('speaker_hello', {ready: true});
     follow(); micFollow();
+    if (!(st.mic || {}).on) micReport('Mic is off.');      // list the inputs right away, not only once the mic is on
+    if (navigator.mediaDevices && navigator.mediaDevices.addEventListener)
+      navigator.mediaDevices.addEventListener('devicechange', function () {   // a mic plugged in / out: refresh the list
+        micReport(micStream ? 'Live: ' + ((micStream.getAudioTracks()[0] || {}).label || 'microphone') : 'Mic is off.');
+      });
   });
 
 

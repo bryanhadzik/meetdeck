@@ -183,6 +183,7 @@
       <label title="Which final heats get Announce final heat (every lane's swimmers)">Announce final heat for
         <select id="annFinalKind"><option value="ind">last heat swimmers (individual events)</option><option value="relay">last heat relay swimmers</option><option value="both">both last heat and last heat relay swimmers</option></select></label>
       <label><input type="checkbox" id="annFinalSchool"> Say the school after each swimmer</label>
+      <label title="Only Announce final heat: the music doesn't dip or pause while it's said. Every other announcement works as before. With the music on the WiiM, the final heat call goes out through the pool PC's sound (the speaker tab), like the mic."><input type="checkbox" id="annFinalMusic"> Allow music to keep playing during the final heat announcement</label>
       </div>
       <label class="vol annvol" title="Announcements only - the music volume is separate. Over 100% boosts quiet clips.">Announcement volume <input type="range" id="annVol" min="0" max="150" value="100"> <span id="annVolT">100%</span></label>
       <span class="small" id="annInfo"></span>
@@ -851,6 +852,7 @@ $('up').addEventListener('submit', function (ev) {
     $('annFinal').title = t && t.final_missing && t.final_missing.length ? 'Not recorded yet (spoken by the PC voice, skipped on the WiiM): ' + t.final_missing.join(', ') : 'Says who is in every lane, then announcements go back to normal.';
     $('annFinalHold').checked = !!d.final_hold;
     $('annFinalSchool').checked = d.final_school !== false;
+    $('annFinalMusic').checked = !!d.final_music;
     if (document.activeElement !== $('annFinalKind')) $('annFinalKind').value = d.final_kind || 'both';
     $('annAuto').checked = !!d.auto; $('annDelay').value = String(d.delay);
     $('annWhen').value = d.when || 'end'; $('annDelayL').style.display = d.when === 'near' ? 'none' : '';
@@ -983,6 +985,7 @@ $('up').addEventListener('submit', function (ev) {
   $('annFinalSchool').addEventListener('change', function () { annPost({action: 'settings', final_school: this.checked}); });
   $('annFinalKind').addEventListener('change', function () { annPost({action: 'settings', final_kind: this.value}); });
   $('annFinalHold').addEventListener('change', function () { annPost({action: 'settings', final_hold: this.checked}); });
+  $('annFinalMusic').addEventListener('change', function () { annPost({action: 'settings', final_music: this.checked}); });
   $('annPrev').addEventListener('click', function () { annPost({action: 'prev'}); });
   $('annNext').addEventListener('click', function () { annPost({action: 'next'}); });
   $('annAuto').addEventListener('change', function () { annPost({action: 'settings', auto: this.checked}); });
@@ -1216,7 +1219,9 @@ if (SPEAKER) {
     if (!ready || !d || !d.items) return;
     window.annApplyVolume();
     if (ctx && ctx.state === 'suspended') ctx.resume();
-    annQueue = d.items.slice(); annBusy = true; annDuck(true); annId = d.id;
+    annQueue = d.items.slice(); annBusy = true; annId = d.id;
+    if (d.keep_music) { annStep(); return; }   // final heat with the box ticked: the music keeps playing
+    annDuck(true);
     setTimeout(annStep, 350);            // let the music dip first
   });
   /* ---- the mixer: music and mic into one output ----

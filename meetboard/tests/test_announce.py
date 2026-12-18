@@ -235,3 +235,30 @@ def test_break_announcement_closes_the_pool_30s_early(board, monkeypatch):
     c.post('/api/announce', json={'action': 'extra', 'clip': 'x_break10'})
     c.post('/api/announce', json={'action': 'break_cancel'})
     assert c.get('/api/announce').get_json()['break_close'] is None and started[-1].cancelled
+
+
+def test_final_heat_can_keep_the_music_playing(board, monkeypatch):
+    """Allow music to keep playing during the final heat announcement: only Announce final heat; the WiiM
+    isn't told to announce (it would pause the music), the speaker tab says it without dipping the music."""
+    monkeypatch.setattr(C, 'last_event_sent', (1, 1))
+    c = C.app.test_client()
+    C._ann['override'] = (1, 2)                                     # last heat of event 1
+    assert c.get('/api/announce').get_json()['final_music'] is False
+    c.post('/api/announce', json={'action': 'play_final'})
+    play = [d for ev, d, k in board if ev == 'announce_play'][-1]
+    assert not play.get('keep_music')                              # box off: as before
+    r = c.post('/api/announce', json={'action': 'settings', 'final_music': True}).get_json()
+    assert r['final_music'] is True
+    wiim_calls = []
+    monkeypatch.setitem(C.settings, 'music_output', 'wiim')
+    monkeypatch.setitem(C.settings, 'wiim_host', '192.0.2.5')
+    monkeypatch.setattr(C.wiim_player, 'announce', lambda *a: wiim_calls.append(a))
+    monkeypatch.setattr(C.itunes, 'pause_for_announcement', lambda: wiim_calls.append('itunes'))
+    C._ann['override'] = (1, 2)
+    assert c.post('/api/announce', json={'action': 'play_final'}).status_code == 200
+    play = [(d, k) for ev, d, k in board if ev == 'announce_play'][-1]
+    assert play[0]['keep_music'] is True and play[1]['to'] == 'spk' and wiim_calls == []
+    n = len([1 for ev, d, k in board if ev == 'announce_play'])
+    C._ann.update(announced=set(), override=(1, 1))                # an ordinary heat still goes to the WiiM
+    r = c.post('/api/announce', json={'action': 'play'}).get_json()
+    assert 'WiiM' in (r.get('error') or '') and len([1 for ev, d, k in board if ev == 'announce_play']) == n

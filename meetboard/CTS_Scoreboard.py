@@ -2581,6 +2581,7 @@ def _ann_settings():
     a.setdefault('kokoro_speed', 1.0)
     a.setdefault('final_hold', False)
     a.setdefault('final_kind', 'both')
+    a.setdefault('final_music', False)   # Announce final heat: the music keeps playing (no dip, no pause)
     a.setdefault('final_school', True)   # final heat: the school after each swimmer's name   # which final heats name the swimmers: ind | relay | both    # final heat of an event: not announced automatically (Announce final heat names the lanes)
     a.setdefault('lanes', True)          # Kokoro only: "Lane one, Emma Larsen, Tooele." for every swimmer
     a.setdefault('say_like', dict(tts.BUILTIN_SAY_LIKE))   # Kokoro only: words it says wrong -> phonemes or respelling
@@ -2755,6 +2756,7 @@ def _ann_view():
                           if _ann_brk['timer'] else None)
     out['final_hold'] = bool(a.get('final_hold'))
     out['final_kind'] = a.get('final_kind', 'both')
+    out['final_music'] = bool(a.get('final_music'))
     out['final_school'] = bool(a.get('final_school', True))
     if out['target'] and out['target']['final']:
         try:
@@ -2798,9 +2800,18 @@ def on_announce_stream_state(d):
     socketio.start_background_task(stream_mute.announce_changed, playing)
 
 
-def _ann_send(items, text):
+def _ann_send(items, text, keep_music=False):
     """Play an announcement on the music output: the speaker tab, or the WiiM.
-    The WiiM can only play recorded clips (the speaker tab can also speak missing ones)."""
+    The WiiM can only play recorded clips (the speaker tab can also speak missing ones).
+    keep_music: the music keeps playing under it. The speaker tab says it without dipping the music; with the
+    music on the WiiM it goes out through the speaker tab (the pool PC's sound, like the mic), so the WiiM
+    never pauses. With no speaker tab open the WiiM announces it the usual way (music pauses)."""
+    if keep_music and music_state.speaker_sid:
+        socketio.emit('announce_play', {'id': _ann['seq'], 'items': items, 'text': text, 'keep_music': True},
+                      namespace='/music', to=music_state.speaker_sid)
+        return None
+    if keep_music:
+        print('Final heat: no speaker tab open, so the music pauses for it on the WiiM')
     if _music_output_wiim():
         names = [it['url'].rsplit('/', 1)[-1][:-4] for it in items if it.get('url')]
         if not names:
@@ -2991,7 +3002,7 @@ def _ann_play(key, why='button', final=False):
     else:
         items, text = _ann_items(key)
     _ann['seq'] += 1
-    err = _ann_send(items, text)
+    err = _ann_send(items, text, keep_music=bool(final and _ann_settings().get('final_music')))
     if err:
         return err
     _ann_to_stream(items)
@@ -3310,6 +3321,8 @@ def route_api_announce():
                 a['final_hold'] = bool(d['final_hold'])
             if 'final_school' in d:
                 a['final_school'] = bool(d['final_school'])
+            if 'final_music' in d:
+                a['final_music'] = bool(d['final_music'])
             if d.get('final_kind') in ('ind', 'relay', 'both'):
                 a['final_kind'] = d['final_kind']
             if isinstance(d.get('say_like'), str):

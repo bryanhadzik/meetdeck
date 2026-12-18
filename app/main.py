@@ -4713,7 +4713,7 @@ def db_report(mid: str, kind: str, download: int = 0, lane: int = 0, team: int =
     elif kind == "relayblank":
         import relayslips
         pdf, label = relayslips.blank_slips_pdf(m, event=event, per_event=n), "blank relay slips"
-    elif kind == "awards":             # Avery 5160 award labels: top 16 individual, top 8 relays
+    elif kind == "awards":             # Avery 5160 award labels: top 12 individual, top 3 relays
         import awards
         try:
             pdf = awards.awards_pdf(m, event=event, skip=skip)

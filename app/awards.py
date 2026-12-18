@@ -1,6 +1,6 @@
 """Award labels on Avery 5160 / 8160 sheets (30 labels: 3 across, 10 down, 2-5/8" x 1").
 
-awards_pdf(m, event=0, skip=0): (event = the event's ptr) one label per placed swim - top 16 individual, top 8 relays - in event order,
+awards_pdf(m, event=0, skip=0): (event = the event's ptr) one label per placed swim - top 12 individual, top 3 relays - in event order,
 packed onto the sheet. event=N prints just that event. skip=K leaves the first K labels of the first sheet empty
 (a sheet that's partly used). test_pdf(): one sheet with every label numbered, to check the printer
 lines up before printing on the real stickers.
@@ -23,7 +23,7 @@ LBL_W, LBL_H = 2.625 * IN, 1.0 * IN
 LEFT, TOP = 0.1875 * IN, 0.5 * IN
 PITCH_X, PITCH_Y = 2.75 * IN, 1.0 * IN
 PAD = 0.1 * IN
-TOP_IND, TOP_REL = 16, 8
+TOP_IND, TOP_REL = 12, 3
 
 SEX = {"F": "Women", "W": "Women", "G": "Women", "M": "Men", "B": "Men", "X": "Mixed"}
 STROKE = {"A": "Freestyle", "B": "Backstroke", "C": "Breaststroke", "D": "Butterfly", "E": "IM"}

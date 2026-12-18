@@ -1,12 +1,14 @@
 """Award labels on Avery 5160 / 8160 sheets (30 labels: 3 across, 10 down, 2-5/8" x 1").
 
-awards_pdf(m, event=0, skip=0): one label per placed swimmer - top 16 individual, top 8 relays - in event order,
+awards_pdf(m, event=0, skip=0): (event = the event's ptr) one label per placed swim - top 16 individual, top 8 relays - in event order,
 packed onto the sheet. event=N prints just that event. skip=K leaves the first K labels of the first sheet empty
 (a sheet that's partly used). test_pdf(): one sheet with every label outlined and numbered, to check the printer
 lines up before printing on the real stickers.
-Print at 100% (no "fit to page") - MeetDeck's Print now already does.
+Print at 100% (no "fit to page") - MeetDeck's direct print already does.
 """
+import datetime as dt
 import io
+import re
 
 from reportlab.lib.pagesizes import letter
 from reportlab.pdfgen import canvas
@@ -16,10 +18,11 @@ import meetdb
 IN = 72.0
 PAGE_W, PAGE_H = letter
 COLS, ROWS = 3, 10
+PER_SHEET = COLS * ROWS
 LBL_W, LBL_H = 2.625 * IN, 1.0 * IN
 LEFT, TOP = 0.1875 * IN, 0.5 * IN
 PITCH_X, PITCH_Y = 2.75 * IN, 1.0 * IN
-PAD = 0.09 * IN
+PAD = 0.1 * IN
 TOP_IND, TOP_REL = 16, 8
 
 SEX = {"F": "Women", "W": "Women", "G": "Women", "M": "Men", "B": "Men", "X": "Mixed"}
@@ -39,11 +42,12 @@ def event_label(v, course=3) -> str:
 
 
 def _school(t: dict) -> str:
+    """Short school name for a label: "Tooele High School Swimming" -> "Tooele", "Bear River High School (UT)" -> "Bear River"."""
     n = (t or {}).get("name") or (t or {}).get("abbr") or ""
-    for suf in (" High School", " HS", " H.S."):
-        if n.endswith(suf):
-            n = n[: -len(suf)]
-    return n
+    n = re.sub(r"\s*\((UT|Utah)\)", "", n)
+    n = re.sub(r"\s+(Swim(ming)?( (and|&) Dive| Team)?|Aquatics)$", "", n, flags=re.I)
+    n = re.sub(r"\s+(High School|H\.?S\.?)$", "", n, flags=re.I)
+    return n.strip()
 
 
 def placed(m, v) -> list:
@@ -62,20 +66,31 @@ def placed(m, v) -> list:
     return out
 
 
+def events_with_awards(m) -> list:
+    """[{no, event, count}] for events that have placed swims, in event order (the Print menu's event list)."""
+    course = m["meet"].get("course") or 3
+    out = []
+    for v in sorted(m["events"], key=lambda v: (v.get("order") or (99, v["no"]), v["no"])):
+        n = len(placed(m, v))
+        if n:
+            out.append({"no": v["no"], "event": event_label(v, course), "count": n})
+    return out
+
+
 def labels(m, event: int = 0) -> list:
-    """Everything that goes on the labels, in event order: dicts with event, place, who, school, legs, time."""
+    """Everything that goes on the labels, in event order: dicts with no, event, place, who, school, legs, time."""
     course = m["meet"].get("course") or 3
     aths, teams = m["athletes"], m["teams"]
     nm = lambda a: f"{a.get('pref') or a.get('first', '')} {a.get('last', '')}".strip() if a else ""
     out = []
     for v in sorted(m["events"], key=lambda v: (v.get("order") or (99, v["no"]), v["no"])):
-        if event and v["no"] != event:
+        if event and v["ptr"] != event:       # event = the event's ptr, like the other Print menu rows
             continue
         relay = v.get("ind_rel") == "R"
         for place, e in placed(m, v):
             if relay:
                 t = teams.get(e["team"], {})
-                who = f"{_school(t)} {e.get('ltr') or ''}".strip()
+                who = f"{_school(t)} {e.get('ltr') or ''}".strip() + " Relay"
                 legs = [nm(aths.get(x)) for x in (e.get("legs") or [])[:4] if x]
                 school = ""
             else:
@@ -88,9 +103,7 @@ def labels(m, event: int = 0) -> list:
 
 def _slot(i):
     col, row = i % COLS, (i // COLS) % ROWS
-    x = LEFT + col * PITCH_X
-    y_top = PAGE_H - TOP - row * PITCH_Y           # label's top edge in PDF coordinates
-    return x, y_top
+    return LEFT + col * PITCH_X, PAGE_H - TOP - row * PITCH_Y      # label's left and top edges, PDF coordinates
 
 
 def _fit(c, text, font, size, width, min_size=5.5):
@@ -101,57 +114,58 @@ def _fit(c, text, font, size, width, min_size=5.5):
     return text, size
 
 
+def _line(c, x, y, text, font, size, w, right=None):
+    t, s = _fit(c, text, font, size, w)
+    c.setFont(font, s)
+    c.drawString(x, y, t)
+
+
 def _draw(c, L, x, y_top, meet_line):
     w = LBL_W - 2 * PAD
-    x0 = x + PAD
-    # line 1: meet name (small)
-    t, s = _fit(c, meet_line, "Helvetica", 6.5, w)
-    c.setFont("Helvetica", s)
-    c.drawString(x0, y_top - PAD - 6, t)
-    # line 2: place (big, left) and time (right)
+    x0, top = x + PAD, y_top - PAD
+    c.setFillGray(0.35)
+    _line(c, x0, top - 5.5, meet_line, "Helvetica", 6.5, w)
+    c.setFillGray(0)
     c.setFont("Helvetica-Bold", 15)
-    c.drawString(x0, y_top - PAD - 22, ordinal(L["place"]) + " Place")
-    c.setFont("Helvetica-Bold", 11)
-    c.drawRightString(x0 + w, y_top - PAD - 21, L["time"])
-    # line 3: event
-    t, s = _fit(c, f"Event {L['no']}  {L['event']}", "Helvetica-Bold", 8.5, w)
-    c.setFont("Helvetica-Bold", s)
-    c.drawString(x0, y_top - PAD - 33, t)
-    # line 4 (+5): swimmer and school, or relay team and its legs
+    c.drawString(x0, top - 21, ordinal(L["place"]) + " Place")
+    c.setFont("Helvetica-Bold", 12)
+    c.drawRightString(x0 + w, top - 21, L["time"])
+    _line(c, x0, top - 32, f"Event {L['no']}  {L['event']}", "Helvetica-Bold", 8.5, w)
     if L["legs"]:
-        t, s = _fit(c, L["who"], "Helvetica-Bold", 9, w)
-        c.setFont("Helvetica-Bold", s)
-        c.drawString(x0, y_top - PAD - 44, t)
-        t, s = _fit(c, ", ".join(L["legs"]), "Helvetica", 6.5, w)
-        c.setFont("Helvetica", s)
-        c.drawString(x0, y_top - PAD - 53, t)
+        _line(c, x0, top - 42.5, L["who"], "Helvetica-Bold", 9, w)
+        legs = L["legs"]
+        _line(c, x0, top - 50.5, ", ".join(legs[:2]), "Helvetica", 7, w)
+        if len(legs) > 2:
+            _line(c, x0, top - 58, ", ".join(legs[2:]), "Helvetica", 7, w)
     else:
-        line = L["who"] + (f"  -  {L['school']}" if L["school"] else "")
-        t, s = _fit(c, line, "Helvetica-Bold", 9.5, w)
-        c.setFont("Helvetica-Bold", s)
-        c.drawString(x0, y_top - PAD - 46, t)
+        _line(c, x0, top - 45, L["who"], "Helvetica-Bold", 10.5, w)
+        if L["school"]:
+            _line(c, x0, top - 55.5, L["school"], "Helvetica", 8.5, w)
 
 
-def awards_pdf(m, event: int = 0, skip: int = 0) -> bytes:
-    rows = labels(m, event)
-    if not rows:
-        raise ValueError(("Event %d has" % event if event else "This meet has") + " no placed swims yet - nothing to print")
-    mt = m["meet"]
-    meet_line = mt.get("name") or ""
+def _meet_line(mt) -> str:
+    s = mt.get("name") or ""
     try:
-        import datetime as dt
         d = dt.date.fromisoformat(mt.get("start") or "")
-        meet_line += f"  -  {d.month}/{d.day}/{d.year}"
+        s += f"  -  {d.month}/{d.day}/{d.year}"
     except Exception:
         pass
+    return s
+
+
+def awards_pdf(m, event: int = 0, skip: int = 0, rows=None) -> bytes:
+    rows = labels(m, event) if rows is None else rows
+    if not rows:
+        raise ValueError(("That event has" if event else "This meet has") + " no placed swims yet - nothing to print")
     buf = io.BytesIO()
     c = canvas.Canvas(buf, pagesize=letter)
-    c.setTitle(f"{mt.get('name', '')} - award labels")
-    i = max(0, min(COLS * ROWS - 1, int(skip or 0)))
+    c.setTitle(f"{m['meet'].get('name', '')} - award labels")
+    ml = _meet_line(m["meet"])
+    i = max(0, min(PER_SHEET - 1, int(skip or 0)))
     for L in rows:
-        if i and i % (COLS * ROWS) == 0:
+        if i and i % PER_SHEET == 0:
             c.showPage()
-        _draw(c, L, *_slot(i), meet_line)
+        _draw(c, L, *_slot(i), ml)
         i += 1
     c.showPage()
     c.save()
@@ -159,25 +173,27 @@ def awards_pdf(m, event: int = 0, skip: int = 0) -> bytes:
 
 
 def test_pdf(m=None) -> bytes:
-    """One Avery 5160 sheet: every label outlined, numbered and filled with a sample award, to hold up to the
-    stickers (or print on plain paper and lay over a sticker sheet) before the real print."""
+    """One Avery 5160 sheet: every label outlined and numbered with a sample award in it. Print it on plain paper
+    and hold it over a sticker sheet against the light: the dashed boxes should sit on the labels."""
     buf = io.BytesIO()
     c = canvas.Canvas(buf, pagesize=letter)
     c.setTitle("Award labels - test sheet (Avery 5160)")
-    meet = ((m or {}).get("meet") or {}).get("name") or "Test meet"
-    sample = {"no": 4, "event": "Women 200 Freestyle", "place": 1, "who": "Sample Swimmer", "school": "Tooele",
-              "legs": [], "time": "2:01.45"}
-    for i in range(COLS * ROWS):
+    ml = _meet_line((m or {}).get("meet") or {"name": "Test meet"})
+    ind = {"no": 4, "event": "Women 200 Freestyle", "who": "Sample Swimmer", "school": "Tooele", "legs": [], "time": "2:01.45"}
+    rel = {"no": 1, "event": "Men 200 Medley Relay", "who": "Tooele A Relay", "school": "",
+           "legs": ["William Von Niederhausern", "Hector Lozano", "Gavin Miller", "Jason Rice"], "time": "1:55.26"}
+    for i in range(PER_SHEET):
         x, y_top = _slot(i)
         c.setLineWidth(0.5)
         c.setDash(2, 2)
         c.roundRect(x, y_top - LBL_H, LBL_W, LBL_H, 0.07 * IN, stroke=1, fill=0)
         c.setDash()
         c.setFont("Helvetica", 6)
-        c.drawRightString(x + LBL_W - PAD, y_top - LBL_H + PAD - 1, f"#{i + 1}  row {i // COLS + 1} col {i % COLS + 1}")
-        _draw(c, {**sample, "place": (i % 16) + 1}, x, y_top, f"{meet} - TEST")
+        c.drawRightString(x + LBL_W - PAD, y_top - LBL_H + 4, f"#{i + 1}")
+        _draw(c, {**(rel if i % 3 == 2 else ind), "place": i // 3 + 1}, x, y_top, ml + "  -  TEST")
     c.setFont("Helvetica", 7)
-    c.drawCentredString(PAGE_W / 2, 0.2 * IN, "TEST - Avery 5160. Print on plain paper at 100% (no fit to page), lay it over a sticker sheet and hold to the light: the dashed boxes should match the labels.")
+    c.drawCentredString(PAGE_W / 2, 0.22 * IN, "TEST SHEET - Avery 5160. Print on plain paper at 100% (no fit to page). Hold it over a sticker sheet "
+                                               "against the light: the dashed boxes should sit on the labels.")
     c.showPage()
     c.save()
     return buf.getvalue()

@@ -256,6 +256,9 @@ body:not(.meetPanels) #scBox, body:not(.meetPanels) #mbBox, body:not(.meetPanels
       <div class="pgrp">Results</div>
       <div class="prow"><span>Results</span><button class="small" data-pr="results">Print</button><button class="ghost small" data-pdf="results">PDF</button></div>
       <div class="prow"><span>Team scores</span><button class="small" data-pr="scores">Print</button><button class="ghost small" data-pdf="scores">PDF</button></div>
+      <div class="pgrp">Awards <span class="muted">Avery 5160 / 8160 labels &mdash; top 16 individual, top 8 relays</span></div>
+      <div class="prow"><span style="display:flex;flex-wrap:wrap;align-items:center;gap:4px" title="One label per placed swim (no exhibition or DQ swims; ties share a place), packed onto Avery 5160 sticker sheets in event order. Start at label: skip the labels already peeled off a partly used sheet (1 = top left, numbered across).">Award labels <select id="prAwEv" title="One event, or every event that has results"><option value="0">every event</option></select> <label style="font-size:12px" title="Start at label # on the first sheet (1-30, numbered across then down) - for a partly used sheet">start at # <input id="prAwSkip" type="number" min="1" max="30" value="1" style="width:40px;font-size:12px"></label></span><button class="small" data-pr="awards">Print</button><button class="ghost small" data-pdf="awards">PDF</button></div>
+      <div class="prow"><span title="One sheet with every label outlined and numbered - print on plain paper and hold it over a sticker sheet against the light to check it lines up">Award labels test sheet <span class="muted" style="font-size:11px">(plain paper first)</span></span><button class="small" data-pr="awardstest">Print</button><button class="ghost small" data-pdf="awardstest">PDF</button></div>
     </div></div>
   <button class="small hidden" id="watchBadge" type="button" title="Lanes still waiting for the timers' watch times (no pad touch, or pad and backup button apart). Click to go to Enter watch times, or print the Watches needed sheet."></button>
   <div class="menu hidden" id="exportMenu"><button class="small" id="exportBtn">Download / export ▾</button>
@@ -587,6 +590,9 @@ function show() {
   { const sel = $("#prRelEv"), cur = sel.value, o = `<option value="0">every relay event</option>` + M.events.filter(v => v.ind_rel === "R")
       .map(v => `<option value="${v.ptr}">#${v.no}${v.ltr || ""} ${esc(v.label)}</option>`).join("");
     if (sel.dataset.o !== o) { sel.innerHTML = o; sel.dataset.o = o; sel.value = cur && [...sel.options].some(x => x.value === cur) ? cur : "0"; } }
+  { const sel = $("#prAwEv"), cur = sel.value, o = `<option value="0">every event</option>` + M.events
+      .map(v => `<option value="${v.ptr}">#${v.no}${v.ltr || ""} ${esc(v.label)}</option>`).join("");
+    if (sel.dataset.o !== o) { sel.innerHTML = o; sel.dataset.o = o; sel.value = cur && [...sel.options].some(x => x.value === cur) ? cur : "0"; } }
   { const sel = $("#prLane"), cur = sel.value; sel.innerHTML = `<option value="">all lanes</option>` + Array.from({length: M.meet.lanes || 8}, (_, i) => `<option value="${i + 1}">lane ${i + 1}</option>`).join(""); sel.value = cur; }
   $("#src").textContent = `${M.meet.name !== (S.meet_name) ? M.meet.name + " · " : ""}${M.meet.start}`;
   const last = S.log.find(l => l.kind === "change");
@@ -800,6 +806,7 @@ function relayArgs(kind) {
   if (kind === "relayslips") { const v = $("#prRelBy").value || "team", day = +$("#prRelDay").value || 0;
     return {...(v[0] === "t" && v !== "team" ? {team: +v.slice(1)} : {sort: v}), ...(day ? {day} : {})}; }
   if (kind === "relayblank") return {event: +$("#prRelEv").value || 0, n: Math.max(1, Math.min(60, +$("#prRelN").value || 3))};
+  if (kind === "awards") return {event: +$("#prAwEv").value || 0, skip: Math.max(0, Math.min(29, (+$("#prAwSkip").value || 1) - 1))};
   return {};
 }
 function relayOk(kind) {

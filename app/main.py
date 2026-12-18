@@ -4594,7 +4594,8 @@ def lanes_sheet(mid: str):
 
 
 @app.get("/api/meets/{mid}/db/report/{kind}.pdf")
-def db_report(mid: str, kind: str, download: int = 0, lane: int = 0, team: int = 0, sort: str = "team", event: int = 0, n: int = 3, day: int = 0):
+def db_report(mid: str, kind: str, download: int = 0, lane: int = 0, team: int = 0, sort: str = "team", event: int = 0, n: int = 3, day: int = 0,
+              skip: int = 0):
     """Printable reports laid out like Meet Manager's: heatsheet (Meet Program), referee program, timer sheets."""
     import heatsheet
     d = _dir(mid)
@@ -4699,6 +4700,17 @@ def db_report(mid: str, kind: str, download: int = 0, lane: int = 0, team: int =
     elif kind == "relayblank":
         import relayslips
         pdf, label = relayslips.blank_slips_pdf(m, event=event, per_event=n), "blank relay slips"
+    elif kind == "awards":             # Avery 5160 award labels: top 16 individual, top 8 relays
+        import awards
+        try:
+            pdf = awards.awards_pdf(m, event=event, skip=skip)
+        except ValueError as x:
+            raise HTTPException(400, str(x))
+        v = next((v for v in m["events"] if v["ptr"] == event), None)
+        label = "award labels" + (f" event {v['no']}{v.get('ltr') or ''}" if v else "")
+    elif kind == "awardstest":
+        import awards
+        pdf, label = awards.test_pdf(m), "award labels TEST sheet"
     else:
         raise HTTPException(404)
     name = f"{_stem(m['meet']['name'])} {label}.pdf"
@@ -4728,7 +4740,8 @@ def db_print(mid: str, kind: str, body: dict):
         st["print_printer"] = printer
         _write_settings(st)
     r = db_report(mid, kind, 0, int(body.get("lane") or 0), team=int(body.get("team") or 0), sort=str(body.get("sort") or "team"),
-                  event=int(body.get("event") or 0), n=int(body.get("n") or 3), day=int(body.get("day") or 0))
+                  event=int(body.get("event") or 0), n=int(body.get("n") or 3), day=int(body.get("day") or 0),
+                  skip=int(body.get("skip") or 0))
     name = re.search(r'filename="([^"]+)"', r.headers.get("content-disposition", ""))
     try:
         out = printing.print_pdf(r.body, printer, copies, name.group(1)[:-4] if name else kind)

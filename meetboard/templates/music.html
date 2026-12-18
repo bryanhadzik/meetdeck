@@ -168,16 +168,21 @@
     <div class="brkbar" id="annBrk" hidden><span>&#9201; <b id="annBrkT"></b> &mdash; the pool closes by announcement in <b class="mono" id="annBrkIn"></b></span>
       <button class="btn" type="button" id="annBrkX">Cancel</button></div>
     <div class="ann-opts">
-      <label style="font-weight:600"><input type="checkbox" id="annAuto"> Announce the next heat automatically</label><span class="small"> &middot; pauses at the break (Settings &rarr; Break slide, automatic after event N)</span>
-      <label style="font-weight:600" title="When the next heat is the last heat of its event, the automatic announcement waits: press Announce final heat to say every lane's swimmer."><input type="checkbox" id="annFinalHold"> Final heats: don't announce automatically</label>
-      <label title="Which final heats get Announce final heat (every lane's swimmers)">Announce final heat for
-        <select id="annFinalKind"><option value="ind">last heat swimmers (individual events)</option><option value="relay">last heat relay swimmers</option><option value="both">both last heat and last heat relay swimmers</option></select></label>
-      <label><input type="checkbox" id="annFinalSchool"> Say the school after each swimmer</label>
+      <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;width:100%">
+      <label style="font-weight:600"><input type="checkbox" id="annAuto"> Announce the next heat automatically</label>
       <select id="annWhen" title="Near the finish: from each lane's 50 splits (or seed time before the first split), the board works out when the last swimmer has about 5 yards to go and announces then. Needs the event distance and seed times or splits; otherwise it waits for the race to end.">
         <option value="end">when the race is over</option><option value="near">when the last swimmer has ~5 yards to go</option></select>
       <label id="annDelayL">after <select id="annDelay"><option value="0">0 s</option><option value="3">3 s</option><option value="5">5 s</option>
         <option value="10">10 s</option><option value="20">20 s</option><option value="30">30 s</option></select></label>
       <button class="btn" type="button" id="annCancel" hidden>Cancel the automatic one</button>
+        <span class="small">&middot; pauses at the break (Settings &rarr; Break slide, automatic after event N)</span>
+      </div>
+      <div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap;width:100%">
+      <label style="font-weight:600" title="When the next heat is the last heat of its event, the automatic announcement waits: press Announce final heat to say every lane's swimmer."><input type="checkbox" id="annFinalHold"> Final heats: don't announce automatically</label>
+      <label title="Which final heats get Announce final heat (every lane's swimmers)">Announce final heat for
+        <select id="annFinalKind"><option value="ind">last heat swimmers (individual events)</option><option value="relay">last heat relay swimmers</option><option value="both">both last heat and last heat relay swimmers</option></select></label>
+      <label><input type="checkbox" id="annFinalSchool"> Say the school after each swimmer</label>
+      </div>
       <label class="vol annvol" title="Announcements only - the music volume is separate. Over 100% boosts quiet clips.">Announcement volume <input type="range" id="annVol" min="0" max="150" value="100"> <span id="annVolT">100%</span></label>
       <span class="small" id="annInfo"></span>
     </div>

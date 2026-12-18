@@ -173,23 +173,18 @@ def awards_pdf(m, event: int = 0, skip: int = 0, rows=None) -> bytes:
 
 
 def test_pdf(m=None) -> bytes:
-    """One Avery 5160 sheet: every label numbered with a sample award in it (no outline - printed lines never match the die cut). Print it on plain paper
-    and hold it over a sticker sheet against the light: the dashed boxes should sit on the labels."""
+    """One Avery 5160 sheet with only each label's number in its middle (no names or times): print it on plain paper
+    and hold it over a sticker sheet against the light - every number should sit in the middle of its label."""
     buf = io.BytesIO()
     c = canvas.Canvas(buf, pagesize=letter)
     c.setTitle("Award labels - test sheet (Avery 5160)")
-    ml = _meet_line((m or {}).get("meet") or {"name": "Test meet"})
-    ind = {"no": 4, "event": "Women 200 Freestyle", "who": "Sample Swimmer", "school": "Tooele", "legs": [], "time": "2:01.45"}
-    rel = {"no": 1, "event": "Men 200 Medley Relay", "who": "Tooele A Relay", "school": "",
-           "legs": ["William Von Niederhausern", "Hector Lozano", "Gavin Miller", "Jason Rice"], "time": "1:55.26"}
     for i in range(PER_SHEET):
         x, y_top = _slot(i)
-        c.setFont("Helvetica", 6)
-        c.drawRightString(x + LBL_W - PAD, y_top - LBL_H + 4, f"#{i + 1}")
-        _draw(c, {**(rel if i % 3 == 2 else ind), "place": i // 3 + 1}, x, y_top, ml + "  -  TEST")
+        c.setFont("Helvetica-Bold", 16)
+        c.drawCentredString(x + LBL_W / 2, y_top - LBL_H / 2 - 5.5, f"Label {i + 1}")
     c.setFont("Helvetica", 7)
     c.drawCentredString(PAGE_W / 2, 0.22 * IN, "TEST SHEET - Avery 5160. Print on plain paper at 100% (no fit to page). Hold it over a sticker sheet "
-                                               "against the light: the text should sit inside each label.")
+                                               "against the light: each number should sit in the middle of its label.")
     c.showPage()
     c.save()
     return buf.getvalue()

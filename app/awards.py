@@ -2,7 +2,7 @@
 
 awards_pdf(m, event=0, skip=0): (event = the event's ptr) one label per placed swim - top 16 individual, top 8 relays - in event order,
 packed onto the sheet. event=N prints just that event. skip=K leaves the first K labels of the first sheet empty
-(a sheet that's partly used). test_pdf(): one sheet with every label outlined and numbered, to check the printer
+(a sheet that's partly used). test_pdf(): one sheet with every label numbered, to check the printer
 lines up before printing on the real stickers.
 Print at 100% (no "fit to page") - MeetDeck's direct print already does.
 """
@@ -173,7 +173,7 @@ def awards_pdf(m, event: int = 0, skip: int = 0, rows=None) -> bytes:
 
 
 def test_pdf(m=None) -> bytes:
-    """One Avery 5160 sheet: every label outlined and numbered with a sample award in it. Print it on plain paper
+    """One Avery 5160 sheet: every label numbered with a sample award in it (no outline - printed lines never match the die cut). Print it on plain paper
     and hold it over a sticker sheet against the light: the dashed boxes should sit on the labels."""
     buf = io.BytesIO()
     c = canvas.Canvas(buf, pagesize=letter)
@@ -184,16 +184,12 @@ def test_pdf(m=None) -> bytes:
            "legs": ["William Von Niederhausern", "Hector Lozano", "Gavin Miller", "Jason Rice"], "time": "1:55.26"}
     for i in range(PER_SHEET):
         x, y_top = _slot(i)
-        c.setLineWidth(0.5)
-        c.setDash(2, 2)
-        c.roundRect(x, y_top - LBL_H, LBL_W, LBL_H, 0.07 * IN, stroke=1, fill=0)
-        c.setDash()
         c.setFont("Helvetica", 6)
         c.drawRightString(x + LBL_W - PAD, y_top - LBL_H + 4, f"#{i + 1}")
         _draw(c, {**(rel if i % 3 == 2 else ind), "place": i // 3 + 1}, x, y_top, ml + "  -  TEST")
     c.setFont("Helvetica", 7)
     c.drawCentredString(PAGE_W / 2, 0.22 * IN, "TEST SHEET - Avery 5160. Print on plain paper at 100% (no fit to page). Hold it over a sticker sheet "
-                                               "against the light: the dashed boxes should sit on the labels.")
+                                               "against the light: the text should sit inside each label.")
     c.showPage()
     c.save()
     return buf.getvalue()

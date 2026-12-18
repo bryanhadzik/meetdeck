@@ -82,6 +82,7 @@ EXTRAS = [
     ('x_anthem', 'National anthem', 'Please stand for the national anthem.'),
     ('x_meeting', 'Coaches & captains', 'Coaches and captains meeting under the scoreboard.'),
     ('x_meeting_room', 'Coaches & captains (team room)', 'Coaches and captains meeting in the team room.'),
+    ('x_opening_fri', 'Friday opening', 'Good afternoon and welcome to the Leigh Pratt Aquatic Center for the Mel Roberts Invitational. Eleven teams are with us today: Carbon, Deseret Peak, Emery, Grantsville, Millard, Morgan, North Summit, South Summit, Stansbury, Uintah, and your host team, Tooele. This meet honors coach Mel Roberts, who coached Tooele High School swimming for almost 50 years. ... Please thank our officials and volunteers. All swimmers report to the staging area behind the diving boards before their race.'),
     ('x_welcome', 'Welcome', 'Welcome to our meet.'),
     ('x_open', 'Pool open for warm-ups', 'The pool is open for warm-ups.'),
     ('x_break15', '15-minute break', 'We will now have a 15 minute break.'),

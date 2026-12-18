@@ -234,7 +234,7 @@ class WiimPlayer:
         self._ann_cancel = False
         c.play(url)
         t0, seen = time.time(), False
-        while time.time() - t0 < 90:
+        while time.time() - t0 < 600:      # long one-offs (the opening) run 2-3 min
             self.sleep(0.4)
             if getattr(self, '_ann_cancel', False):
                 self._ann_cancel = False

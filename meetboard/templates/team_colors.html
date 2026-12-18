@@ -105,6 +105,8 @@ shown beside the color, so two similar colors are never ambiguous.</p>
   </div>
   <span style="color:var(--dim);font-size:13px">Every TV switches when you save. To give one TV a different look, point it at
   <span class="mono">/web/meetboard?style=lanes</span> (or classic, pool, light).</span>
+  <label style="display:block;margin:8px 0 0"><input type="checkbox" name="board_lane1_bottom" value="1" {% if lane1_bottom %}checked{% endif %}>
+    Lane 1 at the bottom of the board (lane 1 is closest to the spectators)</label>
 </div>
 <div class="card">
   <label><strong>Home team</strong> (keeps its primary color when two teams clash):

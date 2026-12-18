@@ -146,24 +146,6 @@
     </div>
   </div>
 
-  <div class="card" id="outCard" style="margin-top:12px">
-    <div style="display:flex;flex-wrap:wrap;gap:14px;align-items:center">
-      <strong>Music plays on</strong>
-      <label><input type="radio" name="mout" value="speaker"> Speaker tab (this PC)</label>
-      <label><input type="radio" name="mout" value="wiim"> WiiM</label>
-      <label class="small">WiiM address <input type="text" id="wiimHost" placeholder="192.168.8.60" size="16" style="padding:5px 8px"></label>
-      <label class="small" title="Only needed when meet-board runs in Docker or behind NAT. Blank = automatic.">meet-board address for the WiiM <input type="text" id="wiimCb" placeholder="automatic" size="16" style="padding:5px 8px"></label>
-      <button class="btn" type="button" id="wiimTest">Test</button>
-      <span class="small" id="wiimMsg"></span>
-    </div>
-    <div id="wiimAnnRow" style="margin-top:8px" hidden>
-      <label class="vol">Announcement volume on the WiiM <input type="range" id="wiimAnnVol" min="0" max="100" value="70"> <span id="wiimAnnVolT">70%</span></label>
-    </div>
-    <div class="small" style="margin-top:6px">WiiM: the songs and announcements stream from meet-board to the WiiM over the network.
-      An announcement pauses the music, then the song carries on where it was. The mic stays on the speaker tab; the WiiM's music still dips while it is talking.
-      Only recorded announcement clips play on the WiiM (missing pieces are skipped).</div>
-  </div>
-
   <h2>Announcements</h2>
   <div class="card" id="annCard">
     <div class="ann">
@@ -193,30 +175,8 @@
       <label id="annDelayL">after <select id="annDelay"><option value="0">0 s</option><option value="3">3 s</option><option value="5">5 s</option>
         <option value="10">10 s</option><option value="20">20 s</option><option value="30">30 s</option></select></label>
       <button class="btn" type="button" id="annCancel" hidden>Cancel the automatic one</button>
-      <button class="btn" type="button" id="annTest" title="Plays announcements over and over (a test line, the first heats of the meet and the one-off announcements) so you can walk the deck and check the speakers. Press again to stop.">Test audio system</button>
-      <button class="btn" type="button" id="annOne" title="Says one announcement once on the pool speakers (the meet's first heat, or a sound-check line when no meet is loaded). Nothing is marked as announced.">Play one announcement</button>
-      <button class="btn" type="button" id="annNoise" title="Steady pink noise on the pool speakers at -20 dBFS (a standard reference level) for setting the mixer and amp gain and checking each speaker zone. The music dips while it plays. Press again to stop.">Pink noise</button>
-      <label class="vol noisevol" title="Pink noise only - music and announcements have their own volume. -20 dBFS is the usual reference level for setting gain.">Pink noise level <input type="range" id="noiseDb" min="-50" max="-10" step="1" value="-20"> <span id="noiseDbT">-20 dBFS</span></label>
-      <button class="btn" type="button" id="annTestHere" title="Plays the same test loop on this device instead of the pool PC - e.g. a phone connected to a Bluetooth speaker. Press again to stop.">Test on this device</button>
       <label class="vol annvol" title="Announcements only - the music volume is separate. Over 100% boosts quiet clips.">Announcement volume <input type="range" id="annVol" min="0" max="150" value="100"> <span id="annVolT">100%</span></label>
       <span class="small" id="annInfo"></span>
-    </div>
-    <div class="ann-opts" id="annVoiceRow">
-      <label style="font-weight:600" title="Recorded clips: your own recordings, stitched. Kokoro: a text-to-speech server says the whole announcement, so it can also say who is in each lane.">Voice
-        <select id="annVoice"><option value="clips">Recorded clips</option><option value="kokoro">Kokoro (computer voice, can say the swimmers)</option></select></label>
-      <span id="annKok" hidden>
-        <select id="annKVoice" title="Kokoro voice (am_ = American man, af_ = American woman, bm_/bf_ = British)"></select>
-        <label><input type="checkbox" id="annLanes"> Say each lane's swimmer</label>
-        <label>Speed <select id="annKSpeed"><option value="0.9">0.9&times;</option><option value="1">1&times;</option><option value="1.1">1.1&times;</option><option value="1.2">1.2&times;</option></select></label>
-        <input type="text" id="annKUrl" placeholder="http://127.0.0.1:8880" title="Kokoro server address" style="width:200px">
-        <input type="text" id="annTry" placeholder="Type a line to hear it (blank = the next heat)" style="width:300px">
-        <button class="btn" type="button" id="annTryBtn" title="Plays it on this device, not the pool speakers">Hear it here</button>
-        <details style="width:100%;margin-top:4px"><summary class="small">Pronunciations (names it says wrong)</summary>
-          <div class="small" style="margin:4px 0">One per line, the name then how to spell it so it comes out right: <b>Tooele = Tooilla</b>. Try spellings with Hear it here until it sounds right, then save.</div>
-          <textarea id="annSayLike" rows="5" style="width:100%;max-width:520px;font-family:Consolas,monospace;font-size:13px"></textarea>
-          <div><button class="btn" type="button" id="annSayLikeSave">Save pronunciations</button></div>
-        </details>
-      </span>
     </div>
   </div>
 
@@ -334,6 +294,52 @@
     <a href="/music?speaker=1" target="_blank">/music?speaker=1</a> and click <em>Enable sound</em> once. Leave that tab open.
     This page (on any phone, tablet or PC) is the remote.</p>
   {% endif %}
+  <h2>Music output</h2>
+  <div class="card" id="outCard">
+    <div style="display:flex;flex-wrap:wrap;gap:14px;align-items:center">
+      <strong>Music plays on</strong>
+      <label><input type="radio" name="mout" value="speaker"> Speaker tab (this PC)</label>
+      <label><input type="radio" name="mout" value="wiim"> WiiM</label>
+      <label class="small">WiiM address <input type="text" id="wiimHost" placeholder="192.168.8.60" size="16" style="padding:5px 8px"></label>
+      <label class="small" title="Only needed when meet-board runs in Docker or behind NAT. Blank = automatic.">meet-board address for the WiiM <input type="text" id="wiimCb" placeholder="automatic" size="16" style="padding:5px 8px"></label>
+      <button class="btn" type="button" id="wiimTest">Test</button>
+      <span class="small" id="wiimMsg"></span>
+    </div>
+    <div id="wiimAnnRow" style="margin-top:8px" hidden>
+      <label class="vol">Announcement volume on the WiiM <input type="range" id="wiimAnnVol" min="0" max="100" value="70"> <span id="wiimAnnVolT">70%</span></label>
+    </div>
+    <div class="small" style="margin-top:6px">WiiM: the songs and announcements stream from meet-board to the WiiM over the network.
+      An announcement pauses the music, then the song carries on where it was. The mic stays on the speaker tab; the WiiM's music still dips while it is talking.
+      Only recorded announcement clips play on the WiiM (missing pieces are skipped).</div>
+  </div>
+
+  <h2>Sound system test &amp; voice</h2>
+  <div class="card" id="annSetupCard">
+    <div class="ann-opts" style="margin-top:0">
+      <button class="btn" type="button" id="annTest" title="Plays announcements over and over (a test line, the first heats of the meet and the one-off announcements) so you can walk the deck and check the speakers. Press again to stop.">Test audio system</button>
+      <button class="btn" type="button" id="annOne" title="Says one announcement once on the pool speakers (the meet's first heat, or a sound-check line when no meet is loaded). Nothing is marked as announced.">Play one announcement</button>
+      <button class="btn" type="button" id="annNoise" title="Steady pink noise on the pool speakers at -20 dBFS (a standard reference level) for setting the mixer and amp gain and checking each speaker zone. The music dips while it plays. Press again to stop.">Pink noise</button>
+      <label class="vol noisevol" title="Pink noise only - music and announcements have their own volume. -20 dBFS is the usual reference level for setting gain.">Pink noise level <input type="range" id="noiseDb" min="-50" max="-10" step="1" value="-20"> <span id="noiseDbT">-20 dBFS</span></label>
+      <button class="btn" type="button" id="annTestHere" title="Plays the same test loop on this device instead of the pool PC - e.g. a phone connected to a Bluetooth speaker. Press again to stop.">Test on this device</button>
+    </div>
+    <div class="ann-opts" id="annVoiceRow">
+      <label style="font-weight:600" title="Recorded clips: your own recordings, stitched. Kokoro: a text-to-speech server says the whole announcement, so it can also say who is in each lane.">Voice
+        <select id="annVoice"><option value="clips">Recorded clips</option><option value="kokoro">Kokoro (computer voice, can say the swimmers)</option></select></label>
+      <span id="annKok" hidden>
+        <select id="annKVoice" title="Kokoro voice (am_ = American man, af_ = American woman, bm_/bf_ = British)"></select>
+        <label><input type="checkbox" id="annLanes"> Say each lane's swimmer</label>
+        <label>Speed <select id="annKSpeed"><option value="0.9">0.9&times;</option><option value="1">1&times;</option><option value="1.1">1.1&times;</option><option value="1.2">1.2&times;</option></select></label>
+        <input type="text" id="annKUrl" placeholder="http://127.0.0.1:8880" title="Kokoro server address" style="width:200px">
+        <input type="text" id="annTry" placeholder="Type a line to hear it (blank = the next heat)" style="width:300px">
+        <button class="btn" type="button" id="annTryBtn" title="Plays it on this device, not the pool speakers">Hear it here</button>
+        <details style="width:100%;margin-top:4px"><summary class="small">Pronunciations (names it says wrong)</summary>
+          <div class="small" style="margin:4px 0">One per line, the name then how to spell it so it comes out right: <b>Tooele = Tooilla</b>. Try spellings with Hear it here until it sounds right, then save.</div>
+          <textarea id="annSayLike" rows="5" style="width:100%;max-width:520px;font-family:Consolas,monospace;font-size:13px"></textarea>
+          <div><button class="btn" type="button" id="annSayLikeSave">Save pronunciations</button></div>
+        </details>
+      </span>
+    </div>
+  </div>
 </div>
 
 {% if speaker %}

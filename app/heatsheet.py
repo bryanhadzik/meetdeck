@@ -684,13 +684,20 @@ def qr_sign_pdf(m, url: str, stream: bool = True, licensee="") -> bytes:
     try:
         d = dt.date.fromisoformat(mt["start"])
         when = f"{d.strftime('%A')}, {d.strftime('%B')} {d.day}, {d.year}"
+        e = dt.date.fromisoformat(mt.get("end") or mt["start"])
+        if e > d:                     # a two-day meet: "Friday & Saturday, December 18-19, 2026"
+            days = f"{d.strftime('%A')} & {e.strftime('%A')}" if (e - d).days == 1 else f"{d.strftime('%A')} - {e.strftime('%A')}"
+            span = f"{d.strftime('%B')} {d.day}\u2013{e.day}" if e.month == d.month else \
+                f"{d.strftime('%B')} {d.day} \u2013 {e.strftime('%B')} {e.day}"
+            when = f"{days}, {span}, {e.year}"
     except Exception:
         when = mt.get("start") or ""
     W = PAGE_W
     sh.text(W / 2, 54, mt["name"], bold=True, size=26, align="c", w=W - 80)
     if when:
         sh.text(W / 2, 90, when, size=15, align="c")
-    sh.text(W / 2, 128, "Follow the meet on your phone", bold=True, size=30, align="c", w=W - 60)
+    sh.text(W / 2, 128, "Live results & live stream" if stream else "Live results on your phone", bold=True, size=30,
+            align="c", w=W - 60)
     # the code: big enough to scan from a few steps away
     size = 330.0
     w = qr.QrCodeWidget(url, barLevel="M")
@@ -705,7 +712,7 @@ def qr_sign_pdf(m, url: str, stream: bool = True, licensee="") -> bytes:
     items = ["Live results as each event is scored", "Heat sheets: every heat and lane",
              "Search for a swimmer, or star yours"]
     if stream:
-        items.insert(1, "Live video stream and race replays")
+        items.insert(0, "Watch the live stream and race replays")
     for t in items:
         sh.text(110, y, "\u2022", bold=True, size=20)
         sh.text(132, y, t, size=20, w=W - 170)

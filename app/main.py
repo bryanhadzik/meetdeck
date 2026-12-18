@@ -1362,6 +1362,27 @@ def _sync_db(d: Path) -> str | None:
     return "; ".join(x for x in (msg, placed) if x) or None
 
 
+def _fix_lane_clashes(d: Path) -> str | None:
+    """Re-seed (in the meet database) any unswum event that has two swimmers in one lane."""
+    import reseed
+    db = _dbfile(d)
+    m = meetdb.load(db)
+    if _meet_started(m):
+        return None
+    order, lanes, skip = _reseed_ctx(d, m)
+    redo = sorted({c["ptr"] for c in reseed.lane_clashes(m)} - set(skip))
+    redo = [p for p in redo if not reseed.swum(m, p)]
+    rops = [o for p in redo for o in reseed.ops(m, p, order, lanes)[0]]
+    if not rops:
+        return None
+    evno = {v["ptr"]: f"{v['no']}{v.get('ltr') or ''}" for v in m["events"]}
+    nos = ", ".join("#" + evno.get(p, str(p)) for p in redo)
+    _snapshot(d, "before: re-seeded " + nos)
+    meetdb.apply(db, rops)
+    _dblog(d, f"Re-seeded {nos} in the meet database (two swimmers shared a lane)")
+    return f"re-seeded {nos}"
+
+
 def _push_seeding(d: Path, ptrs=None, only_unplaced=True) -> str | None:
     """Put the heats and lanes from Setup > Seeding into the meet database.
     only_unplaced: just the entries with no heat or lane yet (e.g. added by the entries sync, or a database built
@@ -1391,7 +1412,7 @@ def _push_seeding(d: Path, ptrs=None, only_unplaced=True) -> str | None:
     evno = {v["ptr"]: f"{v['no']}{v.get('ltr') or ''}" for v in m["events"]}
     abbr = {no: (t or {}).get("abbr", "") for no, t in m["teams"].items()}
     ath = {no: "%s|%s" % ((a["last"] or "").strip().lower(), (a["first"] or "").strip().lower()) for no, a in m["athletes"].items()}
-    ops, moved, events = [], 0, set()
+    ops, moved, events, odd = [], 0, set(), set()
     for v in m["events"]:
         ptr = v["ptr"]
         if (ptrs is not None and ptr not in ptrs) or reseed.swum(m, ptr):
@@ -1399,23 +1420,52 @@ def _push_seeding(d: Path, ptrs=None, only_unplaced=True) -> str | None:
         act = [e for e in m["entries"] if e["event"] == ptr and not e["scr"]]
         key = lambda e: (evno[ptr], ath.get(e.get("ath"), "") if e["kind"] == "I" else "%s|%s" % (abbr.get(e.get("team"), ""), e.get("ltr") or "A"))
         todo = [e for e in act if key(e) in want and (not only_unplaced or not e.get("heat") or not e.get("lane"))]
+        if not only_unplaced and any(key(e) not in want for e in act):
+            odd.add(ptr)        # a swimmer the Seeding doesn't have (added in the database): can't follow Seeding exactly
         movers = {e["key"] for e in todo}
         taken = {(e["heat"], e["lane"]) for e in act if e["key"] not in movers and e.get("heat") and e.get("lane")}
+        for e in todo:                          # already in place first: their lanes are spoken for
+            if (e.get("heat"), e.get("lane")) == want[key(e)]:
+                taken.add(want[key(e)])
         for e in todo:
             hl = want[key(e)]
-            if hl in taken or (e.get("heat"), e.get("lane")) == hl:
+            if (e.get("heat"), e.get("lane")) == hl:
+                continue
+            if hl in taken:                     # someone else is there: Seeding can't be followed exactly here
+                odd.add(ptr)
                 continue
             taken.add(hl)
             ops.append({"op": "update", "table": meetdb._table(e), "match": meetdb._match(e), "set": {"Fin_heat": hl[0], "Fin_lane": hl[1]}})
             moved += 1
             events.add(ptr)
-    if not ops:
-        return None
+    if not ops and not odd:
+        return _fix_lane_clashes(d)
     msg = f"Heats and lanes from Seeding put into the meet database: {moved} entr{'ies' if moved != 1 else 'y'} in {len(events)} event{'s' if len(events) != 1 else ''}"
-    _snapshot(d, "before: " + msg)
-    meetdb.apply(db, ops)
-    _dblog(d, msg)
+    if ops:
+        _snapshot(d, "before: " + msg)
+        meetdb.apply(db, ops)
+        _dblog(d, msg)
+    else:
+        msg = ""
     m = meetdb.load(db)
+    # Seeding and the database must never disagree: an event that couldn't follow Seeding exactly (a swimmer only the
+    # database has, or two left in one lane) is re-seeded in the database, so the heats shown and printed are one set
+    order, lanes_, skip = _reseed_ctx(d, m)
+    redo = sorted(p for p in (odd | {c["ptr"] for c in reseed.lane_clashes(m)}) if p not in skip and not reseed.swum(m, p))
+    if redo:
+        rops = []
+        for p in redo:
+            rops += reseed.ops(m, p, order, lanes_)[0]
+        if rops:
+            nos = ", ".join("#" + evno.get(p, str(p)) for p in redo)
+            _snapshot(d, "before: re-seeded " + nos)
+            meetdb.apply(db, rops)
+            _dblog(d, f"Re-seeded {nos} in the meet database (Seeding didn't have every swimmer, or two shared a lane)")
+            msg = "; ".join(x for x in (msg, f"re-seeded {nos}") if x)
+            events |= set(redo)
+            m = meetdb.load(db)
+    if not msg:
+        return None
     info = _dbinfo(d)
     base = info.get("seed_base") or {}
     for ptr in events:                          # these heats count as seeded (no re-seed prompt)
@@ -4606,6 +4656,21 @@ def lanes_sheet(mid: str):
     return Response(heatsheet.lanes_pdf(info), media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="{name}"'})
 
 
+def _no_lane_clashes(m):
+    """Printouts show one swimmer per lane: refuse to print while two share a lane, rather than leave one off."""
+    import reseed
+    cl = reseed.lane_clashes(m)
+    if cl:
+        def who(k):
+            e = next((x for x in m["entries"] if x["key"] == k), None) or {}
+            a = m["athletes"].get(e.get("ath")) or m["athletes"].get(str(e.get("ath"))) or {}
+            t = m["teams"].get(e.get("team")) or {}
+            return f"{a.get('first', '')} {a.get('last', '')}".strip() if e.get("kind") == "I" else f"{t.get('abbr', '?')} {e.get('ltr', '')}"
+        raise HTTPException(400, "Not printed - two swimmers share a lane, so one would be left off: " + "; ".join(
+            f"event {c['no']} heat {c['heat']} lane {c['lane']} ({', '.join(who(k) for k in c['keys'])})" for c in cl[:4])
+            + (f" and {len(cl) - 4} more" if len(cl) > 4 else "") + ". Re-seed the event or move one of them in Set up meet > Seeding, then print again.")
+
+
 @app.get("/api/meets/{mid}/db/report/{kind}.pdf")
 def db_report(mid: str, kind: str, download: int = 0, lane: int = 0, team: int = 0, sort: str = "team", event: int = 0, n: int = 3, day: int = 0,
               skip: int = 0):
@@ -4617,6 +4682,8 @@ def db_report(mid: str, kind: str, download: int = 0, lane: int = 0, team: int =
         raise HTTPException(400, "No database yet")
     m = meetdb.load(db)
     licensee = _report_header(d)
+    if kind in ("heatsheet", "referee2", "referee3a", "referee3b", "referee3c", "timer", "timerqr", "psych", "timeline", "timeline-big", "softtouch", "relayslips"):
+        _no_lane_clashes(m)
     if kind == "heatsheet":
         try:
             m["records"] = _program_records(d)
@@ -4625,6 +4692,7 @@ def db_report(mid: str, kind: str, download: int = 0, lane: int = 0, team: int =
         gap = _meta(d).get("session_break")
         pdf, label = heatsheet.heat_sheet_pdf(m, licensee, gap_min=gap if isinstance(gap, int) else None), "heat sheet"
     elif kind == "referee":
+        _no_lane_clashes(m)
         stamp, layout = time.strftime("%y%m%d%H%M%S"), {}
         pdf = heatsheet.referee_pdf(m, licensee, tag=f"MD1|{d.name}|R|{stamp}", layout=layout)
         label = "referee program"

@@ -227,6 +227,8 @@ def build_final(event_number, meta, lanes, school_of, team_name, relay=False):
                 parts.append((school, spoken + '.'))
             if letter:
                 parts.append(('relay_' + letter, '%s relay.' % letter))
+            for nm in (l.get('leg_names') or []):         # the swimmers, in swimming order
+                parts.append((name_clip(nm), nm + '.'))
         else:
             parts.append((name_clip(name), name + '.'))
             if code:

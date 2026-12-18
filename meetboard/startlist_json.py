@@ -163,6 +163,11 @@ def load_into(loader, doc):
                     legs = [_s(x) for x in (ln.get("legs") or []) if _s(x)]
                     if legs:
                         loader.relay_legs.setdefault(key, {})[lane] = legs
+                    full = [_s(x) for x in (ln.get("leg_names") or []) if _s(x)]
+                    if full:
+                        if getattr(loader, 'relay_leg_names', None) is None:
+                            loader.relay_leg_names = {}
+                        loader.relay_leg_names.setdefault(key, {})[lane] = full
                         n_legs += 1
                 else:
                     name = _s(ln.get("name")) or ("%s %s" % (_s(ln.get("first")), _s(ln.get("last")))).strip()

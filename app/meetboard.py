@@ -58,6 +58,10 @@ def startlist(m: dict, source: str = "MeetDeck", store=None) -> dict:
                 lane["letter"] = e.get("ltr", "")
                 lane["legs"] = [(aths.get(a) or {}).get("last", "") for a in (e.get("legs") or []) if a]
                 lane["legs"] = [x for x in lane["legs"] if x]
+                lane["leg_names"] = [("%s %s" % ((aths.get(a) or {}).get("pref") or (aths.get(a) or {}).get("first", ""),
+                                                 (aths.get(a) or {}).get("last", ""))).strip()
+                                     for a in (e.get("legs") or []) if a]
+                lane["leg_names"] = [x for x in lane["leg_names"] if x]
             else:
                 a = aths.get(e.get("ath")) or {}
                 lane.update({"first": a.get("pref") or a.get("first", ""), "last": a.get("last", ""),

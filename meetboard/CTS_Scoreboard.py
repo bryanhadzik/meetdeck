@@ -1363,7 +1363,7 @@ def ws_scoreboard():
     flask_socketio.emit('warmup_slide', _warmup_slide())
     flask_socketio.emit('notice', _notice())
     flask_socketio.emit('break_slide', _break_slide())
-    pl = SCREEN_VIDEO['playing']
+    pl = _restore_playing()
     if pl and pl.get('loop'):                # a TV that reloads joins the looping slideshow
         flask_socketio.emit('screen_video', _screen_video_msg(pl))
 
@@ -4256,6 +4256,28 @@ SCREEN_VIDEO = {'playing': None, 'reports': {}}   # playing: {file, id, at[, loo
 SHOW_STOP_BEFORE = 5 * 60      # a slideshow loops on the TVs until this long before the meet (session) starts
 
 
+def _keep_playing(pl):
+    """Remember a looping slideshow in settings, so a restart (an update) picks it back up."""
+    keep = pl if pl and pl.get('loop') else None
+    if settings.get('screen_show_playing') != keep:
+        settings['screen_show_playing'] = keep
+        try:
+            save_settings()
+        except Exception as e:
+            print('screen show: could not save: %s' % e)
+
+
+def _restore_playing():
+    """After a restart: the looping slideshow that was on, unless its stop time or 12 hours have passed."""
+    if SCREEN_VIDEO['playing'] is None:
+        pl = settings.get('screen_show_playing')
+        now = time.time()
+        if isinstance(pl, dict) and pl.get('loop') and now - pl.get('at', 0) < 43200 \
+                and (not pl.get('stop_at') or pl['stop_at'] > now):
+            SCREEN_VIDEO['playing'] = pl
+    return SCREEN_VIDEO['playing']
+
+
 def _show_stop_at(now=None):
     """When a looping slideshow comes down: 5 minutes before the next session that starts today (MeetDeck's
     session start times; on the meet's first day the warm-up slide's start time, which can be changed here).
@@ -4296,10 +4318,11 @@ def _screen_video_msg(pl):
 
 def screen_show_auto_stop(now=None):
     """Takes a looping slideshow off the TVs at its stop time. Returns True when it did."""
-    pl = SCREEN_VIDEO['playing']
+    pl = _restore_playing()
     if not pl or not pl.get('stop_at') or (now or time.time()) < pl['stop_at']:
         return False
     SCREEN_VIDEO['playing'] = None
+    _keep_playing(None)
     _socketio_emit('screen_video', {'stop': True, 'id': pl['id']}, namespace='/scoreboard')
     print('Slideshow %s stopped: the meet starts in 5 minutes' % pl['file'])
     return True
@@ -4394,7 +4417,7 @@ def _screen_videos():
 
 
 def _screen_video_state():
-    pl = SCREEN_VIDEO['playing']
+    pl = _restore_playing()
     if pl and time.time() - pl['at'] > (43200 if pl.get('loop') else 3600):      # never stuck as "playing"
         SCREEN_VIDEO['playing'] = pl = None
     now = time.time()
@@ -4452,10 +4475,12 @@ def route_api_screen_video():
                 pl['loop'] = True
                 pl['stop_at'], pl['until'] = _show_stop_at()
             SCREEN_VIDEO['playing'] = pl
+            _keep_playing(pl)
             _socketio_emit('screen_video', _screen_video_msg(pl), namespace='/scoreboard')
         elif d.get('stop'):
             pl = SCREEN_VIDEO['playing']
             SCREEN_VIDEO['playing'] = None
+            _keep_playing(None)
             _socketio_emit('screen_video', {'stop': True, 'id': pl['id'] if pl else 0}, namespace='/scoreboard')
         elif d.get('report'):
             _screen_video_report(d['report'])

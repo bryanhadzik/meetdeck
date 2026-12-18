@@ -111,7 +111,7 @@ window.mbScreenVideo = function (socket) {
         if (box !== b) return;
         pass++;
         Array.prototype.slice.call(b.querySelectorAll('.scs')).forEach(function (L) { L.remove(); });
-        var layers = {}, pre = {};
+        var layers = {}, pre = {}, waited = {}, top = -1;
         function preload(i) {
           if (i >= slides.length || pre[i]) return;
           var im = new Image(); im.src = base + encodeURIComponent(slides[i].img); pre[i] = im;
@@ -124,6 +124,18 @@ window.mbScreenVideo = function (socket) {
           var im = pre[i] || new Image();
           if (!pre[i]) im.src = base + encodeURIComponent(s.img);
           im.alt = '';
+          // a picture still loading would fade in as black: keep the last slide up until it's ready
+          if (!(im.complete && im.naturalWidth) && !waited[i]) {
+            waited[i] = true;
+            var go = function () { im.onload = im.onerror = null; clearTimeout(gt); show_i(i); };
+            var gt = setTimeout(go, 15000);
+            im.onload = go; im.onerror = go;
+            pre[i] = im;
+            report(id, 'waiting', null, {t: Math.round(starts[i]), err: 'picture still loading: ' + s.img});
+            return;
+          }
+          if (i < top) return;            // a later slide is already up (this one loaded too late)
+          top = i;
           var from = 'none', to = 'none', delay = 0, dur = s.dur, ease = 'linear';
           if (s.kind === 'kb') {
             var a = 'scale(1)', z = 'scale(' + (1 + (s.amt || 0.05)) + ')';
@@ -149,7 +161,7 @@ window.mbScreenVideo = function (socket) {
               }
             });
           });
-          preload(i + 1); preload(i + 2);
+          preload(i + 1); preload(i + 2); preload(i + 3);
           // drop slides that are fully covered now
           later(function () {
             Object.keys(layers).forEach(function (j) {
@@ -159,7 +171,7 @@ window.mbScreenVideo = function (socket) {
           report(id, i === 0 ? (pass > 1 ? 'loop' : 'playing') : 'slide', null, {t: Math.round(starts[i]), dur: Math.round(total),
                  pass: pass, vw: im.naturalWidth || 0, err: im.complete && !im.naturalWidth ? 'picture not loaded: ' + s.img : undefined});
         }
-        preload(0); preload(1);
+        preload(0); preload(1); preload(2);
         var t0 = performance.now() + 400;               // a moment for the first pictures
         slides.forEach(function (s, i) { later(function () { show_i(i); }, t0 - performance.now() + starts[i] * 1000); });
         later(function () { fade.style.opacity = '0'; }, 400);

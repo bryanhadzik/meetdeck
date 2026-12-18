@@ -90,7 +90,7 @@ def events_with_awards(m) -> list:
     return out
 
 
-def labels(m, event: int = 0) -> list:
+def labels(m, event: int = 0, scored=None) -> list:
     """Everything that goes on the labels, in event order: dicts with no, event, place, who, school, legs, time."""
     course = m["meet"].get("course") or 3
     aths, teams = m["athletes"], m["teams"]
@@ -98,6 +98,8 @@ def labels(m, event: int = 0) -> list:
     out = []
     for v in sorted(m["events"], key=lambda v: (v.get("order") or (99, v["no"]), v["no"])):
         if event and v["ptr"] != event:       # event = the event's ptr, like the other Print menu rows
+            continue
+        if scored is not None and v["ptr"] not in scored:   # only events scored (Score event) since their last change
             continue
         relay = v.get("ind_rel") == "R"
         for place, e in placed(m, v):
@@ -166,11 +168,11 @@ def _meet_line(mt) -> str:
     return s
 
 
-def awards_pdf(m, event: int = 0, skip: int = 0, rows=None) -> bytes:
-    rows = labels(m, event) if rows is None else rows
+def awards_pdf(m, event: int = 0, skip: int = 0, rows=None, scored=None) -> bytes:
+    rows = labels(m, event, scored) if rows is None else rows
     if not rows:
-        raise ValueError("That event hasn't been swum to the end yet - its awards print once every heat has results" if event
-                         else "No event has been swum to the end yet - awards print once every heat of an event has results")
+        raise ValueError("That event isn't scored yet - its awards print once it's swum to the end and scored (Score event)" if event
+                         else "No event is scored yet - awards print for events that are swum to the end and scored (Score event)")
     buf = io.BytesIO()
     c = canvas.Canvas(buf, pagesize=letter)
     c.setTitle(f"{m['meet'].get('name', '')} - award labels")

@@ -4784,7 +4784,9 @@ def db_report(mid: str, kind: str, download: int = 0, lane: int = 0, team: int =
     elif kind == "awards":             # Avery 5160 award labels: top 12 individual, top 3 relays
         import awards
         try:
-            pdf = awards.awards_pdf(m, event=event, skip=skip)
+            sigs = (_dbinfo(d).get("scoring") or {}).get("sigs") or {}
+            scored = {v["ptr"] for v in m["events"] if sigs.get(str(v["ptr"])) and sigs.get(str(v["ptr"])) == meetdb.event_sig(m, v["ptr"])}
+            pdf = awards.awards_pdf(m, event=event, skip=skip, scored=scored)
         except ValueError as x:
             raise HTTPException(400, str(x))
         v = next((v for v in m["events"] if v["ptr"] == event), None)

@@ -315,6 +315,8 @@
     <div style="margin-top:8px"><strong>Play on</strong> <span id="itSpk" class="small">Loading&hellip;</span></div>
     <div style="margin-top:10px;display:flex;gap:8px;align-items:center"><input type="text" id="itQ" placeholder="Search your iTunes library (song, artist, album)" style="flex:1;max-width:420px">
       <button class="btn" type="button" id="itGo">Search</button></div>
+    <div style="margin-top:8px;display:flex;gap:8px;align-items:center"><label>Playlist <select id="itPl"><option value="">(pick a playlist)</option></select></label>
+      <button class="btn" type="button" id="itPlRef" title="Reload the playlist (songs added on your phone show up after iTunes syncs, about a minute)">Refresh</button></div>
     <div id="itRes" style="max-height:260px;overflow:auto;margin-top:6px"></div>
     <label style="display:block;margin-top:8px"><input type="checkbox" id="itDuck"> Pause iTunes during announcements on the WiiM, then resume</label>
     <div class="small" id="itMsg" style="margin-top:6px"></div>
@@ -940,6 +942,38 @@ $('up').addEventListener('submit', function (ev) {
           });
         }).catch(function () { $('itRes').textContent = 'iTunes not reachable'; });
     }
+    function list(d) {
+      var box = $('itRes'); box.innerHTML = '';
+      if (!d.ok) { box.textContent = d.error || 'Search failed'; return; }
+      if (!d.results.length) { box.textContent = 'No songs found. Add them on your phone (Sync Library on) and they show up here in about a minute.'; return; }
+      d.results.forEach(function (t) {
+        var row = document.createElement('div'); row.style.cssText = 'display:flex;gap:10px;align-items:center;padding:3px 0;border-bottom:1px solid #e3eaeb';
+        var b = document.createElement('button'); b.className = 'btn'; b.type = 'button'; b.textContent = '\u25B6 Play';
+        b.addEventListener('click', function () { send('playid', t.id); });
+        var tx = document.createElement('div'); tx.innerHTML = '<b></b> <span class="small"></span>';
+        tx.firstChild.textContent = t.name; tx.lastChild.textContent = [t.artist, t.album, t.time].filter(Boolean).join(' \u00B7 ');
+        row.appendChild(b); row.appendChild(tx); box.appendChild(row);
+      });
+    }
+    function showPlaylist() {
+      var n = $('itPl').value; if (!n) return;
+      $('itRes').textContent = 'Loading\u2026';
+      fetch('/api/itunes', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({cmd: 'playlist', arg: n})})
+        .then(function (r) { return r.json(); }).then(list).catch(function () { $('itRes').textContent = 'iTunes not reachable'; });
+    }
+    function loadPlaylists() {
+      fetch('/api/itunes', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({cmd: 'playlists'})})
+        .then(function (r) { return r.json(); }).then(function (d) {
+          if (!d.ok) return;
+          var sel = $('itPl'), keep = sel.value || d.playlist_name || '';
+          sel.innerHTML = '<option value="">(pick a playlist)</option>';
+          (d.playlists || []).forEach(function (p) { sel.add(new Option(p.name + ' (' + p.count + ')', p.name)); });
+          if (keep && [].some.call(sel.options, function (o) { return o.value === keep; })) { sel.value = keep; showPlaylist(); }
+        }).catch(function () {});
+    }
+    $('itPl').addEventListener('change', showPlaylist);
+    $('itPlRef').addEventListener('click', function () { loadPlaylists(); });
+    loadPlaylists();
     $('itGo').addEventListener('click', search);
     $('itQ').addEventListener('keydown', function (e) { if (e.key === 'Enter') search(); });
     poll(); setInterval(poll, 5000);

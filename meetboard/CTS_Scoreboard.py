@@ -3413,7 +3413,7 @@ def route_api_itunes():
             settings['itunes_duck'] = bool(d.get('arg'))
             save_settings()
             cmd = 'status'
-        if cmd not in ('playpause', 'play', 'pause', 'next', 'prev', 'volume', 'speakers', 'status', 'search', 'playid'):
+        if cmd not in ('playpause', 'play', 'pause', 'next', 'prev', 'volume', 'speakers', 'status', 'search', 'playid', 'playlists', 'playlist'):
             return _cors(flask.make_response(flask.jsonify({'ok': False, 'error': 'unknown command'}), 400))
         arg = d.get('arg', '')
         if cmd == 'volume':
@@ -3421,7 +3421,10 @@ def route_api_itunes():
                 arg = max(0, min(100, int(arg)))
             except (TypeError, ValueError):
                 arg = 50
-        if cmd == 'search':
+        if cmd == 'playlist':
+            settings['itunes_playlist'] = str(arg or '')[:80]
+            save_settings()
+        if cmd in ('search', 'playlist'):
             arg = re.sub(r'[\r\n]', ' ', str(arg or ''))[:80]
         if cmd == 'playid' and not re.match(r'^\d+\.\d+\.\d+\.\d+$', str(arg or '')):
             return _cors(flask.make_response(flask.jsonify({'ok': False, 'error': 'bad track id'}), 400))
@@ -3431,6 +3434,7 @@ def route_api_itunes():
     else:
         r = itunes.run('status')
     r['duck'] = bool(settings.get('itunes_duck', True))
+    r['playlist_name'] = settings.get('itunes_playlist', '')
     return _cors(flask.jsonify(r))
 
 

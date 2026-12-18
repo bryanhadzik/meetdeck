@@ -139,7 +139,7 @@ tr.relaywarn td{background:rgba(212,160,23,.10)} tr.relaywarn td:first-child{box
 .badge.dq{background:var(--err-bg);color:var(--err);border-color:transparent}
 .badge.warn{background:var(--warn-bg);color:var(--warn);border-color:var(--warn);font-weight:700}
 .badge.ok{color:#2ea043;border-color:#2ea043}.badge.bad{background:var(--err-bg);color:var(--err);border-color:transparent}
-.pgrp{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--accent);padding:8px 4px 2px;border-top:1px solid var(--line);margin-top:4px}.pgrp .muted{text-transform:none;letter-spacing:0;font-weight:400}.prow{display:flex;align-items:center;gap:6px;padding:3px 4px;font-size:13px}.menu .pop .prow button{width:auto;flex:none;margin:0}.prow span{flex:1;white-space:nowrap;min-width:0}.prow select{font-size:12px;max-width:130px}
+.pgrp{cursor:pointer;user-select:none}.pgrp::before{content:"\25B8  ";color:var(--muted)}.pgrp.open::before{content:"\25BE  "}.prow.pfold{display:none}#printPop{max-height:calc(100vh - 130px);overflow-y:auto}.pgrp{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--accent);padding:8px 4px 2px;border-top:1px solid var(--line);margin-top:4px}.pgrp .muted{text-transform:none;letter-spacing:0;font-weight:400}.prow{display:flex;align-items:center;gap:6px;padding:3px 4px;font-size:13px}.menu .pop .prow button{width:auto;flex:none;margin:0}.prow span{flex:1;white-space:nowrap;min-width:0}.prow select{font-size:12px;max-width:130px}
 .mf{display:flex;flex-direction:column;gap:3px;font-size:13px;min-width:0}.mf span{color:var(--muted)}
 .mgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px 16px;margin-bottom:10px}
 .mgrid4{display:flex;flex-wrap:wrap;gap:10px 16px;margin-bottom:10px;align-items:flex-end}
@@ -668,6 +668,22 @@ document.addEventListener("click", async e => {
     catch (x) { toast("Not re-seeded: " + x.message); }
   }
 });
+// Print menu: each section folds; all closed to start, the ones opened are remembered on this computer
+(function printFold() {
+  let open = {};
+  try { open = JSON.parse(localStorage.getItem("printOpen") || "{}"); } catch (x) {}
+  let cur = null;
+  [...$("#printPop").children].forEach(el => {
+    if (el.classList.contains("pgrp")) { cur = el; el.dataset.g = el.childNodes[0].textContent.trim(); el._rows = []; el.title = "Show or hide this section"; return; }
+    if (cur && el.classList.contains("prow")) cur._rows.push(el);
+  });
+  const set = (g, on) => { g.classList.toggle("open", on); g._rows.forEach(r => r.classList.toggle("pfold", !on)); };
+  document.querySelectorAll("#printPop .pgrp").forEach(g => {
+    set(g, !!open[g.dataset.g]);
+    g.addEventListener("click", ev => { ev.stopPropagation(); const on = !g.classList.contains("open"); set(g, on);
+      open[g.dataset.g] = on; try { localStorage.setItem("printOpen", JSON.stringify(open)); } catch (x) {} });
+  });
+})();
 // direct printing (Windows PC with the bundled SumatraPDF): a "Print now" button next to each report's Print
 async function dpSetup() {
   try {

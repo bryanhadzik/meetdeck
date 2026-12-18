@@ -172,6 +172,7 @@
       <label style="font-weight:600" title="When the next heat is the last heat of its event, the automatic announcement waits: press Announce final heat to say every lane's swimmer."><input type="checkbox" id="annFinalHold"> Final heats: don't announce automatically</label>
       <label title="Which final heats get Announce final heat (every lane's swimmers)">Announce final heat for
         <select id="annFinalKind"><option value="ind">last heat swimmers (individual events)</option><option value="relay">last heat relay swimmers</option><option value="both">both last heat and last heat relay swimmers</option></select></label>
+      <label><input type="checkbox" id="annFinalSchool"> Say the school after each swimmer</label>
       <select id="annWhen" title="Near the finish: from each lane's 50 splits (or seed time before the first split), the board works out when the last swimmer has about 5 yards to go and announces then. Needs the event distance and seed times or splits; otherwise it waits for the race to end.">
         <option value="end">when the race is over</option><option value="near">when the last swimmer has ~5 yards to go</option></select>
       <label id="annDelayL">after <select id="annDelay"><option value="0">0 s</option><option value="3">3 s</option><option value="5">5 s</option>
@@ -824,6 +825,7 @@ $('up').addEventListener('submit', function (ev) {
     $('annFinal').disabled = !t || !d.speaker || playing;
     $('annFinal').title = t && t.final_missing && t.final_missing.length ? 'Not recorded yet (spoken by the PC voice, skipped on the WiiM): ' + t.final_missing.join(', ') : 'Says who is in every lane, then announcements go back to normal.';
     $('annFinalHold').checked = !!d.final_hold;
+    $('annFinalSchool').checked = d.final_school !== false;
     if (document.activeElement !== $('annFinalKind')) $('annFinalKind').value = d.final_kind || 'both';
     $('annAuto').checked = !!d.auto; $('annDelay').value = String(d.delay);
     $('annWhen').value = d.when || 'end'; $('annDelayL').style.display = d.when === 'near' ? 'none' : '';
@@ -859,6 +861,7 @@ $('up').addEventListener('submit', function (ev) {
   };
   $('annBtn').addEventListener('click', function () { $('annInfo').textContent = ''; annPost({action: 'play'}); });
   $('annFinal').addEventListener('click', function () { $('annInfo').textContent = ''; annPost({action: 'play_final'}); });
+  $('annFinalSchool').addEventListener('change', function () { annPost({action: 'settings', final_school: this.checked}); });
   $('annFinalKind').addEventListener('change', function () { annPost({action: 'settings', final_kind: this.value}); });
   $('annFinalHold').addEventListener('change', function () { annPost({action: 'settings', final_hold: this.checked}); });
   $('annPrev').addEventListener('click', function () { annPost({action: 'prev'}); });

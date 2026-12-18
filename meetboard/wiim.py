@@ -165,6 +165,13 @@ class WiimPlayer:
             self._ann_queue.append((ann_id, url))
         self.wake()
 
+    def cancel_announce(self):
+        """Stop the announcement that is playing (and any queued); the music then picks up again."""
+        with self._lock:
+            self._ann_queue.clear() if hasattr(self._ann_queue, 'clear') else None
+        self._ann_cancel = True
+        self.wake()
+
     def wake(self):
         self._wake.set()
 
@@ -224,10 +231,18 @@ class WiimPlayer:
                 self._fade(c, a['vol'], 0)
         self._set_status('Announcing on WiiM')
         c.set_volume(target_volume(self.ann_volume, False))
+        self._ann_cancel = False
         c.play(url)
         t0, seen = time.time(), False
         while time.time() - t0 < 90:
             self.sleep(0.4)
+            if getattr(self, '_ann_cancel', False):
+                self._ann_cancel = False
+                try:
+                    c.stop()
+                except Exception:       # noqa: BLE001
+                    pass
+                break
             s = c.status()
             if s['status'] == 'play':
                 seen = True

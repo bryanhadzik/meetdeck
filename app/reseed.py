@@ -84,6 +84,19 @@ def fresh(m, ptr, team_order: list[str], lanes: list[int], min_heat: int = MIN_H
     return standard_seed(ents, lanes, min_heat), "standard"
 
 
+def lane_clashes(m, ptr=None) -> list[dict]:
+    """Two (or more) swimmers in the same heat and lane: [{ptr, no, heat, lane, keys}]. The printouts can only show
+    one swimmer per lane, so these must be fixed before printing."""
+    evs = {v["ptr"]: v for v in m["events"]}
+    spots = {}
+    for e in m["entries"]:
+        if e["scr"] or not e.get("heat") or not e.get("lane") or (ptr is not None and e["event"] != ptr):
+            continue
+        spots.setdefault((e["event"], e["heat"], e["lane"]), []).append(e["key"])
+    return [{"ptr": p, "no": f"{evs[p]['no']}{evs[p].get('ltr') or ''}" if p in evs else str(p), "heat": h, "lane": ln, "keys": ks}
+            for (p, h, ln), ks in sorted(spots.items()) if len(ks) > 1]
+
+
 def check(m, ptr, team_order, lanes, min_heat=MIN_HEAT) -> dict:
     """Why an event should be re-seeded (empty list = it's fine), and the new heats and lanes."""
     act = _active(m, ptr)
@@ -122,8 +135,8 @@ def review(m, base: dict, team_order, lanes, skip_ptrs=(), min_heat=MIN_HEAT) ->
         if p in skip_ptrs or swum(m, p) or not _active(m, p):
             continue
         b = base.get(str(p))
-        unplaced = any(not e["heat"] or not e["lane"] for e in _active(m, p))
-        if (b is None or b == sig(m, p)) and not unplaced:     # a swimmer with no heat or lane always counts
+        unplaced = any(not e["heat"] or not e["lane"] for e in _active(m, p)) or bool(lane_clashes(m, p))
+        if (b is None or b == sig(m, p)) and not unplaced:     # a swimmer with no heat or lane (or two in one lane) always counts
             continue
         c = check(m, p, team_order, lanes, min_heat)
         if c["reasons"]:

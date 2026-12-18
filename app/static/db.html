@@ -837,9 +837,16 @@ function relayOk(kind) {
   toast("No relay entries yet - print Blank relay slips instead");
   return false;
 }
-function printPdf(url) {
+async function pdfOk(url) {
+  // a report MeetDeck refuses (e.g. two swimmers in one lane) comes back as an error, not a PDF: say why
+  try { const r = await fetch(url, {cache: "no-store"}); if (r.ok) return true;
+    const d = await r.json().catch(() => ({})); alert(d.detail || `Couldn't make the report (${r.status})`); return false; }
+  catch (e) { return true; }
+}
+async function printPdf(url) {
   // load the PDF in a hidden frame and open the browser's print dialog for it
   toast("Preparing to print…");
+  if (!await pdfOk(url)) return;
   let f = document.getElementById("printFrame");
   if (f) f.remove();
   f = document.createElement("iframe");
@@ -3157,7 +3164,7 @@ document.addEventListener("click", async ev => {
     try {
       const r = await api(`${API}/print/${kind}`, J({copies, printer, lane, ...relayArgs(kind)}));
       toast(`Sent to ${r.printer}${r.copies > 1 ? ` (${r.copies} copies)` : ""}`);
-    } catch (x) { toast(x.message); }
+    } catch (x) { if (/share a lane/.test(x.message)) alert(x.message); else toast(x.message); }
     return;
   }
   if (d.pr || d.pdf) {
@@ -3165,7 +3172,7 @@ document.addEventListener("click", async ev => {
     if (!relayOk(kind)) return;
     const ra = relayArgs(kind), url = `${API}/report/${kind}.pdf${lane}` + (Object.keys(ra).length ? "?" + new URLSearchParams(ra) : "");
     $("#printPop").classList.add("hidden");
-    if (d.pdf) { window.open(url, "_blank"); return; }
+    if (d.pdf) { const w = window.open("", "_blank"); if (await pdfOk(url)) { if (w) w.location = url; else window.open(url, "_blank"); } else if (w) w.close(); return; }
     printPdf(url);
     return;
   }

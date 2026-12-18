@@ -1278,9 +1278,15 @@ const MM_SEEDED = () => !!M && !(M.files || []).length && M.has_db;
 let DBH = null, DBH_PICK = null;
 async function dbhLoad() {
   const id = M.id;
-  try { const r = await api(`/api/meets/${id}/db`); DBH = {id, m: r.model}; } catch (e) { DBH = {id, err: e.message}; }
+  try { const r = await api(`/api/meets/${id}/db`); DBH = {id, m: r.model, at: Date.now()}; } catch (e) { DBH = {id, err: e.message, at: Date.now()}; }
   if (M && M.id === id) renderHeatSheet();
 }
+// the heats shown here are always the meet database's (what every printout uses): re-read it every few seconds
+// while the page is open, so a change made in Run the meet (or anywhere else) shows up here too
+setInterval(() => {
+  if (document.hidden || !M || !M.has_db || DBH_PICK || !DBH || DBH.loading || DBH.id !== M.id) return;
+  if (Date.now() - (DBH.at || 0) > 8000) { DBH.loading = true; dbhLoad(); }
+}, 4000);
 function renderDbHeats(box) {
   if (!DBH || DBH.id !== M.id) { box.innerHTML = `<div class="muted" style="font-size:13px">Loading the heats from the meet database…</div>`; if (!DBH || DBH.id !== M.id) { DBH = {id: M.id, loading: true}; dbhLoad(); } return; }
   if (DBH.loading) return;
@@ -1291,7 +1297,7 @@ function renderDbHeats(box) {
   const name = e => e.kind === "I" ? `${ath(e.ath).first || ""} ${ath(e.ath).last || ""}` : `${tm(e.team).short || tm(e.team).name || "?"} "${e.ltr}"`;
   $("#seedPick").innerHTML = pick ? `Moving <b>${esc(name(pick))}</b> &mdash; click a lane, or <a href="#" data-dbcancel="1">cancel</a>` : "";
   $("#seedResetAll").classList.add("hidden");
-  const q = ($("#hpFind").value || "").trim().toLowerCase(); let hits = 0;
+  const q = ($("#hpFind").value || "").trim().toLowerCase(); let hits = 0, clashes = 0;
   box.innerHTML = m.events.map(v => {
     const ents = act.filter(e => e.event === v.ptr);
     if (!ents.length) return "";
@@ -1303,7 +1309,8 @@ function renderDbHeats(box) {
       `<div class="heats">` +
       heats.map(h => `<table${h === spare && showSpare ? ' style="opacity:.8;border-style:dashed"' : ""}><tr><th colspan="4">${h === spare && showSpare ? "New heat " + h : `Heat ${h} of ${nh}`}</th></tr>` +
         Array.from({length: lanes}, (_, i) => i + 1).map(l => {
-          const e = ents.find(x => x.heat === h && x.lane === l);
+          const inLane = ents.filter(x => x.heat === h && x.lane === l), e = inLane[0];
+          if (inLane.length > 1) { clashes++; return `<tr style="background:var(--err-bg)"><td class="ln">${l}</td><td colspan="3" style="color:var(--err)"><b>${inLane.length} in this lane:</b> ${inLane.map(x => `<a href="#" data-dbpick="${esc(x.key)}" title="Click to move">${esc(name(x))}</a> (${esc(fmtT(x.seed) || "NT")})`).join(" · ")}</td></tr>`; }
           const target = pick && pick.event === v.ptr && !(e && e.key === pick.key) ? ` data-dbto="${esc(pick.key)}|${h}|${l}" style="cursor:pointer" title="Move here${e ? " (swap)" : ""}"` : "";
           if (!e) return `<tr class="empty"${target}><td class="ln">${l}</td><td colspan="3">${target ? '<span class="muted">move here</span>' : "&mdash;"}</td></tr>`;
           const legs = e.kind === "R" ? `<div class="legs">${esc(e.legs.filter(Boolean).map(a => `${ath(a).first || ""} ${ath(a).last || ""}`).join(", ") || "swimmers not declared")}</div>` : "";
@@ -1314,6 +1321,7 @@ function renderDbHeats(box) {
           return `<tr class="${hit ? "hit" : ""}${picked ? " picked" : ""}"${attrs}><td class="ln">${l}</td><td>${esc(name(e))}${legs}${e.exh ? ' <span class="muted">exh</span>' : ""}</td><td>${esc(tm(e.team).abbr || "")}</td><td>${esc(fmtT(e.seed) || "NT")}</td></tr>`;
         }).join("") + `</table>`).join("") + `</div></div>`;
   }).join("") || `<div class="muted" style="font-size:13px">No heats in the meet database.</div>`;
+  if (clashes) box.insertAdjacentHTML("afterbegin", `<div class="issue" style="margin-bottom:8px">${clashes} lane${clashes > 1 ? "s have" : " has"} two swimmers in it (shown in red). Printouts won't print until each lane has one swimmer: move one of them, or re-seed the event.</div>`);
   $("#hpCount").textContent = q ? `${hits} match${hits === 1 ? "" : "es"}` : `${act.length} entries in heats`;
 }
 document.addEventListener("click", async ev => {
@@ -1322,20 +1330,20 @@ document.addEventListener("click", async ev => {
   ev.preventDefault();
   const d = row.dataset;
   if (d.dbclose) {
-    try { const r = await api(`/api/meets/${M.id}/db/op`, J("POST", {op: "close_heats", args: {ptr: +d.dbclose}})); DBH = {id: M.id, m: r.model}; } catch (x) { alert(x.message); }
+    try { const r = await api(`/api/meets/${M.id}/db/op`, J("POST", {op: "close_heats", args: {ptr: +d.dbclose}})); DBH = {id: M.id, m: r.model, at: Date.now()}; } catch (x) { alert(x.message); }
     renderHeatSheet(); return;
   }
   if (d.dbcancel) { DBH_PICK = null; renderHeatSheet(); return; }
   if (d.dbpick) { DBH_PICK = d.dbpick; renderHeatSheet(); return; }
   if (d.dbto) {
     const [key, h, l] = d.dbto.split("|");
-    try { const r = await api(`/api/meets/${M.id}/db/op`, J("POST", {op: "move", renumber: true, args: {key, heat: +h, lane: +l}})); DBH = {id: M.id, m: r.model}; } catch (x) { alert(x.message); }
+    try { const r = await api(`/api/meets/${M.id}/db/op`, J("POST", {op: "move", renumber: true, args: {key, heat: +h, lane: +l}})); DBH = {id: M.id, m: r.model, at: Date.now()}; } catch (x) { alert(x.message); }
     DBH_PICK = null; renderHeatSheet();
   }
 });
 function renderHeatSheet() {
   const box = $("#heatSheet"); if (!box) return;
-  if (MM_SEEDED()) { renderDbHeats(box); return; }
+  if (M.has_db) { renderDbHeats(box); return; }      // once the meet database exists, show its heats - the ones every printout uses
   if (!M.preseed) { box.innerHTML = `<div class="muted" style="font-size:13px">Click <b>Seed heats</b> above to see and adjust the heats.</div>`; $("#hpCount").textContent = ""; $("#seedResetAll").classList.add("hidden"); return; }
   const pos = {...(M.seed_lanes || {}), ...(M.combo_lanes || {})};
   const moved = new Set(M.seed_moved || []);

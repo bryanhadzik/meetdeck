@@ -455,7 +455,7 @@ class _Referee(_Sheet):
             if j:
                 y += 23.0 if (relay and prev) else 11.5
             prev = e
-        return y + 11.4                      # to the next heat line
+        return y + 11.4 + (11.5 if relay and prev else 0)   # to the next heat line (past a last relay's swimmers)
 
     def event(self, v, heats):
         relay = v["ind_rel"] == "R"
@@ -495,7 +495,7 @@ class _Referee(_Sheet):
                     if a_.get("grade"):
                         self.text(222.0, y, a_["grade"], size=HSZ, align="r")
                     self.text(228.0, y, self.team_label(teams.get(a_.get("team"), {}), 160, HSZ), size=HSZ, w=160)
-            y += 11.4
+            y += 11.4 + (11.5 if relay and prev else 0)    # a relay in the last lane has its swimmers' line under it
 
     def finish_page(self):
         self.c.showPage()

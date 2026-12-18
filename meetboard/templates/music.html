@@ -19,6 +19,8 @@
   .vol { display:flex; align-items:center; gap:8px; margin-left:auto; color:#8fa3a8; font-size:13px; }
   .vol input { width:160px; }
   .annvol { margin-left:auto; }
+  #wiimAnnRow { margin-left:12px; }
+  #wiimAnnRow[hidden] { display:none; }
   .noisevol { margin-left:0; } .noisevol input { width:120px; }
   .songs { display:grid; grid-template-columns:repeat(auto-fill, minmax(220px, 1fr)); gap:10px; }
   .song { position:relative; text-align:left; padding:16px 16px 16px 50px; border-radius:10px; border:1px solid var(--line);
@@ -186,6 +188,7 @@
       <label title="Only Announce final heat: the music doesn't dip or pause while it's said. Every other announcement works as before. With the music on the WiiM, the final heat call goes out through the pool PC's sound (the speaker tab), like the mic."><input type="checkbox" id="annFinalMusic"> Allow music to keep playing during the final heat announcement</label>
       </div>
       <label class="vol annvol" title="Announcements only - the music volume is separate. Over 100% boosts quiet clips.">Announcement volume <input type="range" id="annVol" min="0" max="150" value="100"> <span id="annVolT">100%</span></label>
+      <label class="vol annvol" id="wiimAnnRow" hidden title="The WiiM's volume while an announcement plays on it (music output: WiiM). At 0% announcements are silent.">Announcement volume on the WiiM <input type="range" id="wiimAnnVol" min="0" max="100" value="70"> <span id="wiimAnnVolT">70%</span></label>
       <span class="small" id="annInfo"></span>
     </div>
   </div>
@@ -332,9 +335,6 @@
       <label class="small" title="Only needed when meet-board runs in Docker or behind NAT. Blank = automatic.">meet-board address for the WiiM <input type="text" id="wiimCb" placeholder="automatic" size="16" style="padding:5px 8px"></label>
       <button class="btn" type="button" id="wiimTest">Test</button>
       <span class="small" id="wiimMsg"></span>
-    </div>
-    <div id="wiimAnnRow" style="margin-top:8px" hidden>
-      <label class="vol">Announcement volume on the WiiM <input type="range" id="wiimAnnVol" min="0" max="100" value="70"> <span id="wiimAnnVolT">70%</span></label>
     </div>
     <div class="small" style="margin-top:6px">WiiM: the songs and announcements stream from meet-board to the WiiM over the network.
       An announcement pauses the music, then the song carries on where it was. The mic stays on the speaker tab; the WiiM's music still dips while it is talking.

@@ -1429,6 +1429,10 @@ function eventState(v) {
   return {heats, doneHeats, status: status === "none" && unseeded ? "unseeded" : status, label, dq, ns, placed, pts, entered: act.length + unseeded, bad, rwarn, unseeded};
 }
 function renderEvents() {
+  const dqs = dqState();
+  try { renderEvents0(); } finally { dqRestore(dqs); }
+}
+function renderEvents0() {
   if (!EV || !evOf(EV)) EV = M.events[0]?.ptr;
   const states = M.events.map(eventState);
   const tally = k => states.filter(x => x.status === k).length;
@@ -2975,8 +2979,29 @@ function dqGroupsFor(e) {
   if (g === "IM") return ["IM", "fly", "back", "breast", "free", "Misc"];
   return [g, "Misc", ...["fly", "back", "breast", "free", "IM", "Relay"].filter(x => x !== g)];
 }
-function dqEditor(key, from) {
+// a DQ being typed survives the page re-drawing (times coming in from the console, another change saving):
+// the open editor's key and what's picked are kept, and it's put back after every redraw
+let DQ_OPEN = null;
+function dqState() {
+  if (!DQ_OPEN || !document.getElementById("dqEditor")) return DQ_OPEN;
+  return Object.assign(DQ_OPEN, {code: $("#dqCode").value, code2: $("#dqCode2") ? $("#dqCode2").value : "", keep: $("#dqKeep").checked,
+    find: $("#dqFind").value, focus: document.activeElement && document.activeElement.closest && document.activeElement.closest("#dqEditor") ? document.activeElement.id : ""});
+}
+function dqRestore(st) {
+  if (!st || document.getElementById("dqEditor")) return;
+  const btn = document.querySelector(`[data-dqedit="${st.key}"]`);
+  if (!M.entries.find(x => x.key === st.key)) { DQ_OPEN = null; return; }
+  if (!btn) return;                       // its event isn't on screen: it comes back when that event is shown again
+  dqEditor(st.key, btn, true);
+  if (st.find) { $("#dqFind").value = st.find; $("#dqFind").oninput(); }
+  if (st.code) { $("#dqCode").value = st.code; $("#dqCode").onchange(); }
+  if (st.code2 && $("#dqCode2")) $("#dqCode2").value = st.code2;
+  if (!$("#dqKeep").disabled) $("#dqKeep").checked = st.keep;
+  if (st.focus && document.getElementById(st.focus)) document.getElementById(st.focus).focus({preventScroll: true});
+}
+function dqEditor(key, from, restoring) {
   if (!DQ) return toast("DQ codes are still loading - try again");
+  DQ_OPEN = {key};
   const e = M.entries.find(x => x.key === key);
   const tr = (from || document.querySelector(`[data-dqedit="${key}"]`)).closest("tr");
   const ex = document.getElementById("dqEditor"); if (ex) ex.remove();
@@ -3018,14 +3043,19 @@ function dqEditor(key, from) {
     [...sel.options].forEach(o => o.hidden = q && !o.textContent.toLowerCase().includes(q));
     const first = [...sel.options].find(o => !o.hidden); if (first && (!sel.value || sel.selectedOptions[0]?.hidden)) { sel.value = first.value; sync(); }
   };
-  $("#dqFind").focus({preventScroll: true});
+  if (!restoring) $("#dqFind").focus({preventScroll: true});
+  if (restoring) return wireDq(key, sel);
   // bring the whole DQ box (the full code list and the Disqualify button) into view
   requestAnimationFrame(() => { const ed = $("#dqEditor"); if (!ed) return;
     const r = ed.getBoundingClientRect();
     if (r.bottom > innerHeight || r.top < 0) ed.scrollIntoView({behavior: "smooth", block: r.height > innerHeight ? "start" : "end"}); });
-  $("#dqCancel").onclick = () => $("#dqEditor").remove();
+  wireDq(key, sel);
+}
+function wireDq(key, sel) {
+  $("#dqCancel").onclick = () => { DQ_OPEN = null; $("#dqEditor").remove(); };
   $("#dqSave").onclick = () => {
     if (!sel.value) return toast("Pick a DQ code");
+    DQ_OPEN = null;
     change("dq", {key, code: sel.value, code2: $("#dqCode2") ? $("#dqCode2").value : "", keep_time: $("#dqKeep").checked});
   };
 }
@@ -3099,7 +3129,7 @@ document.addEventListener("click", async ev => {
   const d = ev.target.dataset || {};
   if (ev.target.closest("#evlist") && ev.target.closest("button")) {
     const gh = ev.target.closest("[data-goheat]");
-    EV = +ev.target.closest("button").dataset.ev; MOVING = false; renderEvents();
+    EV = +ev.target.closest("button").dataset.ev; MOVING = false; DQ_OPEN = null; renderEvents();
     if (gh) {      // a heat bar: straight to that heat, just under the sticky event header
       const el = document.getElementById("heat-" + gh.dataset.goheat);
       if (el) {

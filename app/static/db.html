@@ -331,6 +331,12 @@ body:not(.meetPanels) #scBox, body:not(.meetPanels) #mbBox, body:not(.meetPanels
               <button class="ghost small hidden dbg" id="tmPractice" title="Simulator only: fills it with made-up times for this event's heats">Load practice times</button>
               <a href="#" id="tmLogBtn" class="muted dbg" style="font-size:12.5px">Console log</a>
               <a href="#" id="tmDbgBtn" class="muted dbg" style="font-size:12.5px">Serial debug</a></div>
+            <div class="row" style="margin-top:6px" title="Reads a race from the console and shows its times here. Nothing is saved to the meet - for checking the console and cable before the meet.">
+              <span class="muted" style="font-size:12.5px">Test read <b>(nothing saved)</b>:</span>
+              <select id="tmTestBy"><option value="last">last stored race</option><option value="current">race in progress</option><option value="eh">event / heat</option><option value="race">race #</option></select>
+              <input id="tmTestA" type="number" min="1" placeholder="event" class="hidden" style="width:64px"><input id="tmTestB" type="number" min="1" placeholder="heat" class="hidden" style="width:56px">
+              <button class="ghost small" id="tmTest">Read times</button></div>
+            <div id="tmTestOut" class="hidden" style="margin-top:6px;border:1px dashed var(--line);border-radius:8px;padding:8px 10px;font-size:13px"></div>
             <div id="tmNoDb" class="muted hidden" style="font-size:12.5px;margin-top:6px">Build or open this meet's database below to get times into heats and send events. Connecting and the simulator work now.</div>
             <div id="tmAuto" class="muted" style="font-size:12.5px;margin-top:6px"></div>
             <div id="tmSendRes" class="hidden" style="margin-top:10px;padding:14px 16px;border-radius:10px;font-size:18px;font-weight:700;line-height:1.3"></div>
@@ -2377,6 +2383,26 @@ $("#tmProbe").onclick = async () => { const port = $("#tmPort").value; if (!port
 $("#tmCopy").onclick = async () => { try { const log = await bridge("/log?n=80").catch(() => ({lines: []}));
   await navigator.clipboard.writeText(JSON.stringify({...(TMDBG || {}), recent_log: log.lines}, null, 1)); dbgOut("Copied to the clipboard."); } catch (e) { dbgOut("Couldn't copy: " + esc(e.message), true); } };
 $("#tmLogBtn").onclick = async e => { e.preventDefault(); const p = $("#tmLog"); p.classList.toggle("hidden"); if (!p.classList.contains("hidden")) { try { p.textContent = (await bridge("/log?n=150")).lines.join("\n") || "(empty)"; p.scrollTop = 1e6; } catch (x) { p.textContent = x.message; } } };
+// Test read: pull a race from the console and show it - nothing goes into the meet
+$("#tmTestBy").onchange = () => { const v = $("#tmTestBy").value;
+  $("#tmTestA").classList.toggle("hidden", v !== "eh" && v !== "race"); $("#tmTestB").classList.toggle("hidden", v !== "eh");
+  $("#tmTestA").placeholder = v === "race" ? "race #" : "event"; };
+$("#tmTest").onclick = async () => {
+  const by = $("#tmTestBy").value, a = +$("#tmTestA").value || 0, b = +$("#tmTestB").value || 1, out = $("#tmTestOut");
+  const q = by === "current" ? "?current=1" : by === "eh" ? `?event=${a}&heat=${b}` : by === "race" ? `?race=${a}` : "";
+  if ((by === "eh" || by === "race") && !a) { toast(by === "race" ? "Enter the race number" : "Enter the event number"); return; }
+  out.classList.remove("hidden"); out.innerHTML = "Reading from the console…"; $("#tmTest").disabled = true;
+  try {
+    const r = await bridge("/race" + q);
+    const lanes = (r.lanes || []).filter(l => l.final || l.backup || (l.buttons || []).some(x => x > 0) || l.place);
+    out.innerHTML = `<div><b>Console race ${esc(String(r.race_number ?? "?"))}</b> &middot; event ${esc(String(r.event ?? "?"))} heat ${esc(String(r.heat ?? "?"))}${r.when ? " &middot; " + esc(r.when) : ""} &middot; <span class="muted">test only, nothing saved</span></div>` +
+      (lanes.length ? `<table style="margin-top:4px"><tr><th>Lane</th><th>Place</th><th>Pad</th><th>Backup</th><th>Buttons</th></tr>` + lanes.map(l =>
+        `<tr><td>${l.lane}</td><td>${l.place === -1 ? "DQ" : l.place || ""}</td><td class="mono">${fmt(l.final)}</td><td class="mono">${fmt(l.backup)}</td><td class="mono">${(l.buttons || []).filter(x => x > 0).map(fmt).join(", ")}</td></tr>`).join("") + `</table>`
+        : `<div class="muted">The race has no times.</div>`);
+  } catch (e) {
+    out.innerHTML = `<span style="color:var(--err)">Couldn't read: ${esc(/error code 3\b/.test(e.message) ? "the console has no stored race for that" : e.message)}</span>${TM.connected ? "" : " &mdash; connect to the console first (Connect above)."}`;
+  } finally { $("#tmTest").disabled = false; }
+};
 $("#tmSend").onclick = async () => {
   const strokeName = v => v.ind_rel === "R" ? (v.stroke === "E" ? "Medley Relay" : "Free Relay") : ({A: "Free", B: "Back", C: "Breast", D: "Fly", E: "IM"}[v.stroke] || v.stroke);
   const events = M.events.map(v => ({no: v.no, distance: v.dist, gender: v.gender === "W" ? "F" : v.gender, stroke: strokeName(v)}));

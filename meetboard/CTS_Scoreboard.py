@@ -2732,7 +2732,8 @@ def _ann_view():
            'speaker': bool(music_state.speaker_sid) or _music_output_wiim(), 'clips': len([c for c in announce.clips_on_disk(_ann_folder()) if not tts.is_tts(c)]),
            'clips_total': len(announce.clip_script()), 'pending': bool(_ann['timer'])}
     pl = _ann.get('playing')
-    if pl and time.time() < pl['until']:     # still being said: keep it up until it's finished
+    out['busy'] = bool(pl and time.time() < pl['until'])     # something is being said (a heat or a one-off): Stop shows
+    if pl and time.time() < pl['until'] and pl['key'][0] != 'x':     # still being said: keep it up until it's finished
         key = pl['key']
     if key:
         pieces, meta = _ann_pieces(key)
@@ -2886,6 +2887,15 @@ def _ann_play_extra(clip):
     if err:
         return err
     _ann_to_stream([item])
+    try:                                    # how long it plays: 128 kbps clip size, else about 2 words a second
+        secs = os.path.getsize(os.path.join(_ann_folder(), k + '.mp3')) * 8 / 128000.0 if 'url' in item else 0
+    except OSError:
+        secs = 0
+    secs = (secs or 3.0 + 0.5 * len(text.split())) + 2
+    _ann['playing'] = {'key': ('x', k), 'id': _ann['seq'], 'until': time.time() + secs}
+    _t = threading.Timer(secs + 0.2, _ann_broadcast)
+    _t.daemon = True
+    _t.start()
     _ann['now'] = {'title': label, 'text': text}
     _ann['at'] = time.time()
     print('Announced %s: %s' % (label, text))

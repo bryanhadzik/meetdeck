@@ -846,7 +846,7 @@ $('up').addEventListener('submit', function (ev) {
     [].forEach.call(ex.children, function (b) { b.disabled = !d.speaker; });
     $('annSay').textContent = t ? '"' + (t.final && d.final_hold && t.final_text ? t.final_text : t.text) + '"' : '';
     $('annFinal').hidden = !(t && t.final);
-    $('annStop').hidden = !playing;
+    $('annStop').hidden = !(playing || d.busy);
     $('annFinal').disabled = !t || !d.speaker || playing;
     $('annFinal').title = t && t.final_missing && t.final_missing.length ? 'Not recorded yet (spoken by the PC voice, skipped on the WiiM): ' + t.final_missing.join(', ') : 'Says who is in every lane, then announcements go back to normal.';
     $('annFinalHold').checked = !!d.final_hold;

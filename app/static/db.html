@@ -187,7 +187,13 @@ body:not(.meetPanels) #scBox, body:not(.meetPanels) #mbBox, body:not(.meetPanels
 #rlCards .rc.gone,#rlCards .rc.swum{opacity:.55}
 #rlCards .rc.flash{animation:rlflash 1.2s}
 @keyframes rlflash{0%{background:var(--sel)}100%{background:var(--card)}}
-#rlCards .rc h4{margin:0 0 6px;font-size:13.5px;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+#rlCards .rc h4{margin:-8px -10px 8px;padding:7px 10px;border-radius:7px 7px 0 0;font-size:17px;display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+#rlCards .rc h4 .muted{font-size:13px}
+/* women pink, men blue, mixed purple: a stripe down the side and a tinted title bar */
+#rlCards .rc.g-F{border-left:6px solid #e0559a} #rlCards .rc.g-F h4{background:rgba(224,85,154,.22)}
+#rlCards .rc.g-M{border-left:6px solid #3b82f6} #rlCards .rc.g-M h4{background:rgba(59,130,246,.22)}
+#rlCards .rc.g-X{border-left:6px solid #9b6be0} #rlCards .rc.g-X h4{background:rgba(155,107,224,.18)}
+
 #rlCards .leg{display:flex;align-items:center;gap:6px;margin:3px 0}
 #rlCards .leg[draggable=true]{cursor:grab}
 #rlCards .leg .grip{color:var(--muted);padding:0 2px;user-select:none;font-size:14px;line-height:1}
@@ -2068,7 +2074,7 @@ function renderRelays() {
         <button class="ghost small" data-rlup="${esc(e.key)}" data-i="${i}" ${i && !fixed ? "" : "disabled"} title="Swim earlier">&#9650;</button><button class="ghost small" data-rldn="${esc(e.key)}" data-i="${i}" ${i < 3 && !fixed ? "" : "disabled"} title="Swim later">&#9660;</button></div>`;
     };
     const where = e.heat ? `heat ${e.heat}${e.lane ? " lane " + e.lane : ""}` : "no heat yet";
-    return `<div class="rc${whyHard.length ? " bad" : why.length ? " warn" : ""}${e.scr ? " gone" : ""}${swum ? " swum" : ""}${RL.flash === e.key ? " flash" : ""}">
+    return `<div class="rc g-${g || "X"}${whyHard.length ? " bad" : why.length ? " warn" : ""}${e.scr ? " gone" : ""}${swum ? " swum" : ""}${RL.flash === e.key ? " flash" : ""}">
       <h4>#${v?.no ?? ""}${esc(v?.ltr || "")} ${esc(v?.label || "")} &middot; ${esc(e.ltr)} <span class="muted" style="font-weight:400">${esc(where)}</span><span class="grow"></span>
         ${e.scr ? `<span class="muted" style="font-weight:400">scratched</span>` : swum ? `<span class="muted" style="font-weight:400">swum</span>` : `<a href="#" data-goev="${e.event}" style="font-weight:400;font-size:12.5px">open event</a>`}</h4>
       ${legs.map(legRow).join("")}${why.map(x => `<div class="why${whyHard.includes(x) ? "" : " w"}">${esc(x)}${whyHard.includes(x) ? "" : " (fine until the race)"}</div>`).join("")}${!fixed && legs.every(x => !x) ? `<div class="muted" style="font-size:12.5px;margin-top:4px">Swimmers not declared yet</div>` : ""}</div>`;

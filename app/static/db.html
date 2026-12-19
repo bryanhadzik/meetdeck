@@ -2940,10 +2940,20 @@ document.addEventListener("click", async ev => {
 
 // ---------------- Exceptions: only the lanes whose times look off ----------------
 function exInfo(e) {
-  if (e.scr || !e.heat || !e.lane || ["R", "F", "D", "Q"].includes((e.stat || "").trim())) return null;
+  const st = (e.stat || "").trim();
+  if (e.scr || !e.heat || !e.lane || ["F", "D", "Q"].includes(st)) return null;
   const pad = +e.pad || 0, btn = [e.backup, e.back2, e.back3].filter(x => +x > 0);
   const back = btn.length ? Math.floor(btn.reduce((a, b) => a + Math.round(b * 100), 0) / btn.length) / 100 : 0;
   const w1 = +e.watch || 0, w2 = +e.watch2 || 0, off = +e.time || 0;
+  if (st === "R") {                                                 // marked no show, but the lane has a time: did they swim?
+    if (!pad && !back && !w1 && !w2) return null;
+    const got = [pad && "the pad", back && (btn.length > 1 ? "the buttons" : "the button"), (w1 || w2) && "a watch"].filter(Boolean);
+    const why = [`Marked no show, but ${got.join(" and ")} recorded a time (${fmt(pad || back || w1 || w2)}) - did they swim? Uncheck No show to give them the time`];
+    const sig = "NS|" + [pad, back, w1, w2].map(x => x.toFixed(2)).join("|");
+    return {e, v: evOf(e.event) || {}, pad, back, w1, w2, off, base: pad || back || w1 || w2, tol: (TOL || 0.30) + 1e-6,
+      items: [["Pad", pad], [btn.length > 1 ? "Buttons" : "Button", back], ["Watch 1", w1], ["Watch 2", w2]], why, sig,
+      acked: (S.exc_ack || {})[e.key] === sig, acc: null, auto: false, noshow: true};
+  }
   if (!pad && !back && !w1 && !w2 && !off) return null;           // not swum yet
   const base = off || pad || back || w1 || w2, tol = (TOL || 0.30) + 1e-6;
   const items = [["Pad", pad], [btn.length > 1 ? "Buttons" : "Button", back], ["Watch 1", w1], ["Watch 2", w2]];
@@ -2988,7 +2998,7 @@ function exShow() {
     rows.map(x => {
       const e = x.e, hasW = x.w1 || x.w2, asked = (S.watch_ask || []).includes(e.key);
       const src = usedSource(e);
-      const sheet = hasW ? "" : asked
+      const sheet = hasW || x.noshow ? "" : asked
         ? `<button class="ghost small" data-wask="${e.key}" data-on="0" style="color:var(--warn);border-color:var(--warn)" title="On the next Watches needed print - click to take it off">&#9201;&#10003; On timer sheet</button>`
         : `<button class="ghost small" data-wask="${e.key}" data-on="1" title="Put this lane on the next Watches needed print so the timers' watch times get collected">&#9201; Timer sheet</button>`;
       const ack = x.auto ? `<span class="muted" style="font-size:12px" title="One watch is off, but the pad or button agrees with the other watch">auto-checked: one slow watch</span>` : x.acc ? `<span class="muted" style="font-size:12px">accepted: ${esc(x.acc === "watch" ? "timers" : x.acc)}</span>`
@@ -2996,7 +3006,7 @@ function exShow() {
         : `<button class="small" data-exack="${e.key}" data-sig="${x.sig}" data-on="1" title="Looked at it and it's fine: take it off the list (it comes back if any of its times change)">&#10003; Checked</button>`;
       return `<tr class="${x.acked ? "acked" : ""}"><td style="white-space:nowrap"><a href="#" data-exgo="${e.event}|${e.heat}" title="Go to this heat" style="font-size:17px;font-weight:700">E${x.v.no} &middot; H${e.heat} &middot; L${e.lane}</a><div class="muted" style="font-size:12px">${esc(x.v.label || "")}</div></td>
         <td><b>${esc(wtWho(e))}</b><div class="muted" style="font-size:12.5px">${esc(team(e) || "")}${+e.seed ? " · seed " + fmt(+e.seed) : ""}</div></td>
-        <td>${cell(x, "PAD", x.pad, false, "pad")}</td><td>${cell(x, x.items[1][0].toUpperCase(), x.back, false, "backup")}</td><td>${cell(x, "WATCH 1", x.w1, false, "watch")}</td><td>${cell(x, "WATCH 2", x.w2, false, "watch")}</td>${hasVid() ? `<td>${(v => v && v.t ? `<${vidUrl(e) ? `a href="${esc(vidUrl(e))}" target="_blank" rel="noopener" style="text-decoration:none;cursor:pointer"` : "span"} class="xt vd ${x.base ? (Math.abs(v.t - x.base) <= vtol() ? "ag" : "no") : ""}" title="Reference only - read off the pool camera, never used for a time${v.note ? ": " + esc(v.note) : ""}${vidUrl(e) ? ". Click to watch this heat's video in a new tab." : ""}"><span class="xl">VIDEO${v.conf === "rough" ? " (ROUGH)" : ""}${vidUrl(e) ? " &#8599;" : ""}</span>${fmt(v.t)}</${vidUrl(e) ? "a" : "span"}>` : `<span class="xt na"><span class="xl">VIDEO</span>&ndash;</span>`)(vidOf(e))}</td>` : ""}
+        <td>${cell(x, "PAD", x.pad, false, !x.noshow && "pad")}</td><td>${cell(x, x.items[1][0].toUpperCase(), x.back, false, !x.noshow && "backup")}</td><td>${cell(x, "WATCH 1", x.w1, false, !x.noshow && "watch")}</td><td>${cell(x, "WATCH 2", x.w2, false, !x.noshow && "watch")}</td>${hasVid() ? `<td>${(v => v && v.t ? `<${vidUrl(e) ? `a href="${esc(vidUrl(e))}" target="_blank" rel="noopener" style="text-decoration:none;cursor:pointer"` : "span"} class="xt vd ${x.base ? (Math.abs(v.t - x.base) <= vtol() ? "ag" : "no") : ""}" title="Reference only - read off the pool camera, never used for a time${v.note ? ": " + esc(v.note) : ""}${vidUrl(e) ? ". Click to watch this heat's video in a new tab." : ""}"><span class="xl">VIDEO${v.conf === "rough" ? " (ROUGH)" : ""}${vidUrl(e) ? " &#8599;" : ""}</span>${fmt(v.t)}</${vidUrl(e) ? "a" : "span"}>` : `<span class="xt na"><span class="xl">VIDEO</span>&ndash;</span>`)(vidOf(e))}</td>` : ""}
         <td>${cell(x, src ? "OFFICIAL · " + src.toUpperCase() : "OFFICIAL", x.off, true)}</td>
         <td class="why">${x.why.map(esc).join("<br>")}</td>
         <td style="white-space:nowrap;text-align:right">${ack}<div style="margin-top:6px">${sheet}</div></td></tr>`;

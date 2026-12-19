@@ -2006,6 +2006,8 @@ function renderEvent() {
       <div class="row" style="margin-top:8px;gap:6px"><button class="small" data-applyseed="${v.ptr}">Use the heats from Seeding</button>${all > 1 ? `<button class="small" data-applyseed="all">Use them for all ${all} events</button>` : ""}
       <span class="muted" style="font-size:12.5px">or place them by hand with Move swimmers</span></div></div>`;
   }
+  // not in a heat yet: at the top, so they're a short drag to heat 1
+  if (unseeded.length) html += `<div class="heat"><h3 style="color:var(--warn)">&#9888; Not in a heat yet ${MOVING ? "" : '<span class="muted" style="font-weight:400;font-size:12.5px">&middot; press Move swimmers to place them</span>'}</h3><table>${head}${unseeded.filter(e => !e.heat).map(e => row(e)).join("")}</table></div>`;
   const topHeat = Math.max(0, ...heats);
   const gaps = Array.from({length: topHeat}, (_, i) => i + 1).filter(h => !heats.includes(h));
   if (gaps.length) html += `<div class="issue" style="margin:6px 0">Heat ${gaps.join(", ")} ${gaps.length > 1 ? "are" : "is"} empty. Kept so the heat numbers on printed sheets still match - move swimmers into ${gaps.length > 1 ? "them" : "it"} if needed. To renumber, use Set up meet before printing.</div>`;
@@ -2026,7 +2028,6 @@ function renderEvent() {
     const nh = Math.max(0, ...heats) + 1;
     html += `<div class="heat newheat"><h3>New heat ${nh} <span class="muted" style="font-weight:400;font-size:12.5px">&middot; drag a swimmer here to start another heat</span></h3><table>${head}${Array.from({length: lanes}, (_, i) => row(null, i + 1, nh)).join("")}</table></div>`;
   }
-  if (unseeded.length) html += `<div class="heat"><h3 style="color:var(--warn)">&#9888; Not in a heat yet ${MOVING ? "" : '<span class="muted" style="font-weight:400;font-size:12.5px">&middot; press Move swimmers to place them</span>'}</h3><table>${head}${unseeded.filter(e => !e.heat).map(e => row(e)).join("")}</table></div>`;
   if (scr.length) html += `<div class="heat"><h3>Dropped / pulled from the meet</h3><table>${head}${scr.map(e => row(e)).join("")}</table></div>`;
   // a save finishing re-draws the heats: keep the box being typed in (tabbed to) focused, with what's typed so far
   const ae = document.activeElement, keepSel = ae && ae.closest && ae.closest("#evDetail") && ae.matches("input[data-wt],input[data-time],input[data-seed]")

@@ -219,7 +219,7 @@ def describe(rec: dict) -> str:
                 evs.setdefault(int(h.get("event")), set()).add(int(h.get("heat")))
             except (TypeError, ValueError):
                 pass
-    label = {"referee": "Referee", "reference": "Referee (reference copy)", "timer": "Timer sheet", "dq": "DQ slip", "blank": "Blank page", "other": "Scan"}
+    label = {"referee": "Referee", "reference": "Referee (reference copy)", "replaced": "Replaced by a newer scan", "timer": "Timer sheet", "dq": "DQ slip", "blank": "Blank page", "other": "Scan"}
     head = " + ".join(label.get(k, "Scan") for k in kinds if k != "blank" or len(kinds) == 1) or "Scan"
     if not evs:
         return head
@@ -432,12 +432,24 @@ def check(m: dict, idx: dict, d: Path | None = None) -> list:
     times, and each DQ next to the swimmer and what the meet already has."""
     out = []
     marks = idx.get("marks") or {}
+    # the same printed page scanned again (more written on it since): only the newest scan of it counts
+    latest = {}
+    for s in sorted(idx["scans"], key=lambda x: x.get("received") or ""):
+        for p in s.get("pages") or []:
+            t = (s.get("qr") or {}).get(str(p.get("page")))
+            if t and t.get("stamp"):
+                latest[(t["stamp"], t.get("page"), t.get("kind"))] = (s["id"], p.get("page"), s.get("name") or "")
     for s in idx["scans"]:
         pages = []
         qr = s.get("qr") or {}
         for p in s.get("pages") or []:
             heats = []
             tag = qr.get(str(p.get("page")))
+            newer = latest.get((tag["stamp"], tag.get("page"), tag.get("kind"))) if tag and tag.get("stamp") else None
+            if newer and newer[:2] != (s["id"], p.get("page")):
+                pages.append({"page": p.get("page"), "kind": "replaced", "note": f"Scanned again later ({newer[2]}) - the newer scan is used",
+                              "heats": [], "lane": None, "replaced_by": newer[0]})
+                continue
             printed = []
             if tag and d is not None:
                 printed = (load_print(d, tag["stamp"]).get("pages") or {}).get(str(tag["page"])) or []

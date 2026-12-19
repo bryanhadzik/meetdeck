@@ -1519,8 +1519,11 @@ function scWatchFill(s) {
     ${bad.length ? `<table class="mini" style="font-size:12px;border-collapse:collapse;margin-top:2px">${bad.map(x => `<tr><td>Ev ${x.event} H${x.heat} L${x.lane}</td><td>Timer ${x.slot}</td>
       <td class="mono">${esc(x.raw)}</td><td class="muted">${why[x.status]}${x.status === "differs" ? ` (${tm(x.have)})` : ""}${x.unsure ? " &middot; hard to read" : ""}</td></tr>`).join("")}</table>` : ""}</div>`;
 }
+// a scan whose every page was scanned again later: the newer scan is used, this one isn't shown
+const scReplaced = s => (s.pages || []).length > 0 && s.pages.every(p => p.kind === "replaced");
 function scFiles() {                                       // the scan files themselves, small, at the bottom
-  const rows = [...SC.scans].sort((a, b) => (b.received || "").localeCompare(a.received || "")).map(s => {
+  const gone = SC.scans.filter(scReplaced).length;
+  const rows = [...SC.scans].filter(s => !scReplaced(s)).sort((a, b) => (b.received || "").localeCompare(a.received || "")).map(s => {
     const st = {new: "waiting to be read", reading: "reading…", done: "read", error: "couldn't read"}[s.status] || s.status;
     return `<div class="row" style="gap:8px;align-items:center;font-size:12.5px;padding:2px 0"><span>Sheet ${esc(scSheetName(s))}</span><span class="muted">${esc((s.received || "").slice(11, 16))} &middot; ${esc(s.name)}</span>
       <span class="badge">${st}</span>${s.drive_at ? `<span class="muted" title="Backed up to Google Drive ${esc(s.drive_at)}">&#10003; Drive</span>` : s.drive_err ? `<span style="color:var(--warn)" title="${esc(s.drive_err)}">Drive backup failed</span>` : ""}${s.error ? `<span style="color:var(--err)">${esc(s.error)}</span>` : ""}<span class="grow"></span>
@@ -1529,7 +1532,7 @@ function scFiles() {                                       // the scan files the
       <select class="small" data-scmove="${s.id}" title="This sheet belongs to another meet: move it there"><option value="">Move to…</option>${(SC.meets || []).filter(x => x.id !== MID).map(x => `<option value="${esc(x.id)}">${esc(x.date || "")} ${esc(x.name)}</option>`).join("")}</select></div>${scWatchFill(s)}`;
   }).join("");
   const busy = SC.scans.some(s => s.status === "reading" || s.status === "new" || s.status === "error");
-  return `<details style="margin-top:6px"${busy ? " open" : ""}><summary class="muted" style="font-size:13px">Scanned sheets (${SC.scans.length})</summary>${rows}</details>`;
+  return `<details style="margin-top:6px"${busy ? " open" : ""}><summary class="muted" style="font-size:13px">Scanned sheets (${SC.scans.length - gone})${gone ? ` &middot; ${gone} older scan${gone > 1 ? "s" : ""} replaced by a newer scan of the same page` : ""}</summary>${rows}</details>`;
 }
 function scFind(item) {
   for (const s of SC.scans) for (const p of s.pages) for (const h of p.heats) for (const q of h.dqs || []) if (q.item === item) return q;

@@ -4679,7 +4679,7 @@ def _no_lane_clashes(m):
 
 @app.get("/api/meets/{mid}/db/report/{kind}.pdf")
 def db_report(mid: str, kind: str, download: int = 0, lane: int = 0, team: int = 0, sort: str = "team", event: int = 0, n: int = 3, day: int = 0,
-              skip: int = 0):
+              skip: int = 0, events: str = ""):
     """Printable reports laid out like Meet Manager's: heatsheet (Meet Program), referee program, timer sheets."""
     import heatsheet
     d = _dir(mid)
@@ -4797,6 +4797,11 @@ def db_report(mid: str, kind: str, download: int = 0, lane: int = 0, team: int =
         try:
             sigs = (_dbinfo(d).get("scoring") or {}).get("sigs") or {}
             scored = {v["ptr"] for v in m["events"] if sigs.get(str(v["ptr"])) and sigs.get(str(v["ptr"])) == meetdb.event_sig(m, v["ptr"])}
+            if events:                  # the Awards tab: just the events ticked there
+                pick = {int(x) for x in str(events).split(",") if x.strip().isdigit()}
+                scored = scored & pick
+                if not scored:
+                    raise ValueError("None of the ticked events is scored - score them first (Score event)")
             pdf = awards.awards_pdf(m, event=event, skip=skip, scored=scored)
         except ValueError as x:
             raise HTTPException(400, str(x))
@@ -4824,6 +4829,48 @@ def printers_list():
     return {"available": printing.available(), "printers": ps, "chosen": st.get("print_printer") or ""}
 
 
+@app.get("/api/meets/{mid}/awards")
+def awards_list(mid: str):
+    """The Awards tab: every event with placed swims - its labels, whether it's scored, and whether its labels
+    were printed (and if the results changed since)."""
+    import awards
+    d = _dir(mid)
+    db = _dbfile(d)
+    if not db.exists():
+        return {"events": []}
+    m = meetdb.load(db)
+    sigs = (_dbinfo(d).get("scoring") or {}).get("sigs") or {}
+    printed = _meta(d).get("awards_printed") or {}
+    out = []
+    for v in sorted(m["events"], key=lambda v: (v.get("order") or (99, v["no"]), v["no"])):
+        rows = awards.labels(m, v["ptr"])
+        if not rows:
+            continue
+        sig = meetdb.event_sig(m, v["ptr"])
+        pr = printed.get(str(v["ptr"])) or {}
+        out.append({"ptr": v["ptr"], "no": f"{v['no']}{v.get('ltr') or ''}", "label": rows[0]["event"],
+                    "scored": bool(sigs.get(str(v["ptr"]))) and sigs.get(str(v["ptr"])) == sig,
+                    "printed": pr.get("at"), "changed": bool(pr.get("at")) and pr.get("sig") != sig, "labels": rows})
+    return {"events": out}
+
+
+@app.post("/api/meets/{mid}/awards/printed")
+def awards_printed(mid: str, body: dict):
+    """{ptrs: [...], on}: mark events' award labels as printed (or not)."""
+    d = _dir(mid)
+    m = meetdb.load(_dbfile(d))
+    mt = _meta(d)
+    pr = dict(mt.get("awards_printed") or {})
+    for p in body.get("ptrs") or []:
+        if body.get("on"):
+            pr[str(int(p))] = {"at": time.strftime("%Y-%m-%d %H:%M"), "sig": meetdb.event_sig(m, int(p))}
+        else:
+            pr.pop(str(int(p)), None)
+    mt["awards_printed"] = pr
+    _save(d, mt)
+    return awards_list(mid)
+
+
 @app.post("/api/meets/{mid}/db/print/{kind}")
 def db_print(mid: str, kind: str, body: dict):
     """Print a report straight to the printer: {copies, printer, lane}. The printer choice is remembered."""
@@ -4835,7 +4882,7 @@ def db_print(mid: str, kind: str, body: dict):
         _write_settings(st)
     r = db_report(mid, kind, 0, int(body.get("lane") or 0), team=int(body.get("team") or 0), sort=str(body.get("sort") or "team"),
                   event=int(body.get("event") or 0), n=int(body.get("n") or 3), day=int(body.get("day") or 0),
-                  skip=int(body.get("skip") or 0))
+                  skip=int(body.get("skip") or 0), events=str(body.get("events") or ""))
     name = re.search(r'filename="([^"]+)"', r.headers.get("content-disposition", ""))
     try:
         out = printing.print_pdf(r.body, printer, copies, name.group(1)[:-4] if name else kind)
@@ -5900,6 +5947,33 @@ def scans_file(mid: str, sid: str):
         raise HTTPException(404)
     return FileResponse(scans.path_of(d, rec), media_type=scans.EXTS.get(rec["ext"], "application/octet-stream"),
                         headers={"Content-Disposition": f'inline; filename="{rec["name"]}"'})
+
+
+_SCAN_PNG = {}
+
+
+@app.get("/api/meets/{mid}/scans/{sid}/page/{n}.png")
+def scans_page_png(mid: str, sid: str, n: int):
+    """One page of a scan as a PNG (PDF scans rendered), for the preview that marks a heat or lane on it."""
+    from fastapi.responses import Response
+    d = _dir(mid)
+    rec = next((s for s in scans.load(d)["scans"] if s["id"] == sid), None)
+    if not rec:
+        raise HTTPException(404)
+    k = (mid, sid, int(n))
+    if k not in _SCAN_PNG:
+        import io as _io
+        for i, im in enumerate(scans._page_images(scans.path_of(d, rec).read_bytes(), rec["ext"], dpi=130), 1):
+            if i == int(n):
+                b = _io.BytesIO()
+                im.convert("L").save(b, "PNG")
+                _SCAN_PNG[k] = b.getvalue()
+                break
+        else:
+            raise HTTPException(404)
+        while len(_SCAN_PNG) > 80:
+            _SCAN_PNG.pop(next(iter(_SCAN_PNG)))
+    return Response(_SCAN_PNG[k], media_type="image/png", headers={"Cache-Control": "max-age=3600"})
 
 
 @app.post("/api/meets/{mid}/scans/mark")

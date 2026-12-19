@@ -383,13 +383,13 @@ function ckGraph() {
   $("#ckGl").textContent = l === "S" ? "Start: motion at the wall across all lanes from 5 s before to 5 s after the start (the dive). Red line = where the race clock is lined up to 0.00; green dot = where the video is."
     : `Lane ${l}: motion at the wall from 5 s before to 5 s after the detected touch. Red line = detected touch; green dot = where the video is.`;
 }
-let ckStopAt = null;
+let ckStopAt = null, ckFreeze = null;   // ckFreeze: the frame to stop on exactly (the start)
 document.addEventListener("click", e => {
   const mj = e.target.closest("[data-mark]"), um = e.target.closest("[data-unmark]"), sm2 = e.target.closest("[data-setmark]");
   if (mj || um || sm2) {
     e.preventDefault();
     const f = $("#ckClip").value, I = ck.info || {};
-    if (mj) { const m = (I.marks || {})[mj.dataset.mark]; if (m) { ck.lane = +mj.dataset.mark; ckV.pause(); ckStopAt = null; pend = 0; ckV.currentTime = m.clip_t + FD / 2; ckShow(); } return; }
+    if (mj) { const m = (I.marks || {})[mj.dataset.mark]; if (m) { ck.lane = +mj.dataset.mark; ckV.pause(); ckStopAt = null; ckFreeze = null; pend = 0; ckV.currentTime = m.clip_t + FD / 2; ckShow(); } return; }
     const lane = +(um || sm2).dataset[um ? "unmark" : "setmark"];
     const at = um ? null : +(shown != null && Math.abs(shown - ckV.currentTime) < FD ? shown : ckV.currentTime).toFixed(3);
     if (sm2) ckV.pause();
@@ -401,8 +401,8 @@ document.addEventListener("click", e => {
     e.preventDefault();
     const s0 = (((ck.info || {}).detect || {}).start_in_clip);
     if (s0 == null) return;
-    pend = 0; ckStopAt = null; ck.lane = "S";
-    if (sj.dataset.play) { ckV.currentTime = Math.max(0, s0 - 1.5); ckV.playbackRate = +$("#ckSpd").value; ckStopAt = s0 + 1.0; ckV.play(); }
+    pend = 0; ckStopAt = null; ckFreeze = null; ck.lane = "S";
+    if (sj.dataset.play) { ckV.currentTime = Math.max(0, s0 - 1.5); ckV.playbackRate = +$("#ckSpd").value; ckStopAt = s0; ckFreeze = s0 + FD / 2; ckV.play(); }   // play up to the start and hold that frame (is the strobe lit?)
     else { ckV.pause(); ckV.currentTime = Math.max(0, s0); }
     ckShow(); $("#chk").scrollIntoView({behavior: "smooth", block: "start"});
     return;
@@ -411,13 +411,13 @@ document.addEventListener("click", e => {
   if (bj) {
     e.preventDefault();
     const l = +bj.dataset.board, r = (((ck.info || {}).detect || {}).lanes || {})[l];
-    if (r && r.board_clip_t != null) { ck.lane = l; ckV.pause(); ckStopAt = null; pend = 0; ckV.currentTime = r.board_clip_t + FD / 2; ckShow(); $("#chk").scrollIntoView({behavior: "smooth", block: "start"}); }
+    if (r && r.board_clip_t != null) { ck.lane = l; ckV.pause(); ckStopAt = null; ckFreeze = null; pend = 0; ckV.currentTime = r.board_clip_t + FD / 2; ckShow(); $("#chk").scrollIntoView({behavior: "smooth", block: "start"}); }
     return;
   }
   const tj = e.target.closest("[data-tjump]");
   if (tj) {                         // a lane's console / pad / button / timer time: stop the video there
     e.preventDefault();
-    ck.lane = +tj.dataset.tln; ckV.pause(); ckStopAt = null; pend = 0;
+    ck.lane = +tj.dataset.tln; ckV.pause(); ckStopAt = null; ckFreeze = null; pend = 0;
     ckV.currentTime = Math.max(0, +tj.dataset.tjump); ckShow(); $("#chk").scrollIntoView({behavior: "smooth", block: "start"});
     return;
   }
@@ -427,8 +427,8 @@ document.addEventListener("click", e => {
   const l = +(j || f).dataset[j ? "jump" : "frame"], r = (((ck.info || {}).detect || {}).lanes || {})[l];
   if (!r || r.clip_t == null) return;
   ck.lane = l;
-  if (f) { ckV.pause(); ckV.currentTime = r.clip_t; ckStopAt = null; }
-  else { ckV.currentTime = Math.max(0, r.clip_t - 1.5); ckV.playbackRate = +$("#ckSpd").value; ckStopAt = r.clip_t + 1.0; ckV.play(); }
+  if (f) { ckV.pause(); ckV.currentTime = r.clip_t; ckStopAt = null; ckFreeze = null; }
+  else { ckV.currentTime = Math.max(0, r.clip_t - 1.5); ckV.playbackRate = +$("#ckSpd").value; ckStopAt = r.clip_t + 1.0; ckFreeze = null; ckV.play(); }
   ckShow(); $("#chk").scrollIntoView({behavior: "smooth", block: "start"});
 });
 // zoom: wheel zooms in on the spot under the mouse, drag moves around, double-click shows the whole picture again
@@ -457,13 +457,14 @@ function zmReset() { zm.s = 1; zm.x = zm.y = 0; zmApply(); }
 ckW.addEventListener("dblclick", zmReset);
 $("#ckZoomOut").onclick = zmReset;
 window.addEventListener("resize", zmApply);
-ckV.addEventListener("timeupdate", () => { if (ckStopAt != null && ckV.currentTime >= ckStopAt) { ckV.pause(); ckStopAt = null; } });
+ckV.addEventListener("timeupdate", () => { if (ckStopAt != null && ckV.currentTime >= ckStopAt) { ckV.pause(); ckStopAt = null;
+  if (ckFreeze != null) { ckV.currentTime = ckFreeze; ckFreeze = null; ckShow(); } } });
 ckV.addEventListener("loadedmetadata", ckDraw);
 ckV.addEventListener("seeked", () => { ckDraw(); ckGraph(); });
 ckV.addEventListener("play", () => { $("#ckPlay").textContent = "Pause"; });
 ckV.addEventListener("pause", () => { $("#ckPlay").textContent = "Play"; ckDraw(); ckGraph(); });
 (function loop() { if (!ckV.paused) { ckDraw(); ckGraph(); } requestAnimationFrame(loop); })();
-$("#ckPlay").onclick = () => { ckStopAt = null; ckV.paused ? (ckV.playbackRate = +$("#ckSpd").value, ckV.play()) : ckV.pause(); };
+$("#ckPlay").onclick = () => { ckStopAt = null; ckFreeze = null; ckV.paused ? (ckV.playbackRate = +$("#ckSpd").value, ckV.play()) : ckV.pause(); };
 // Frame stepping. The browser reports where the video is, not which frame is showing, and a recording's frame
 // times aren't exactly 1/30 s apart - so step from the frame actually on screen (requestVideoFrameCallback),
 // aiming at the middle of the next frame. Going back can take a moment (the browser decodes from the last
@@ -474,7 +475,7 @@ function watchFrames() { if (ckV.requestVideoFrameCallback) ckV.requestVideoFram
 watchFrames();
 ckV.addEventListener("emptied", () => { shown = null; pend = 0; });
 function stepFrames(n) {
-  ckV.pause(); ckStopAt = null; pend += n;
+  ckV.pause(); ckStopAt = null; ckFreeze = null; pend += n;
   if (ckV.seeking) { ckBusy(); return; }
   const k = pend; pend = 0;
   // the frame on screen starts at `shown`; aim for the middle of the frame k away

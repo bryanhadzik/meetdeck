@@ -1227,6 +1227,11 @@ class _Results1(_Results):
             if any(legs):
                 lines.append((y, [(54.0 + 132.0 * k, leg(k), "l", 128) for k in range(4)]))
                 y += 11.1
+        if st in ("Q", "F", "D") and e.get("dq"):    # the DQ code and what it was, e.g. "DQ 5A Stroke infraction - fly"
+            codes = [c for c in (e["dq"], e.get("dq2")) if c]
+            txt = " / ".join(f"{c} {dqcodes.describe(c, v['stroke'], relay)}".strip() for c in codes)
+            lines.append((y, [(54.0, ("DFS: " if dfs else "DQ: ") + txt, "l", 470)]))
+            y += 11.1
         return {"lines": lines, "h": (lines[-1][0] if lines else 0)}
 
     def draw_block(self, b):

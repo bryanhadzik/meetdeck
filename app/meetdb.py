@@ -412,6 +412,12 @@ def op_result(m, key, time_s=None, stat="", dq="", t1_s=None, t2_s=None):
         t = timers_time(t1, t2, e.get("watch3") or 0)
     else:
         t = parse_time(time_s)
+    if not t and not timers and stat not in ("R", "F", "D") and (e.get("stat") or "").strip() in ("R", "F", "D"):
+        # No show (or a no-time DQ) taken off a lane the console did time: it gets its time back, by the usual rule
+        btn = [float(x) for x in (e.get("backup"), e.get("back2"), e.get("back3")) if x and float(x) > 0]
+        back = (sum(round(b * 100) for b in btn) // len(btn)) / 100 if btn else 0
+        pad, watch = float(e.get("pad") or 0), float(e.get("watch") or 0)
+        t = {"pad": pad, "backup": back, "watch": watch}[pick_time(pad, back, watch)] or pad or back or watch or 0
     s = {"Fin_Time": t, "Fin_stat": stat or " ", "Fin_dqcode": (dq or "").upper() or None, "Fin_course": "Y"}
     if timers:
         s.update({"Fin_watch1": t1 or 0, "Sem_watch1": t2 or 0})

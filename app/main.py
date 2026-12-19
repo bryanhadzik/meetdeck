@@ -4775,12 +4775,17 @@ def db_report(mid: str, kind: str, download: int = 0, lane: int = 0, team: int =
         import relayslips
         if not relayslips.relay_entries(m, team, sort, day)[1]:
             raise HTTPException(400, "No relay entries yet" + (f" on day {day}" if day else "") + " - print Blank relay slips instead")
-        pdf = relayslips.relay_slips_pdf(m, team=team, sort=sort, day=day)
+        stamp, layout = time.strftime("%y%m%d%H%M%S"), {}
+        pdf = relayslips.relay_slips_pdf(m, team=team, sort=sort, day=day, tag=f"MD1|{d.name}|S|{stamp}", layout=layout)
+        scans.save_print(d, stamp, {"kind": kind, "slips": layout})
         tm = (m["teams"].get(team) or {}).get("abbr") if team else ""
         label = "relay slips" + (f" {tm}" if tm else "") + (f" day {day}" if day else "")
     elif kind == "relayblank":
         import relayslips
-        pdf, label = relayslips.blank_slips_pdf(m, event=event, per_event=n), "blank relay slips"
+        stamp, layout = time.strftime("%y%m%d%H%M%S"), {}
+        pdf = relayslips.blank_slips_pdf(m, event=event, per_event=n, tag=f"MD1|{d.name}|S|{stamp}", layout=layout)
+        label = "blank relay slips"
+        scans.save_print(d, stamp, {"kind": kind, "slips": layout})
     elif kind == "awards":             # Avery 5160 award labels: top 12 individual, top 3 relays
         import awards
         try:

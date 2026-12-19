@@ -3399,7 +3399,7 @@ def db_watch_sheet(mid: str):
     d = _dir(mid)
     mt = _meta(d)
     ws, ask = mt.get("watch_sheet") or {}, list(mt.get("watch_ask") or [])
-    auto = []
+    auto, m = [], None
     try:                                    # record swims always need watch times
         m = meetdb.load(_dbfile(d)) if _dbfile(d).exists() else None
         rec = _record_watch(d, m) if m else []
@@ -3410,7 +3410,13 @@ def db_watch_sheet(mid: str):
     except Exception as x:
         print("watch sheet:", x)
         rec = []
-    ask += [k for k in rec if k not in ask]
+    # a record swim stays on the list only until its watch times are in: entering them is the confirmation, so
+    # "Done with this sheet" takes it away for good
+    if m:
+        has_w = {e["key"] for e in m["entries"] if (e.get("watch") or 0) > 0 or (e.get("watch2") or 0) > 0 or (e.get("watch3") or 0) > 0}
+        ask += [k for k in rec if k not in ask and k not in has_w]
+    else:
+        ask += [k for k in rec if k not in ask]
     keys = ws.get("keys", [])
     keys = keys + [k for k in auto if k not in keys]
     return {"printed": ws.get("printed", "") or ("" if not ask else "-"), "keys": keys + [k for k in ask if k not in keys], "asked": ask, "record": rec}

@@ -4772,6 +4772,18 @@ def lanes_sheet(mid: str):
     return Response(heatsheet.lanes_pdf(info), media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="{name}"'})
 
 
+def _two_copies(official: bytes, reference: bytes) -> bytes:
+    """The referee program: the official copy, then the reference copy, in one PDF (one print job)."""
+    from pypdf import PdfReader, PdfWriter
+    w = PdfWriter()
+    for b in (official, reference):
+        for pg in PdfReader(io.BytesIO(b)).pages:
+            w.add_page(pg)
+    out = io.BytesIO()
+    w.write(out)
+    return out.getvalue()
+
+
 def _no_lane_clashes(m):
     """Printouts show one swimmer per lane: refuse to print while two share a lane, rather than leave one off."""
     import reseed
@@ -4815,7 +4827,10 @@ def db_report(mid: str, kind: str, download: int = 0, lane: int = 0, team: int =
     elif kind == "referee":
         _no_lane_clashes(m)
         stamp, layout = time.strftime("%y%m%d%H%M%S"), {}
-        pdf = heatsheet.referee_pdf(m, licensee, tag=f"MD1|{d.name}|R|{stamp}", layout=layout)
+        # two copies: the referee's official one (QR kind R - its scans are checked against the meet) and one for
+        # reference only (QR kind RX - its scans are kept but never raise anything)
+        pdf = _two_copies(heatsheet.referee_pdf(m, licensee, tag=f"MD1|{d.name}|R|{stamp}", layout=layout, copy="official"),
+                          heatsheet.referee_pdf(m, licensee, tag=f"MD1|{d.name}|RX|{stamp}", copy="reference"))
         label = "referee program"
         scans.save_print(d, stamp, {"kind": kind, "pages": layout})
     elif kind == "qrsign":
@@ -4830,7 +4845,8 @@ def db_report(mid: str, kind: str, download: int = 0, lane: int = 0, team: int =
         import referee3
         v = kind[-1].upper()
         stamp, layout = time.strftime("%y%m%d%H%M%S"), {}
-        pdf = referee3.referee3_pdf(m, licensee, v, tag=f"MD1|{d.name}|R|{stamp}", layout=layout)
+        pdf = _two_copies(referee3.referee3_pdf(m, licensee, v, tag=f"MD1|{d.name}|R|{stamp}", layout=layout, copy="official"),
+                          referee3.referee3_pdf(m, licensee, v, tag=f"MD1|{d.name}|RX|{stamp}", copy="reference"))
         label = f"referee program {v} - {referee3.VARIANTS[v][5]}"
         scans.save_print(d, stamp, {"kind": kind, "pages": layout})
     elif kind in ("results", "results-splits"):

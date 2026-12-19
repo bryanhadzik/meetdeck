@@ -219,7 +219,7 @@ def describe(rec: dict) -> str:
                 evs.setdefault(int(h.get("event")), set()).add(int(h.get("heat")))
             except (TypeError, ValueError):
                 pass
-    label = {"referee": "Referee", "timer": "Timer sheet", "dq": "DQ slip", "blank": "Blank page", "other": "Scan"}
+    label = {"referee": "Referee", "reference": "Referee (reference copy)", "timer": "Timer sheet", "dq": "DQ slip", "blank": "Blank page", "other": "Scan"}
     head = " + ".join(label.get(k, "Scan") for k in kinds if k != "blank" or len(kinds) == 1) or "Scan"
     if not evs:
         return head
@@ -441,6 +441,10 @@ def check(m: dict, idx: dict, d: Path | None = None) -> list:
             printed = []
             if tag and d is not None:
                 printed = (load_print(d, tag["stamp"]).get("pages") or {}).get(str(tag["page"])) or []
+            if tag and tag.get("kind") == "RX":    # the reference copy of the referee program: kept, never checked
+                pages.append({"page": p.get("page"), "kind": "reference", "note": "Reference copy of the referee program - not checked",
+                              "heats": [], "lane": None})
+                continue
             for h in p.get("heats") or []:
                 v = _event(m, h.get("event"))
                 hh = {"event": h.get("event"), "heat": h.get("heat"), "note": h.get("note") or "", "found": bool(v)}

@@ -512,7 +512,10 @@ class _Referee(_Sheet):
         return self.buf.getvalue()
 
 
-def referee_pdf(m, licensee="", printed=None, tag=None, layout=None) -> bytes:
+COPY_TITLE = {"official": "OFFICIAL COPY", "reference": "REFERENCE COPY - not official"}
+
+
+def referee_pdf(m, licensee="", printed=None, tag=None, layout=None, copy="") -> bytes:
     """tag: QR prefix for each page ("MD1|<meet>|R|<stamp>"); layout: a dict filled with what each page printed."""
     if printed is None:
         try:
@@ -521,7 +524,9 @@ def referee_pdf(m, licensee="", printed=None, tag=None, layout=None) -> bytes:
         except Exception:
             printed = dt.datetime.now()
     r = _Referee(m, licensee, printed, tag=tag)
-    r.c.setTitle(f"{m['meet']['name']} - Referee Program")
+    if copy in COPY_TITLE:                  # the referee's official copy, or a copy for reference only
+        r.TITLE = f"Referee Program - {COPY_TITLE[copy]}"
+    r.c.setTitle(f"{m['meet']['name']} - Referee Program" + (f" ({COPY_TITLE[copy]})" if copy in COPY_TITLE else ""))
     out = r.render()
     if layout is not None:
         layout.update(r.layout)

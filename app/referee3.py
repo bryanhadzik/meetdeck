@@ -125,7 +125,9 @@ class _Ref3:
                    pdfmetrics.stringWidth(stamp, self.reg, 8.5) + (50.0 if self.tag else 0.0)) + 12.0
         self.text(self.W / 2, 22.0, f"{mt['name']} - {when}" if when else mt["name"], bold=True, size=10.0, align="c",
                   w=self.W - 2 * M - 2 * side)
-        self.text(self.W / 2, 35.0, "Referee Program", bold=True, size=10.0, align="c")
+        from heatsheet import COPY_TITLE
+        self.text(self.W / 2, 35.0, "Referee Program" + (f" - {COPY_TITLE[self.copy]}" if getattr(self, "copy", "") in COPY_TITLE else ""),
+                  bold=True, size=10.0, align="c")
         self.c.setLineWidth(0.8)
         self.c.line(M, self.H - 52.0, self.W - M, self.H - 52.0)
         if self.ncols == 2:
@@ -253,7 +255,7 @@ class _Ref3:
         return self.buf.getvalue()
 
 
-def referee3_pdf(m, licensee="", variant="A", printed=None, tag=None, layout=None) -> bytes:
+def referee3_pdf(m, licensee="", variant="A", printed=None, tag=None, layout=None, copy="") -> bytes:
     """tag: QR prefix for each page; layout: a dict filled with what each page printed (for reading scans)."""
     if printed is None:
         try:
@@ -262,6 +264,7 @@ def referee3_pdf(m, licensee="", variant="A", printed=None, tag=None, layout=Non
         except Exception:
             printed = dt.datetime.now()
     r = _Ref3(m, licensee, printed, variant, tag)
+    r.copy = copy
     pdf = r.render()
     if layout is not None:
         layout.update(r.layout)

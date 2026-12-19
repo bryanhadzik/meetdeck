@@ -106,6 +106,7 @@ th{color:var(--muted);font-weight:600;font-size:12px}
 .heat select[data-stat]{width:auto;max-width:92px}
 .heat td,.heat th{padding-left:4px;padding-right:4px}
 .chip .chipx{color:var(--err);text-decoration:none;font-weight:700;margin-left:3px;padding:0 2px}.chip .chipx:hover{background:var(--err-bg);border-radius:3px}
+.exhlink{font-size:11.5px;font-weight:400;color:var(--muted);margin-left:4px;text-decoration:underline dotted}.exhlink:hover{color:var(--accent)}
 .gotbar{background:var(--ok-bg,#e6f4ea);color:var(--ok,#1f883d);font-weight:400;font-size:12.5px;padding:2px 10px;border-radius:6px;margin:2px 0 4px;opacity:.7}
 .gotbar.flash{animation:gotsettle 3.5s ease-out forwards}
 @keyframes gotsettle{0%,45%{background:#1f883d;color:#fff;font-weight:700;font-size:15px;padding:8px 12px;opacity:1}100%{background:var(--ok-bg,#e6f4ea);color:var(--ok,#1f883d);font-weight:400;font-size:12.5px;padding:2px 10px;opacity:.7}}
@@ -1982,7 +1983,7 @@ function renderEvent() {
   const dto = (h, l) => MOVING && h && l ? ` data-dto="${h}|${l}"` : "";
   const grip = e => MOVING && !e.scr ? `<span class="grip" title="Drag to another lane or heat">&#10303;</span>` : "";
   const row = (e, lane, h) => !e ? `<tr class="empty"${dto(h, lane)}><td class="ln">${lane}</td><td colspan="${(MOVING ? 14 : 13) + (hasVid() ? 1 : 0)}" class="muted">${MOVING ? "empty &middot; drop here" : "empty"}</td></tr>` :
-    `<tr class="${e.scr ? "scr" : relayIssues(e).some(b => !b.warn) ? "relaybad" : relayIssues(e).length ? "relaywarn" : ""}"${MOVING && !e.scr ? ` draggable="true" data-dkey="${e.key}"` : ""}${e.scr ? "" : dto(e.heat, e.lane <= lanes ? e.lane : 0)}><td class="ln">${grip(e)}${e.lane || ""}</td><td class="nm">${nameCell(e)}${e.exh ? ' <span class="badge">exh</span>' : ""}${recBadge(e)}</td><td>${esc(teamAbbr(e.team))}</td>
+    `<tr class="${e.scr ? "scr" : relayIssues(e).some(b => !b.warn) ? "relaybad" : relayIssues(e).length ? "relaywarn" : ""}"${MOVING && !e.scr ? ` draggable="true" data-dkey="${e.key}"` : ""}${e.scr ? "" : dto(e.heat, e.lane <= lanes ? e.lane : 0)}><td class="ln">${grip(e)}${e.lane || ""}</td><td class="nm">${nameCell(e)}${e.exh ? ' <span class="badge">exh</span>' : ""}${e.kind === "R" && !e.scr ? ` <a href="#" class="exhlink" data-exhrel="${e.key}" data-on="${e.exh ? 0 : 1}" title="${e.exh ? "Make this relay a scoring relay again" : "This relay swims exhibition: it gets a time and a place in the heat, but no points and no award"}">${e.exh ? "not exh" : "make exh"}</a>` : ""}${recBadge(e)}</td><td>${esc(teamAbbr(e.team))}</td>
       <td class="seedc mono" style="text-align:right;white-space:nowrap" title="Seed time (change seeds in Set up meet)">${esc(fmt(e.seed) || "NT")}</td>
       ${MOVING ? `<td style="white-space:nowrap">${e.scr ? "" : hsel(e) + " " + lsel(e)}</td>` : ""}
       ${e.scr ? `<td colspan="${hasVid() ? 7 : 6}"></td>` : timerCells(e)}
@@ -1990,7 +1991,7 @@ function renderEvent() {
       <td class="st" style="white-space:nowrap">${e.scr ? "" : isDfs(e) ? `<span class="badge dq" data-tip="${TIP.dfs}">DFS</span> <button class="ghost small" data-undfs="${e.key}" data-tip="${TIP.undfs}">Undo DFS</button>` : (e.stat === "Q" || e.stat === "F" || e.stat === "D") ? `<span class="badge dq" title="${esc(dqText(e))}">DQ ${esc(e.dq || "?")}${e.dq2 ? " + " + esc(e.dq2) : ""}${e.stat === "F" || e.stat === "D" ? " · no time" : ""}</span> <button class="ghost small" data-dqedit="${e.key}">Change</button> <button class="ghost small" data-undq="${e.key}">Remove</button>`
         : `<label class="nsbox" data-tip="${TIP.noshow}"><input type="checkbox" data-stat="${e.key}" ${e.stat === "R" ? "checked" : ""}> No show</label> <button class="ghost small danger" data-dqedit="${e.key}" title="Disqualify">DQ</button>${e.time ? "" : ` <button class="ghost small" data-dfs="${e.key}" data-tip="${TIP.dfs}">DFS</button>`}`}
         ${(e.stat === "Q" || e.stat === "F" || e.stat === "D") && e.dq ? `<div class="legs" style="color:var(--err)">${esc(dqText(e))}</div>` : ""}</td>
-      <td class="act" style="white-space:nowrap">${e.kind === "R" && !e.scr ? `<button class="ghost small" data-legs="${e.key}" title="Change the relay's swimmers">Select swimmers</button> <button class="ghost small" data-exhrel="${e.key}" data-on="${e.exh ? 0 : 1}" title="${e.exh ? "Make this relay a scoring relay again" : "This relay swims exhibition: it gets a time and a place in the heat, but no points and no award"}">${e.exh ? "Not exh" : "Exh"}</button> ` : ""}${e.scr ? `<button class="ghost small" data-scr="${e.key}" data-on="0" data-tip="${TIP.putback}">Put back</button>`
+      <td class="act" style="white-space:nowrap">${e.kind === "R" && !e.scr ? `<button class="ghost small" data-legs="${e.key}" title="Change the relay's swimmers">Select swimmers</button> ` : ""}${e.scr ? `<button class="ghost small" data-scr="${e.key}" data-on="0" data-tip="${TIP.putback}">Put back</button>`
         : S.started ? ""
         : `<button class="ghost small" data-scr="${e.key}" data-on="1" data-tip="${TIP.drop}">Drop</button>`}</td></tr>${e.scr ? "" : scEntryRec(e)}`;
   const head = `<tr><th></th><th>${v.ind_rel === "R" ? "Relay" : "Swimmer"}</th><th>Team</th><th class="seedc">Seed</th>${MOVING ? "<th>Heat · lane</th>" : ""}<th>Pad</th><th>Button</th><th>Timer 1</th><th>Timer 2</th>${T3() ? "<th>Timer 3</th>" : ""}${hasVid() ? '<th title="Touch time read off the pool camera - a reference only, it never changes a time">Video</th>' : ""}<th>Official time</th><th>Source</th><th class="plc">Place</th><th>Status</th><th></th></tr>`;
@@ -3331,7 +3332,7 @@ document.addEventListener("click", async ev => {
   if (d.undfs) { change("dfs", {key: d.undfs, on: false}); return; }
   if (d.del) { const e = M.entries.find(x => x.key === d.del); if (confirm(`Delete this entry completely? (Drop keeps it on record.)`)) change("delete", {key: d.del}); return; }
   if (d.legs) { legsDialog(d.legs); return; }
-  if (d.exhrel) { change("exh", {key: d.exhrel, on: d.on === "1"}); return; }
+  if (d.exhrel) { ev.preventDefault(); change("exh", {key: d.exhrel, on: d.on === "1"}); return; }
   if (d.gettimes) { getTimes(+d.gettimes); return; }
   if (d.savedtimes) { getTimes(+d.savedtimes, true); return; }
   if (d.raceclear) { ev.preventDefault(); try { S = await api(`${API}/race`, J({ptr: EV, heat: +d.raceclear, race: null})); toast(S.log[0]?.msg || "Saved"); show(); } catch (x) { toast(x.message); } return; }

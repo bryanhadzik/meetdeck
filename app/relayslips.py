@@ -62,6 +62,7 @@ class _Slips:
         self.c = canvas.Canvas(self.buf, pagesize=letter)
         self.c.setTitle(title)
         self.n = 0
+        self.tag, self.layout = None, {}    # tag: QR identifier "MD1|meet|S|stamp" - each slip gets "|<slip no>"
 
     def text(self, x, top, s, font=F, size=SZ, align="l", w=None):
         if w:
@@ -83,7 +84,7 @@ class _Slips:
         else:
             self.line(x1, x1 + width, top + SZ * 0.95)
 
-    def slip(self, v, team="", ltr="", seed=None, heat=0, lane=0, legs=None):
+    def slip(self, v, team="", ltr="", seed=None, heat=0, lane=0, legs=None, key=""):
         """One slip. team "" = blank team line; legs = 4 printed names (None/"" = blank line)."""
         if self.n and self.n % 3 == 0:
             self.c.showPage()
@@ -99,7 +100,11 @@ class _Slips:
         mt = self.m["meet"]
         course = int(mt.get("course") or 3)
         y = t0 + 26
-        self.text(PAGE_W / 2, y, f"{mt['name']} - {_day_date(self.m, v)}", FB, align="c", w=RM - LM)
+        if self.tag:                             # its own QR code: the slips are cut apart, so each one says what it is
+            from heatsheet import draw_id_qr
+            draw_id_qr(self.c, f"{self.tag}|{self.n}", PAGE_W - 14.0 - 40.0, t0 + 10.0, PAGE_H, sz=40.0)
+            self.layout[str(self.n)] = {"event": v["no"], "ptr": v["ptr"], "key": key, "team": team, "ltr": ltr}
+        self.text(PAGE_W / 2, y, f"{mt['name']} - {_day_date(self.m, v)}", FB, align="c", w=RM - LM - (110 if self.tag else 0))
         y += 30
         self.text(LM, y, event_line(v, course), w=RX - LM - 12)
         self.blank(RX, y, "Heat:", 36, str(heat) if heat else "")
@@ -161,9 +166,10 @@ def relay_entries(m, team=0, sort="team", day=0):
     return evs, out
 
 
-def relay_slips_pdf(m, team=0, sort="team", day=0) -> bytes:
+def relay_slips_pdf(m, team=0, sort="team", day=0, tag=None, layout=None) -> bytes:
     evs, ents = relay_entries(m, team, sort, day)
     p = _Slips(m, f"{m['meet']['name']} - Relay slips")
+    p.tag = tag
     last = None
     for e in ents:
         if sort != "event" and last is not None and e["team"] != last:
@@ -176,20 +182,25 @@ def relay_slips_pdf(m, team=0, sort="team", day=0) -> bytes:
         if e.get("exh"):
             seed = "X" + seed
         p.slip(evs[e["event"]], name, e.get("ltr") or "A", seed, e.get("heat") or 0, e.get("lane") or 0,
-               [_name(m, a) for a in (e.get("legs") or [])])
+               [_name(m, a) for a in (e.get("legs") or [])], key=e["key"])
+    if layout is not None:
+        layout.update(p.layout)
     return p.done()
 
 
-def blank_slips_pdf(m, event=0, per_event=3) -> bytes:
+def blank_slips_pdf(m, event=0, per_event=3, tag=None, layout=None) -> bytes:
     """per_event blank slips (no team) for each relay event, or just one event (its Event_ptr)."""
     per_event = max(1, min(60, int(per_event or 3)))
     evs = sorted((v for v in m["events"] if v["ind_rel"] == "R" and (not event or v["ptr"] == event)),
                  key=lambda v: (v["order"], v["no"]))
     p = _Slips(m, f"{m['meet']['name']} - Blank relay slips")
+    p.tag = tag
     for v in evs:
         if p.n % 3:                              # each event starts on its own page
             while p.n % 3:
                 p.n += 1
         for _ in range(per_event):
             p.slip(v)
+    if layout is not None:
+        layout.update(p.layout)
     return p.done()

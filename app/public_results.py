@@ -65,9 +65,23 @@ def state_row(store, k, r) -> dict | None:
     return st
 
 
-def build(m: dict, scoring: dict | None = None, store=None, only: set | None = None) -> dict:
+def split_points(sp: list, final: float, dist: int) -> list:
+    """[(Split_no, cumulative)] from the Split table (numbered in 50s) -> [[distance, cumulative], ...] ending with the
+    final time at the event distance. Empty when there's nothing beyond the final (a 50, or no splits recorded)."""
+    pts = [[int(n) * 50, round(float(t), 2)] for n, t in sp or [] if n and t]
+    if not pts:
+        return []
+    if final:
+        end = dist or (pts[-1][0] + 50)
+        pts = [p for p in pts if p[0] < end and p[1] < final - 0.001]
+        pts.append([end, round(float(final), 2)])
+    return pts if len(pts) >= 2 else []
+
+
+def build(m: dict, scoring: dict | None = None, store=None, only: set | None = None, splits: dict | None = None) -> dict:
     """results.json for the public page: meet, team scores and every event's results so far.
-    only = the events whose results may go out (scored ones); the rest show their heats as if not swum yet."""
+    only = the events whose results may go out (scored ones); the rest show their heats as if not swum yet.
+    splits = results.splits(db): each finisher's splits go out as "sp" [[distance, cumulative], ...]."""
     meet = m["meet"]
     teams = m["teams"]
     names = {t.get("abbr", ""): t.get("name", "") for t in teams.values()}
@@ -86,6 +100,12 @@ def build(m: dict, scoring: dict | None = None, store=None, only: set | None = N
                         "seed": seed, "drop": round(r["seed_v"] - r["time_v"], 2) if ok else None,   # + = faster than seed
                         "heat": r.get("heat") or 0,
                         "st": state_row(store, k, r)})
+            sp = split_points(splits.get(r.get("key"), []), r["time_v"], v.get("dist") or 0) \
+                if splits and r["time_v"] and not r["result"].startswith(("DQ", "NS")) else []
+            if sp:
+                out[-1]["sp"] = sp
+                if r.get("nlegs"):
+                    out[-1]["nlegs"] = r["nlegs"]
         sig = hashlib.sha1(json.dumps(out, sort_keys=True).encode()).hexdigest()[:10] if out else ""
         if out:
             latest = v["no"]

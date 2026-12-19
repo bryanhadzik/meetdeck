@@ -86,6 +86,21 @@ main{padding:12px;max-width:720px;margin:0 auto}
 .toast b{color:#ffd23f}
 .legs .on{color:var(--ink);font-weight:700}
 .star.on{color:var(--star)}
+.spb{display:block;margin:4px 0 0 auto;background:none;border:1px solid var(--line);border-radius:7px;color:var(--acc);font:inherit;font-size:12px;font-weight:600;padding:2px 8px;cursor:pointer;white-space:nowrap}
+.spb.on{background:var(--acc2)}
+.r .sp{grid-column:1/-1;margin:4px 0 2px;font-variant-numeric:tabular-nums}
+.sp .g{display:grid;grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:4px}
+.sp .c{background:var(--acc2);border-radius:8px;padding:4px 4px;text-align:center;line-height:1.2}
+.sp .c small{display:block;font-size:10.5px;color:var(--mute);font-weight:600}
+.sp .c b{display:block;font-size:14.5px}
+.sp .c span{display:block;font-size:11.5px;color:var(--mute)}
+.sp .k{font-size:11px;color:var(--mute);margin-top:3px}
+.sp .lg{display:grid;grid-template-columns:16px 1fr auto;gap:1px 8px;padding:4px 2px;border-top:1px dashed var(--line);align-items:baseline}
+.sp .lg:first-child{border-top:0}
+.sp .lg .n{color:var(--mute);font-weight:700;font-size:13px}
+.sp .lg .on{font-weight:700}
+.sp .lg b{font-size:14.5px}
+.sp .lg .lp{grid-column:2/-1;font-size:12px;color:var(--mute)}
 .r .st{font-size:12px;color:var(--mute);margin-top:2px;display:flex;flex-wrap:wrap;gap:4px 6px;align-items:center}
 .chip{display:inline-block;border-radius:6px;padding:0 6px;font-size:11.5px;font-weight:700;line-height:18px;background:var(--acc2);color:var(--acc)}
 .chip.pb{background:color-mix(in srgb,var(--ok) 16%,transparent);color:var(--ok)}
@@ -374,7 +389,7 @@ function render() {
   if (!shown) out.push(`<div class="empty">${MINE ? "Tap ☆ next to a swimmer to follow them here." : q ? "No one matches that." : "No events yet."}</div>`);
   $("#main").innerHTML = out.join("");
   const src = D.state_src;
-  $("#foot").innerHTML = "Updates on its own every 30 seconds. ▼ = time dropped from the seed time, ▲ = added." +
+  $("#foot").innerHTML = "Updates on its own every 30 seconds. ▼ = time dropped from the seed time, ▲ = added. Tap Splits under a time to see each 50." +
     (src ? `<br>State standings (rank in class, season best and when it was swum) from <a href="${esc(src.url)}" target="_blank" rel="noopener">${esc(src.name)}</a>${src.as_of ? ", checked " + esc(src.as_of.replace("T", " ")) : ""}. Top 32 per event (20 relays) go to state.` : "");
 }
 
@@ -421,12 +436,39 @@ function watchLine(v) {
   if (!hs.length) return "";
   return `<div class="rpl">&#9654; Watch the race: ${hs.map(h => `<button class="rp" data-rp="${esc(v.no)}|${h}">${hs.length > 1 ? "Heat " + h : "Replay"}</button>`).join("")}</div>`;
 }
+// splits: r.sp = [[distance, running time], ...] ending with the final. Open for followed swimmers, else on a tap.
+const SPOPEN = new Set(), SPSHUT = new Set();
+const spId = (r, v) => (v ? v.no : "") + "|" + starKey(r);
+const spOpen = (r, v) => SPOPEN.has(spId(r, v)) || (starredIn(r) && !SPSHUT.has(spId(r, v)));
+function splitsHtml(r) {
+  const sp = r.sp || [];
+  if (sp.length < 2) return "";
+  if (r.legs && r.nlegs) {
+    // relays: each swimmer's leg, with that leg's 50s when legs are longer than 50
+    const names = r.legs.split(", "), n = r.nlegs, len = sp[sp.length - 1][0] / n, at = d => d === 0 ? 0 : (sp.find(p => p[0] === d) || [])[1];
+    const mine = new Set(starredLegs(r));
+    let out = "";
+    for (let i = 0; i < n; i++) {
+      const a = at(i * len), b = at((i + 1) * len), nm = names[i] || "";
+      const laps = [];
+      if (len > 50) for (let d = i * len + 50; d <= (i + 1) * len; d += 50) { const x = at(d - 50), y = at(d); laps.push(x != null && y != null ? ft(y - x) : "–"); }
+      out += `<div class="lg"><span class="n">${i + 1}</span><span class="${mine.has(nm.trim().toLowerCase()) ? "on" : ""}">${esc(nm)}</span><b>${a != null && b != null ? ft(b - a) : "–"}</b>` +
+        (laps.length ? `<span class="lp">50s: ${laps.join(" · ")}${b != null ? ` &middot; at ${(i + 1) * len}: ${ft(b)}` : ""}</span>` : "") + `</div>`;
+    }
+    return `<div class="sp">${out}</div>`;
+  }
+  const cells = sp.map((p, i) => {
+    const prev = i ? sp[i - 1] : [0, 0], lap = p[0] - prev[0] === 50 ? ft(p[1] - prev[1]) : "–";
+    return `<div class="c"><small>${p[0]}</small><b>${lap}</b><span>${ft(p[1])}</span></div>`;
+  }).join("");
+  return `<div class="sp"><div class="g">${cells}</div><div class="k">Each 50, with the running time under it</div></div>`;
+}
 function rowHtml(r, v) {
-  const k = starKey(r), on = STARS.has(k), dq = /^(DQ|NS)/.test(r.result || "");
+  const k = starKey(r), on = STARS.has(k), dq = /^(DQ|NS)/.test(r.result || ""), so = r.sp && spOpen(r, v);
   return `<div class="r ${starredIn(r) ? "me" : ""}"><div class="pl">${esc(r.place || "–")}</div>
     <div><div class="nm">${esc(r.name)}${r.yr ? ` <small>${esc(r.yr)}</small>` : ""}${r.exh ? ` <small>(exh)</small>` : ""}${r.legs ? "" : `<button class="star ${on ? "on" : ""}" data-star="${esc(k)}" aria-label="follow">${on ? "★" : "☆"}</button>`}</div>
       <div class="tm">${esc(r.team_name || r.team)}</div>${r.legs ? `<div class="legs">${legsHtml(r)}</div>` : ""}${r.dqtxt ? `<div class="legs dq">${esc(r.dqtxt)}</div>` : ""}${stateRow(r)}</div>
-    <div><div class="res ${dq ? "dq" : ""}">${esc(r.result || "")}</div>${seedLine(r)}${r.points ? `<div class="pts">${esc(r.points)} pts</div>` : ""}${v && v.watch && v.watch[r.heat] ? `<button class="rp sm" data-rp="${esc(v.no)}|${r.heat}" title="Watch this race">&#9654; Watch</button>` : ""}</div></div>`;
+    <div><div class="res ${dq ? "dq" : ""}">${esc(r.result || "")}</div>${seedLine(r)}${r.points ? `<div class="pts">${esc(r.points)} pts</div>` : ""}${v && v.watch && v.watch[r.heat] ? `<button class="rp sm" data-rp="${esc(v.no)}|${r.heat}" title="Watch this race">&#9654; Watch</button>` : ""}${r.sp ? `<button class="spb ${so ? "on" : ""}" data-sp="${esc(spId(r, v))}" aria-expanded="${so}">Splits ${so ? "▴" : "▾"}</button>` : ""}</div>${so ? splitsHtml(r) : ""}</div>`;
 }
 
 document.addEventListener("click", e => {
@@ -451,6 +493,12 @@ document.addEventListener("click", e => {
     return;
   }
   if (e.target.closest("[data-rpclose]")) { REPLAY = null; $("#watch .vid").innerHTML = ""; WATCH = !!(LAST_P[0] && !LAST_P[1]); player(...LAST_P); return; }
+  const spb = e.target.closest("[data-sp]");
+  if (spb) {
+    const id = spb.dataset.sp, open = spb.getAttribute("aria-expanded") === "true";
+    if (open) { SPOPEN.delete(id); SPSHUT.add(id); } else { SPOPEN.add(id); SPSHUT.delete(id); track("splits", "Opened splits"); }
+    render(); return;
+  }
   const s = e.target.closest("[data-star]");
   if (s) {
     const k = s.dataset.star, adding = !STARS.has(k);

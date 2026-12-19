@@ -4017,7 +4017,12 @@ def _public_doc(mid: str, stream: bool = True) -> dict:
     sc_ = _dbinfo(d).get("scoring") or {}
     sigs_ = sc_.get("sigs") or {}           # results go out once an event is scored (and unchanged since)
     only = {v["ptr"] for v in m_["events"] if sigs_.get(str(v["ptr"])) and sigs_.get(str(v["ptr"])) == meetdb.event_sig(m_, v["ptr"])}
-    doc = public_results.build(m_, sc_, _usc if _settings().get("usc_on", True) else None, only=only)
+    try:
+        sp_ = results_mod.splits(db)
+    except Exception as x:                 # splits are extra: the page still goes out without them
+        print("public splits:", x)
+        sp_ = None
+    doc = public_results.build(m_, sc_, _usc if _settings().get("usc_on", True) else None, only=only, splits=sp_)
     if stream:
         doc["stream"] = _stream_link()
         if doc["stream"] and doc["stream"].get("live"):          # the recording being made right now (replays from it

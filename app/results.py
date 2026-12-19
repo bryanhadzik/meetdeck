@@ -466,7 +466,8 @@ def _rows(m):
             rows.append({"place": e["place"] or "", "name": name, "dqtxt": dqtxt, "yr": yr, "team": team, "seed": meetdb.fmt_time(e["seed"]) or "NT",
                          "result": result if (e["time"] or mark) else "", "points": (f"{e['points']:g}" if e["points"] else ""),
                          "dq": e["dq"], "legs": legs, "exh": e["exh"], "seed_v": e["seed"] or 0, "time_v": e["time"] or 0, "who": who,
-                         "heat": int(e.get("heat") or 0), "lane": int(e.get("lane") or 0)})
+                         "heat": int(e.get("heat") or 0), "lane": int(e.get("lane") or 0), "key": e.get("key", ""),
+                         "nlegs": len([x for x in (e.get("legs") or []) if x]) if e["kind"] == "R" else 0})
         yield v, rows
 
 

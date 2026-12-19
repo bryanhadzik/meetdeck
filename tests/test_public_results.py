@@ -60,3 +60,23 @@ def test_throttle(monkeypatch):
     time.sleep(0.6)
     assert runs == [1, 2]
     assert p.request("m", lambda: runs.append(4) or {"url": "u"}, force=True)["ok"] and runs[-1] == 4   # Publish button: now
+
+
+def test_split_points():
+    # Split table rows are numbered in 50s; the final lands at the event distance
+    assert pr.split_points([(1, 28.2), (2, 59.48), (3, 92.09)], 126.27, 200) == [[50, 28.2], [100, 59.48], [150, 92.09], [200, 126.27]]
+    assert pr.split_points([(3, 91.1)], 116.71, 200) == [[150, 91.1], [200, 116.71]]          # a button missed: gap kept
+    assert pr.split_points([(1, 27.5)], 27.5, 50) == [] and pr.split_points([], 27.5, 50) == []   # a 50: nothing to show
+    assert pr.split_points([(1, 30.0), (2, 61.0)], 61.0, 100) == [[50, 30.0], [100, 61.0]]    # final also filed as a split
+
+
+def test_build_with_splits():
+    m = meet()
+    m["events"][0]["dist"] = 100
+    for e, k in zip(m["entries"], ("E:1:10", "E:1:11", "E:2:11")):
+        e["key"] = k
+    m["entries"][0]["time"] = 61.0
+    d = pr.build(m, {"events": [1]}, splits={"E:1:10": [(1, 30.0)], "E:1:11": []})
+    r1, r2 = d["events"][0]["rows"]
+    assert r1["sp"] == [[50, 30.0], [100, 61.0]] and "sp" not in r2
+    assert "sp" not in pr.build(m, {"events": [1]})["events"][0]["rows"][0]          # no splits passed: same as before

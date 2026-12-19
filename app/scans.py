@@ -552,7 +552,7 @@ def check(m: dict, idx: dict, d: Path | None = None) -> list:
                     mm = _re.search(r"\blane\s*(\d+)", p.get("note") or "", _re.I)
                     lane = int(mm.group(1)) if mm else None
             pages.append({"page": p.get("page"), "kind": p.get("kind"), "note": p.get("note") or "", "heats": heats, "lane": lane,
-                          "printed": {"stamp": tag["stamp"], "page": tag["page"]} if tag else None})
+                          "printed": {"stamp": tag["stamp"], "page": tag["page"], "kind": tag.get("kind", "")} if tag else None})
         out.append({**{k: s.get(k) for k in ("id", "name", "ext", "bytes", "source", "received", "status", "error", "model", "read_at", "drive_at", "drive_err", "watch_fill")},
                     "qr_pages": len(qr),
                     "pages": pages})

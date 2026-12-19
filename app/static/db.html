@@ -1164,7 +1164,7 @@ function scByEvent() {
     const ev = evs.get(k); if (h.label) ev.label = h.label;
     if ((s.received || "") > ev.last) ev.last = s.received || "";
     if (!ev.heats.has(h.heat)) ev.heats.set(h.heat, []);
-    ev.heats.get(h.heat).push({sheet: scSheetName(s), sid: s.id, name: s.name, ext: s.ext, page: p.page, kind: p.kind, h});
+    ev.heats.get(h.heat).push({sheet: scSheetName(s), sid: s.id, name: s.name, ext: s.ext, page: p.page, kind: p.kind, printed: p.printed, h});
   }
   // newest scan at the top: events ordered by their latest sheet received, then by event number
   const order = [...evs.values()].sort((x, y) => y.last.localeCompare(x.last) || (+y.no || 0) - (+x.no || 0));
@@ -1186,7 +1186,7 @@ function scReads(evNo, heat) {
   if (!SC) return out;
   for (const s of [...SC.scans].reverse()) for (const p of s.pages) for (const h of p.heats)
     if (String(h.event) === String(evNo) && +h.heat === +heat)
-      out.push({sheet: scSheetName(s), sid: s.id, name: s.name, ext: s.ext, page: p.page, kind: p.kind, lane: p.lane, h});
+      out.push({sheet: scSheetName(s), sid: s.id, name: s.name, ext: s.ext, page: p.page, kind: p.kind, lane: p.lane, printed: p.printed, h});
   return out;
 }
 // the scanned paper behind a lane's DQ (a DQ slip first, else the referee's sheet): hover the DQ badge to see it, click to keep it
@@ -1196,13 +1196,19 @@ function dqScanAttrs(e) {
   if (!rs.length) return "";
   const r = rs.find(scIsDq) || rs[0];
   return ` data-scprev="${r.sid}" data-ext="${esc(r.ext || "")}" data-page="${r.page || 1}" style="cursor:zoom-in"`
-    + ` data-dqscan="1" title="${scIsDq(r) ? "DQ slip" : "Referee sheet"} ${esc(r.sheet)} - hover to see it, click to keep it open (${esc(dqText(e))})"`;
+    + ` data-dqscan="1" title="${esc(scIsDq(r) ? "DQ slip " + r.sheet : scLabel(r))} - hover to see it, click to keep it open (${esc(dqText(e))})"`;
+}
+function scLabel(r) {
+  const pr = r.printed || {};
+  if (r.kind === "referee" && pr.page) return `${pr.kind === "RX" ? "Reference copy" : "Official copy"} p.${pr.page}`;
+  if (r.kind === "referee") return `Referee sheet ${r.sheet}`;
+  return `Sheet ${r.sheet}`;
 }
 function scLink(r, lane) {
   const ln = lane || (r.kind === "timer" && r.lane) || "";
   const pos = r.h && r.h.pos ? ` data-pos="${esc(JSON.stringify(r.h.pos))}" data-ln="${esc(String(ln))}" data-what="${esc(`Event ${r.h.event} heat ${r.h.heat}${ln ? " lane " + ln : ""}`)}"` : "";
   return `<a class="scprev" data-scprev="${r.sid}" data-ext="${esc(r.ext || "")}" data-page="${r.page || 1}"${pos} href="/api/meets/${MID}/scans/${r.sid}/file"
-      target="_blank" rel="noopener" title="${esc(r.name)} - sheet ${esc(r.sheet)} (hover to preview, click to keep it open)" style="font-size:12px;margin-right:6px">${r.kind === "timer" && r.lane ? `Lane ${r.lane} timer` : `Sheet ${esc(r.sheet)}`}</a>`;
+      target="_blank" rel="noopener" title="${esc(r.name)} - sheet ${esc(r.sheet)} (hover to preview, click to keep it open)" style="font-size:12px;margin-right:6px">${r.kind === "timer" && r.lane ? `Lane ${r.lane} timer` : esc(scLabel(r))}</a>`;
 }
 // under the heat's title: the sheets for it (Referee / Timer) and whether the referee's finish order matches the times
 function scHeatStrip(evNo, hn) {
@@ -1219,10 +1225,10 @@ function scHeatStrip(evNo, hn) {
     fin = `<span style="color:var(--ok);font-size:12.5px">&#10003; finish order matches the times</span>`;
   const rows = [];
   if (!(fins.length && agree.length === fins.length)) for (const r of fins) {
-    if (r.h.finish.verdict === "agree") rows.push(`<span style="color:var(--ok)">&#10003; Sheet ${esc(r.sheet)}: finish order matches</span>`);
-    else if (r.h.finish.verdict === "no_times") rows.push(`<span class="muted">Sheet ${esc(r.sheet)}: finish order lanes ${r.h.finish.ref.map(x => x.lane).join(", ")} (no times yet)</span>`);
-    else if (r.h.finish.state === "dismissed") rows.push(`<span class="muted">Sheet ${esc(r.sheet)}: finish order doesn't match - dismissed</span> <button class="ghost small" data-scmark="${esc(r.h.finish.item)}" data-st="">Undo</button>`);
-    else rows.push(`<div class="row" style="align-items:flex-start;gap:8px;background:var(--err-bg);border-radius:6px;padding:4px 8px"><div class="grow">Sheet ${esc(r.sheet)}: ${scFinishDiff(r.h.finish)}</div>
+    if (r.h.finish.verdict === "agree") rows.push(`<span style="color:var(--ok)">&#10003; ${esc(scLabel(r))}: finish order matches</span>`);
+    else if (r.h.finish.verdict === "no_times") rows.push(`<span class="muted">${esc(scLabel(r))}: finish order lanes ${r.h.finish.ref.map(x => x.lane).join(", ")} (no times yet)</span>`);
+    else if (r.h.finish.state === "dismissed") rows.push(`<span class="muted">${esc(scLabel(r))}: finish order doesn't match - dismissed</span> <button class="ghost small" data-scmark="${esc(r.h.finish.item)}" data-st="">Undo</button>`);
+    else rows.push(`<div class="row" style="align-items:flex-start;gap:8px;background:var(--err-bg);border-radius:6px;padding:4px 8px"><div class="grow">${esc(scLabel(r))}: ${scFinishDiff(r.h.finish)}</div>
       <button class="ghost small" data-scmark="${esc(r.h.finish.item)}" data-st="dismissed" title="The finish order on this sheet is wrong - ignore it">Dismiss</button></div>`);
   }
   // DQs on the sheet for a lane nobody is in (or that couldn't be matched to a swimmer)
@@ -1294,7 +1300,7 @@ function scHeatAll(hn, reads) {
   const n = reads.length, row = (inner, bad) => `<div style="font-size:13px;margin:4px 0;padding:4px 8px;border-radius:6px;${bad ? "background:var(--err-bg)" : ""}">${inner}</div>`;
   // the sheets for this heat, by kind: Referee, then Timer (then anything else), each as "Sheet N" (hover: preview)
   const link = r => `<a class="scprev" data-scprev="${r.sid}" data-ext="${esc(r.ext || "")}" data-page="${r.page || 1}" href="/api/meets/${MID}/scans/${r.sid}/file"
-      target="_blank" rel="noopener" title="${esc(r.name)}" style="font-size:12px;margin-right:8px">Sheet ${esc(r.sheet)}</a>`;
+      target="_blank" rel="noopener" title="${esc(r.name)} - sheet ${esc(r.sheet)}" style="font-size:12px;margin-right:8px">${esc(scLabel(r))}</a>`;
   const seen = new Set(), uniq = reads.filter(r => { const k = r.sid + ":" + r.page; if (seen.has(k)) return false; seen.add(k); return true; });
   const col = (lab, rs, w) => `<div style="width:${w}px"><span class="muted" style="font-size:11.5px;margin-right:6px">${lab}</span>${rs.length ? rs.map(link).join("") : `<span class="muted" style="font-size:12px">&ndash;</span>`}</div>`;
   const other = uniq.filter(r => r.kind !== "referee" && r.kind !== "timer" && !scIsDq(r)), dqSlips = uniq.filter(scIsDq);
@@ -1307,11 +1313,11 @@ function scHeatAll(hn, reads) {
   if (fins.length && agree.length === fins.length)
     out += `<div class="okbox" style="margin:4px 0;font-size:12.5px;padding:3px 8px">&#10003; Finish order matches the times${fins.length > 1 ? ` on all ${fins.length} sheets` : ""}: lanes ${agree[0].h.finish.ref.map(r => r.lane).join(", ")}${fins.some(r => r.h.finish.swapped_close) ? ` <span class="muted">(finishes within 1.5 seconds written in either order)</span>` : ""}</div>`;
   else for (const r of fins) {
-    if (r.h.finish.verdict === "agree") out += `<div class="okbox" style="margin:4px 0;font-size:12.5px;padding:3px 8px">&#10003; Sheet ${esc(r.sheet)}: finish order matches the times</div>`;
-    else if (r.h.finish.verdict === "no_times") out += row(`Sheet ${esc(r.sheet)}: finish order lanes ${r.h.finish.ref.map(x => x.lane).join(", ")} <span class="muted">(no times yet)</span>`);
-    else if (r.h.finish.state === "dismissed") out += row(`Sheet ${esc(r.sheet)}: <span class="muted">finish order doesn't match the times - dismissed</span>
+    if (r.h.finish.verdict === "agree") out += `<div class="okbox" style="margin:4px 0;font-size:12.5px;padding:3px 8px">&#10003; ${esc(scLabel(r))}: finish order matches the times</div>`;
+    else if (r.h.finish.verdict === "no_times") out += row(`${esc(scLabel(r))}: finish order lanes ${r.h.finish.ref.map(x => x.lane).join(", ")} <span class="muted">(no times yet)</span>`);
+    else if (r.h.finish.state === "dismissed") out += row(`${esc(scLabel(r))}: <span class="muted">finish order doesn't match the times - dismissed</span>
       <button class="ghost small" data-scmark="${esc(r.h.finish.item)}" data-st="">Undo</button>`);
-    else out += row(`<div class="row" style="align-items:flex-start;gap:8px"><div class="grow">Sheet ${esc(r.sheet)}: ${scFinishDiff(r.h.finish)}</div>
+    else out += row(`<div class="row" style="align-items:flex-start;gap:8px"><div class="grow">${esc(scLabel(r))}: ${scFinishDiff(r.h.finish)}</div>
       <button class="ghost small" data-scmark="${esc(r.h.finish.item)}" data-st="dismissed" title="The finish order on this sheet is wrong - ignore it">Dismiss</button></div>`, true);
   }
   // DQs: the same lane and code on several sheets is one DQ

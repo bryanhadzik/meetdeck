@@ -1057,6 +1057,9 @@ function awRender() {
       <span class="grow"></span>
       <label style="font-size:12.5px" title="The first sheet is partly used: the labels before this number were peeled off already (1 = top left, numbered across then down)">first label on the sheet # <input id="awSkip" type="number" min="1" max="30" value="${AW_SKIP}" style="width:44px"></label>
       <b>${pick.length} event${pick.length === 1 ? "" : "s"}, ${n} label${n === 1 ? "" : "s"}</b>
+      ${n ? (() => { const used = (AW_SKIP || 1) - 1 + n, sheets = Math.ceil(used / 30), next = used % 30 + 1;
+        return `<b style="background:var(--warn-bg);color:var(--warn);border:1px solid var(--warn);border-radius:6px;padding:2px 8px" title="Avery 5160 holds 30 labels a sheet${AW_SKIP > 1 ? `; the first sheet starts at label ${AW_SKIP}` : ""}">feed ${sheets} label sheet${sheets === 1 ? "" : "s"}</b>`
+          + `<span class="muted" style="font-size:12px" title="Where the next print starts on the last sheet">${next === 1 ? "last sheet used up" : `next print: start at #${next}`}</span>`; })() : ""}
       ${dp ? `<button class="small" data-awgo="dp" ${n ? "" : "disabled"}>Print now</button>` : ""}<button class="${dp ? "ghost " : ""}small" data-awgo="pr" ${n ? "" : "disabled"}>Print…</button><button class="ghost small" data-awgo="pdf" ${n ? "" : "disabled"}>PDF</button></div>
     ${evs.length ? `<table style="width:100%;border-collapse:collapse">${rows}</table>` : `<div class="muted">No event has places yet - awards show up here once an event is swum.</div>`}</div>`;
 }
@@ -1066,7 +1069,7 @@ document.addEventListener("change", ev => {
   if (p) { (p.checked ? AW_PICK.add(+p.dataset.awpick) : AW_PICK.delete(+p.dataset.awpick)); awRender(); return; }
   const d = ev.target.closest && ev.target.closest("[data-awdone]");
   if (d) { api(`/api/meets/${MID}/awards/printed`, J({ptrs: [+d.dataset.awdone], on: d.checked})).then(r => { AW = r; if (d.checked) AW_PICK.delete(+d.dataset.awdone); awRender(); }).catch(e => toast(e.message)); return; }
-  if (ev.target.id === "awSkip") AW_SKIP = Math.max(1, Math.min(30, +ev.target.value || 1));
+  if (ev.target.id === "awSkip") { AW_SKIP = Math.max(1, Math.min(30, +ev.target.value || 1)); awRender(); }
 });
 document.addEventListener("click", async ev => {
   const o = ev.target.closest && ev.target.closest("[data-awopen]");

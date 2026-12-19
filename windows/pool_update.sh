@@ -10,7 +10,8 @@ WANT="$1"
 cur=$(curl -s -m 8 "$POOL/api/version" | python3 -c "import json,sys; print(json.load(sys.stdin)['version'])" 2>/dev/null)
 [ -n "$cur" ] || { echo "Pool PC: not reachable ($POOL) - not updated"; exit 0; }
 today=$(TZ=America/Denver date +%Y-%m-%d)
-if curl -s -m 8 "$POOL/api/meets" | python3 -c "import json,sys; sys.exit(0 if any(m.get('date')=='$today' for m in json.load(sys.stdin)) else 1)" 2>/dev/null; then
+# a meet on now: dated today, or a multi-day meet that started in the last 2 days
+if curl -s -m 8 "$POOL/api/meets" | python3 -c "import json,sys,datetime as d; t=d.date.fromisoformat('$today'); sys.exit(0 if any(0 <= (t - d.date.fromisoformat(str(m.get('date') or '')[:10])).days <= 2 for m in json.load(sys.stdin) if str(m.get('date') or '')[:10]) else 1)" 2>/dev/null; then
   echo "Pool PC: a meet is dated today - not updated (still $cur)"; exit 0
 fi
 [ "$cur" = "$WANT" ] && { echo "Pool PC: already on $WANT"; exit 0; }

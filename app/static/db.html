@@ -1237,11 +1237,11 @@ function scPrevShow(a, pin) {
   if (box.dataset.src !== want) {
     box.dataset.src = want;
     const bar = pin ? `<div style="display:flex;align-items:center;gap:12px;padding:5px 10px;background:#333;color:#fff;font-size:13px">
-        <b>${esc(a.textContent.trim())}</b><span style="opacity:.75">${pdf ? "zoom and scroll with the viewer's controls" : "wheel: zoom · drag: move · double-click: fit"}</span>
+        <b>${esc(a.textContent.trim())}</b><span style="opacity:.75">${pdf ? "Ctrl + wheel: zoom · Open in new tab for the full viewer" : "wheel: zoom · drag: move · double-click: fit"}</span>
         <a href="${url}" target="_blank" rel="noopener" style="color:#9cf;margin-left:auto">Open in new tab</a>
         <button type="button" data-scclose style="background:#555;color:#fff;border:0;border-radius:4px;padding:2px 10px;cursor:pointer;font-size:15px">&times;</button></div>` : "";
     const body = pdf
-      ? `<iframe src="${url}#page=${a.dataset.page}${pin ? "&view=FitH" : "&toolbar=0&navpanes=0&view=Fit"}" style="flex:1;width:100%;border:0"></iframe>`
+      ? `<iframe src="${url}#page=${a.dataset.page}&toolbar=0&navpanes=0&view=Fit" style="flex:1;width:100%;border:0"></iframe>`
       : (pin ? `<div data-scimg style="flex:1;overflow:auto;cursor:grab;background:#ddd"><img src="${url}" draggable="false" style="display:block;width:100%"></div>`
              : `<img src="${url}" style="flex:1;width:100%;min-height:0;object-fit:contain">`);
     box.innerHTML = bar + body;

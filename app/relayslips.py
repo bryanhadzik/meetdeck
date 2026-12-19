@@ -1,7 +1,7 @@
 """Relay declaration slips ("relay cards"): one slip per relay entry, three to a letter page, laid out like
 Meet Manager's relay cards (the sample Braxton sent from the 2026 Thanksgiving Invitational).
 
-Each slip: meet name and the day's date; event, heat and lane; team and relay letter, seed time; four numbered
+Each slip: meet name and the day's date; event (no heat or lane - those can change after printing); team and relay letter, seed time; four numbered
 swimmer lines in swim order with the lead-off marked (strokes for medley relays); the T1/T2/T3/official time line.
 Declared swimmers are printed; anything not declared is a blank line for the coach. Blank slips (no team) can be
 printed per event for the box at the table."""
@@ -106,9 +106,8 @@ class _Slips:
             self.layout[str(self.n)] = {"event": v["no"], "ptr": v["ptr"], "key": key, "team": team, "ltr": ltr}
         self.text(PAGE_W / 2, y, f"{mt['name']} - {_day_date(self.m, v)}", FB, align="c", w=RM - LM - (110 if self.tag else 0))
         y += 30
-        self.text(LM, y, event_line(v, course), w=RX - LM - 12)
-        self.blank(RX, y, "Heat:", 36, str(heat) if heat else "")
-        self.blank(RX + 84, y, "Lane:", 36, str(lane) if lane else "")
+        self.text(LM, y, event_line(v, course), w=RM - LM)
+        # no heat or lane on the slip: they can change after printing (re-seeds, scratches), so a slip never disagrees
         y += 24
         if team:
             self.text(LM, y, f"{team} - {ltr}", FB, w=RX - LM - 12)

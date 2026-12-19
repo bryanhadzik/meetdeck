@@ -107,6 +107,21 @@ def _op_scope(m, op, args):
     return None, True
 
 
+DAY_KINDS = {"heatsheet", "psych", "referee", "referee3a", "referee3b", "timer", "timerqr", "relayslips", "relayblank", "awards"}
+
+
+def _one_day(m, day: int) -> dict:
+    """The meet cut down to one day's events (and their entries and sessions), for printing one day."""
+    keep = {v["ptr"] for v in m["events"] if int(v.get("day") or 1) == day}
+    out = dict(m)
+    out["events"] = [v for v in m["events"] if v["ptr"] in keep]
+    out["entries"] = [e for e in m["entries"] if e["event"] in keep]
+    if m.get("sessions"):
+        out["sessions"] = [dict(s, items=[it for it in s.get("items") or [] if it.get("event") in keep])
+                           for s in m["sessions"] if any(it.get("event") in keep for it in s.get("items") or [])]
+    return out
+
+
 PRINT_GUARD_OPS = {"scratch", "scratch_athlete", "move", "seed", "add_entry", "delete", "legs", "insert_heat", "close_heats",
                    "exh", "exh_athlete", "athlete", "team"}
 
@@ -4764,7 +4779,8 @@ def _no_lane_clashes(m):
 @app.get("/api/meets/{mid}/db/report/{kind}.pdf")
 def db_report(mid: str, kind: str, download: int = 0, lane: int = 0, team: int = 0, sort: str = "team", event: int = 0, n: int = 3, day: int = 0,
               skip: int = 0, events: str = "", mark: int = 0):
-    """Printable reports laid out like Meet Manager's: heatsheet (Meet Program), referee program, timer sheets."""
+    """Printable reports laid out like Meet Manager's: heatsheet (Meet Program), referee program, timer sheets.
+    day: a multi-day meet - only that day's events (0 = every day)."""
     import heatsheet
     d = _dir(mid)
     db = _dbfile(d)
@@ -4772,6 +4788,10 @@ def db_report(mid: str, kind: str, download: int = 0, lane: int = 0, team: int =
         raise HTTPException(400, "No database yet")
     m = meetdb.load(db)
     licensee = _report_header(d)
+    if day and kind in DAY_KINDS:
+        m = _one_day(m, int(day))
+        if not m["events"]:
+            raise HTTPException(400, f"No events on day {day}")
     if kind in ("heatsheet", "referee2", "referee3a", "referee3b", "referee3c", "timer", "timerqr", "psych", "timeline", "timeline-big", "softtouch", "relayslips"):
         _no_lane_clashes(m)
     if kind == "heatsheet":

@@ -88,7 +88,7 @@ settings = {
     'show_pr_tags': True,
     'show_confetti': True,
     'show_time_decorations': False,
-    'seed_time_label': 'Seed Time',
+    'seed_time_label': 'Entry Time',
     'blank_message': '',
     'blank_message_visible': False,
     'blank_message_align': 'left',
@@ -1086,7 +1086,7 @@ def send_event_info():
     update["show_pr_tags"] = settings.get('show_pr_tags', True)
     update["show_confetti"] = settings.get('show_confetti', True)
     update["show_time_decorations"] = settings.get('show_time_decorations', False)
-    update["seed_time_label"] = settings.get('seed_time_label', 'Seed Time')
+    update["seed_time_label"] = settings.get('seed_time_label', 'Entry Time')
     update["blank_message"] = settings.get('blank_message', '')
     update["blank_message_visible"] = settings.get('blank_message_visible', False)
     update["blank_message_align"] = settings.get('blank_message_align', 'left')
@@ -4232,7 +4232,7 @@ def route_settings():
                 serial_port=settings['serial_port'],
                 serial_port_list=comm_port_list,
                 user_name=settings['username'],
-                seed_time_label=settings.get('seed_time_label', 'Seed Time'),
+                seed_time_label=settings.get('seed_time_label', 'Entry Time'),
                 results_url=_results_url(), results_from_md=bool(_md_results_url()), results_qr=settings.get('results_qr', 'slide'),
                 results_every=settings.get('results_every', '4'), results_secs=settings.get('results_secs', '15'),
                 schedule_loaded=schedule_loaded,

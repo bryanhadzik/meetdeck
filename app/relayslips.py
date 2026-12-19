@@ -17,7 +17,7 @@ import meetdb
 PAGE_W, PAGE_H = letter
 SLIP_H = PAGE_H / 3            # three slips a page, cut on the dashed lines
 LM, RM = 31.0, PAGE_W - 31.0   # margins measured off the sample (Courier 12, 48 pt left at 110 dpi)
-RX = 415.0                     # right column: Heat / Lane / Seed Time
+RX = 415.0                     # right column: Entry Time
 SZ = 12.0
 F, FB, FI = "Courier", "Courier-Bold", "Courier-Oblique"
 SEX = {"F": "Women", "W": "Women", "G": "Women", "M": "Men", "B": "Men", "X": "Mixed"}
@@ -111,11 +111,11 @@ class _Slips:
         y += 24
         if team:
             self.text(LM, y, f"{team} - {ltr}", FB, w=RX - LM - 12)
-            self.text(RX, y, "Seed Time: " + (seed or "NT"))
+            self.text(RX, y, "Entry Time: " + (seed or "NT"))
         else:
             self.blank(LM, y, "Team:", 250)
             self.blank(LM + 330, y, "Relay:", 24)
-            self.blank(RX + 84, y, "Seed:", 36)
+            self.blank(RX + 84, y, "Entry:", 36)
         y += 30
         medley = v["stroke"] == "E"
         legs = list(legs or [])[:4] + [None] * (4 - len(legs or []))

@@ -473,7 +473,7 @@ def _rows(m):
 def results_csv(m) -> bytes:
     buf = io.StringIO()
     w = csv.writer(buf)
-    w.writerow(["Event", "Place", "Name", "Year", "Team", "Seed", "Result", "Points", "DQ code", "Relay swimmers"])
+    w.writerow(["Event", "Place", "Name", "Year", "Team", "Entry time", "Result", "Points", "DQ code", "Relay swimmers"])
     for v, rows in _rows(m):
         for r in rows:
             w.writerow([f"#{v['no']} {v['label']}", r["place"], r["name"], r["yr"], r["team"], r["seed"], r["result"],
@@ -506,7 +506,7 @@ td,th{{padding:2px 6px;text-align:left}}th{{font-size:11px;color:#555;text-trans
         parts.append(f"</table><div class='sub'>{esc(sc.get('method_name', ''))}</div>")
     for v, rows in _rows(m):
         parts.append(f"<h2>Event {v['no']} &nbsp; {esc(v['label'])}</h2><table><tr><th></th><th>Name</th><th>Yr</th><th>Team</th>"
-                     f"<th class='n'>Seed</th><th class='n'>Finals</th><th class='n'>Points</th></tr>")
+                     f"<th class='n'>Entry</th><th class='n'>Finals</th><th class='n'>Points</th></tr>")
         for r in rows:
             cls = " class='dq'" if r["result"].startswith(("DQ", "NS")) else ""
             legs = f"<div class='legs'>{esc(r['legs'])}</div>" if r["legs"] else ""

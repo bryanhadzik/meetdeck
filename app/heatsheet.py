@@ -311,7 +311,7 @@ class _Sheet:
             self.text(c + 24.6, T + 10.8, "Name", bold=True)
             self.text(c + 99.8, T + 10.8, "Yr", bold=True)
             self.text(c + 111.6, T + 10.8, "School", bold=True)
-        self.text(c + 179.9, T + 10.8, "Seed Time", bold=True, align="r")
+        self.text(c + 179.9, T + 10.8, "Entry Time", bold=True, align="r")
         self.rule(c, c + COL_W, T + 19.1)
         self._draw_heats(v, heats, a, b, c, T + 21.6, relay, aths, teams)
 
@@ -441,7 +441,7 @@ class _Referee(_Sheet):
             self.text(54.0, 92.2, "Name", bold=True, size=HSZ)
             self.text(222.0, 92.2, "Year", bold=True, size=HSZ, align="r")
             self.text(228.0, 92.2, "School", bold=True, size=HSZ)
-        self.text(426.0, 92.2, "Seed Time", bold=True, size=HSZ, align="r")
+        self.text(426.0, 92.2, "Entry Time", bold=True, size=HSZ, align="r")
         self.text(533.9, 92.2, "Finals", bold=True, size=HSZ, align="r")
         self.text(576.0, 92.2, "Place", bold=True, size=HSZ, align="r")
         self.c.setFillGray(0)
@@ -1184,7 +1184,7 @@ class _Results1(_Results):
             self.text(self.X_NAME, h, "Name", bold=True, size=8.6)
             self.text(self.X_YR, h, "Yr", bold=True, size=8.6, align="r")
             self.text(self.X_SCHOOL, h, "School", bold=True, size=8.6)
-        self.text(self.X_SEED, h, "Seed Time", bold=True, size=8.6, align="r")
+        self.text(self.X_SEED, h, "Entry Time", bold=True, size=8.6, align="r")
         self.text(self.X_FIN, h, "Finals Time", bold=True, size=8.6, align="r")
         if self.has_pts:
             self.text(552.1, h, "Points", bold=True, size=8.6, align="r")

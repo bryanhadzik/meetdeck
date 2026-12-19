@@ -105,6 +105,7 @@ th{color:var(--muted);font-weight:600;font-size:12px}
 .heat input.t{width:66px!important}
 .heat select[data-stat]{width:auto;max-width:92px}
 .heat td,.heat th{padding-left:4px;padding-right:4px}
+.chip .chipx{color:var(--err);text-decoration:none;font-weight:700;margin-left:3px;padding:0 2px}.chip .chipx:hover{background:var(--err-bg);border-radius:3px}
 .gotbar{background:var(--ok-bg,#e6f4ea);color:var(--ok,#1f883d);font-weight:400;font-size:12.5px;padding:2px 10px;border-radius:6px;margin:2px 0 4px;opacity:.7}
 .gotbar.flash{animation:gotsettle 3.5s ease-out forwards}
 @keyframes gotsettle{0%,45%{background:#1f883d;color:#fff;font-weight:700;font-size:15px;padding:8px 12px;opacity:1}100%{background:var(--ok-bg,#e6f4ea);color:var(--ok,#1f883d);font-weight:400;font-size:12.5px;padding:2px 10px;opacity:.7}}
@@ -2124,7 +2125,10 @@ function renderSwimmers() {
     return `<tr><td><b>${esc(a.last)}, ${esc(a.first)}</b>${a.pref ? ` <span class="muted">(${esc(a.pref)})</span>` : ""}</td><td>${esc(teamAbbr(a.team))}</td><td>${esc(a.sex)}</td><td>${a.age || ""}</td><td>${esc(a.grade || a.yr || "")}</td>
       <td><input type="checkbox" data-exhsw="${a.no}" ${ind.length && nx === ind.length ? "checked" : ""} ${nx && nx < ind.length ? 'data-mixed="1"' : ""} ${ind.length ? "" : "disabled"}
         title="Exhibition in all of their events: they swim and get a time, but score no points"></td>
-      <td>${es.map(e => `<span class="chip ${e.scr ? "x" : ""}"${e.exh ? ' title="exhibition"' : ""}>#${evOf(e.event)?.no}${e.kind === "R" ? " relay" : ""}${e.exh ? " exh" : ""}</span>`).join("") || `<span class="muted">none</span>`}</td>
+      <td>${es.map(e => { const swum = !!(e.time || (e.stat || "").trim()), rel = e.kind === "R";
+        // ✕ takes them out of that one event (or off that relay); the lane just stays empty - nothing is re-seeded
+        const x = e.scr || swum ? "" : ` <a href="#" class="chipx" data-rmev="${esc(e.key)}" data-ath="${a.no}" title="${rel ? `Take ${esc(a.first)} off this relay (the leg is left empty)` : `Take ${esc(a.first)} out of event ${evOf(e.event)?.no} (the lane stays empty - no re-seed)`}">&times;</a>`;
+        return `<span class="chip ${e.scr ? "x" : ""}"${e.exh ? ' title="exhibition"' : ""}>#${evOf(e.event)?.no}${rel ? " relay" : ""}${e.exh ? " exh" : ""}${x}</span>`; }).join("") || `<span class="muted">none</span>`}</td>
       <td style="white-space:nowrap"><button class="ghost small" data-editsw="${a.no}">Edit</button>
         <button class="ghost small" data-relaysw="${a.no}" title="Put this swimmer on one of their team's relays">+ Relay</button>
         ${live.length ? `<button class="ghost small danger" data-scrsw="${a.no}" data-on="1" data-tip="${S.started ? TIP.pull : TIP.pullPre}">Pull from meet</button>`
@@ -3324,6 +3328,16 @@ document.addEventListener("click", async ev => {
   if (d.undq) { change("undq", {key: d.undq}); return; }
   if (d.editsw) { EDIT_SW = +d.editsw; renderSwimmers(); return; }
   if (d.relaysw !== undefined) { RELAY_SW = +d.relaysw || null; renderSwimmers(); return; }
+  if (d.rmev) {                        // Swimmers tab: out of one event, or off one relay
+    ev.preventDefault();
+    const e = M.entries.find(x => x.key === d.rmev), a = M.athletes[d.ath] || {}, v = evOf(e.event) || {};
+    if (e.kind === "R") {
+      if (!confirm(`Take ${a.first} ${a.last} off ${teamAbbr(e.team)} "${e.ltr}" in #${v.no} ${v.label}? Their leg is left empty.`)) return;
+      change("legs", {key: e.key, legs: [0, 1, 2, 3].map(i => e.legs[i] && e.legs[i] !== +d.ath ? e.legs[i] : null)}); return;
+    }
+    if (!confirm(`Take ${a.first} ${a.last} out of #${v.no} ${v.label}? Heat ${e.heat || "-"} lane ${e.lane || "-"} is left empty (nothing is re-seeded).`)) return;
+    change("scratch", {key: e.key, on: true}); return;
+  }
   if (d.scrsw) {
     const a = M.athletes[d.scrsw];
     if (d.on === "1" && !confirm(S.started ? `Scratch ${a.first} ${a.last} from the rest of the meet? Every event not swum yet is dropped and they come off relays still to swim. Results already swum stay.`

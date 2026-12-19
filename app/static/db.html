@@ -888,7 +888,7 @@ async function printPdf(url) {
     try { f.contentWindow.focus(); f.contentWindow.print(); }
     catch (e) { window.open(url, "_blank"); }       // some browsers won't print a framed PDF: open it instead
   }, 400);
-  f.src = url;
+  f.src = url + (url.includes("?") ? "&" : "?") + "_=" + Date.now();   // never an old copy from the browser's cache
   document.body.appendChild(f);
 }
 // ---- meet-board: start lists to the pool's spectator TVs / stream overlay --------------
@@ -3417,7 +3417,8 @@ document.addEventListener("click", async ev => {
     // Print... and PDF count as printed (the "already printed" warning); Preview is just a look
     const ra = {...ln, ...relayArgs(kind), ...(d.prev ? {} : {mark: 1})}, url = `${API}/report/${kind}.pdf` + (Object.keys(ra).length ? "?" + new URLSearchParams(ra) : "");
     $("#printPop").classList.add("hidden");
-    if (d.pdf || d.prev) { const w = window.open("", "_blank"); if (await pdfOk(url)) { if (w) w.location = url; else window.open(url, "_blank"); } else if (w) w.close(); return; }
+    if (d.pdf || d.prev) { const w = window.open("", "_blank"), u = url + (url.includes("?") ? "&" : "?") + "_=" + Date.now();
+      if (await pdfOk(url)) { if (w) w.location = u; else window.open(u, "_blank"); } else if (w) w.close(); return; }
     printPdf(url);
     return;
   }

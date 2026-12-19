@@ -4926,7 +4926,8 @@ def db_report(mid: str, kind: str, download: int = 0, lane: int = 0, team: int =
     if mark:                            # printed (or saved as a PDF to print) - not a Preview
         _mark_printed(d, kind)
     disp = "attachment" if download else "inline"
-    return Response(pdf, media_type="application/pdf", headers={"Content-Disposition": f'{disp}; filename="{name}"'})
+    return Response(pdf, media_type="application/pdf", headers={"Content-Disposition": f'{disp}; filename="{name}"',
+                                                                 "Cache-Control": "no-store"})   # a reprint is always made fresh
 
 
 # ---- direct printing: straight to the Windows printer, no browser or print dialog ---------

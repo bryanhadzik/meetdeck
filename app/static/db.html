@@ -232,6 +232,8 @@ body:not(.meetPanels) #scBox, body:not(.meetPanels) #mbBox, body:not(.meetPanels
       <div class="prow hidden" id="dpRow" style="border-bottom:1px solid var(--line);padding-bottom:6px;margin-bottom:4px"><span><b>Print now</b> <span class="muted" style="font-size:11px">(straight to the printer, no dialog)</span></span>
         <select id="dpPrinter" title="The printer Print now sends to (remembered)" style="max-width:170px"></select>
         <label style="font-size:12px;white-space:nowrap" title="How many copies Print now prints">&times; <input id="dpCopies" type="number" min="1" max="50" value="1" style="width:44px;font-size:12px"></label></div>
+      <div class="prow hidden" id="prDayRow" style="border-bottom:1px solid var(--line);padding-bottom:6px;margin-bottom:4px"><span><b>Print for</b> <span class="muted" style="font-size:11px">(a multi-day meet: one day's sessions)</span></span>
+        <select id="prDay" title="Heat sheets, referee programs, timer sheets, relay cards and awards for one day of the meet, or every day"></select></div>
       <div class="pgrp">Heat sheets <span class="muted">before the meet</span></div>
       <div class="prow"><span>Heat sheet</span><button class="small" data-pr="heatsheet">Print</button><button class="ghost small" data-pdf="heatsheet">PDF</button></div>
       <div class="prow"><span>Psych sheet <span class="muted" style="font-size:11px">(entries ranked by seed time)</span></span><button class="small" data-pr="psych">Print</button><button class="ghost small" data-pdf="psych">PDF</button></div>
@@ -596,10 +598,19 @@ function show() {
       + Object.values(M.teams).filter(t => M.entries.some(e => e.kind === "R" && e.team === t.no && !e.scr)).sort((a, b) => (a.name || "").localeCompare(b.name || ""))
         .map(t => `<option value="t${t.no}">${esc(t.name || t.abbr)} only</option>`).join("");
     if (sel.dataset.o !== o) { sel.innerHTML = o; sel.dataset.o = o; sel.value = cur && [...sel.options].some(x => x.value === cur) ? cur : "team"; } }
+  { const days = [...new Set(M.events.map(v => v.day || 1))].sort((a, b) => a - b), sel = $("#prDay"), cur = sel.value;
+    const dn = d => { const t = new Date((M.meet.start || "") + "T12:00"); if (isNaN(t)) return `Day ${d}`; t.setDate(t.getDate() + d - 1); return `Day ${d} - ${t.toLocaleDateString(undefined, {weekday: "long", month: "numeric", day: "numeric"})}`; };
+    const o = `<option value="0">Every day</option>` + days.map(d => `<option value="${d}">${dn(d)}</option>`).join("");
+    $("#prDayRow").classList.toggle("hidden", days.length < 2);
+    if (sel.dataset.o !== o) {
+      // first time: today's day of the meet when it's on now, else every day
+      let today = 0; const s = new Date((M.meet.start || "") + "T00:00"); if (!isNaN(s)) { const k = Math.floor((Date.now() - s) / 864e5) + 1; if (days.includes(k)) today = k; }
+      sel.innerHTML = o; sel.dataset.o = o; sel.value = cur && [...sel.options].some(x => x.value === cur) ? cur : String(today);
+    } }
   { const days = [...new Set(M.events.filter(v => v.ind_rel === "R").map(v => v.day || 1))].sort((a, b) => a - b), sel = $("#prRelDay"), cur = sel.value;
     const dn = d => { const t = new Date((M.meet.start || "") + "T12:00"); if (isNaN(t)) return `day ${d}`; t.setDate(t.getDate() + d - 1); return `day ${d} (${t.toLocaleDateString(undefined, {weekday: "short"})})`; };
     const o = `<option value="0">every day</option>` + days.map(d => `<option value="${d}">${dn(d)} only</option>`).join("");
-    sel.classList.toggle("hidden", days.length < 2);
+    sel.classList.add("hidden");               // the Print for (day) choice at the top covers relay slips too
     if (sel.dataset.o !== o) { sel.innerHTML = o; sel.dataset.o = o; sel.value = cur && [...sel.options].some(x => x.value === cur) ? cur : "0"; } }
   { const sel = $("#prRelEv"), cur = sel.value, o = `<option value="0">every relay event</option>` + M.events.filter(v => v.ind_rel === "R")
       .map(v => `<option value="${v.ptr}">#${v.no}${v.ltr || ""} ${esc(v.label)}</option>`).join("");
@@ -837,8 +848,14 @@ $("#mmEvents").addEventListener("click", ev => { const c = ev.target.closest("[d
 setTimeout(mmLoad, 1200);
 setInterval(() => { if (!document.hidden) mmLoad(); }, 30000);
 // relay slips: which teams / sort, or which event and how many blanks
+const DAYK = ["heatsheet", "psych", "referee", "referee3a", "referee3b", "timer", "timerqr", "relayslips", "relayblank", "awards"];
 function relayArgs(kind) {
-  if (kind === "relayslips") { const v = $("#prRelBy").value || "team", day = +$("#prRelDay").value || 0;
+  const day = DAYK.includes(kind) && !$("#prDayRow").classList.contains("hidden") ? +$("#prDay").value || 0 : 0;
+  const a = relayArgs0(kind);
+  return day ? {...a, day} : a;
+}
+function relayArgs0(kind) {
+  if (kind === "relayslips") { const v = $("#prRelBy").value || "team", day = +$("#prDay").value || 0;
     return {...(v[0] === "t" && v !== "team" ? {team: +v.slice(1)} : {sort: v}), ...(day ? {day} : {})}; }
   if (kind === "relayblank") return {event: +$("#prRelEv").value || 0, n: Math.max(1, Math.min(60, +$("#prRelN").value || 3))};
   if (kind === "awards") return {event: +$("#prAwEv").value || 0, skip: Math.max(0, Math.min(29, (+$("#prAwSkip").value || 1) - 1))};

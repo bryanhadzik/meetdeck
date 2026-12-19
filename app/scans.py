@@ -448,6 +448,8 @@ def check(m: dict, idx: dict, d: Path | None = None) -> list:
                 ents = [e for e in m["entries"] if e["event"] == v["ptr"] and e.get("heat") == h.get("heat") and not e.get("scr")]
                 by_lane = {e["lane"]: e for e in ents}
                 pr = next((x for x in printed if str(x["event"]) == str(h.get("event")) and x["heat"] == h.get("heat")), None)
+                if pr and pr.get("ly"):         # where the heat and its lanes were printed (points from the top)
+                    hh["pos"] = {"y": pr.get("y"), "ly": pr["ly"], "ph": pr.get("ph") or 792, "relay": bool(pr.get("relay"))}
                 if pr:                      # lanes as they were printed: the swimmer the referee saw in that lane
                     keyed = {e["key"]: e for e in m["entries"] if e["event"] == v["ptr"] and not e.get("scr")}
                     moved = {int(ln): keyed[k] for ln, k in pr["lanes"].items() if k in keyed}

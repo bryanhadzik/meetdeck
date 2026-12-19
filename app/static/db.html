@@ -220,7 +220,7 @@ body:not(.meetPanels) #scBox, body:not(.meetPanels) #mbBox, body:not(.meetPanels
   <span class="muted" id="src" style="font-size:12.5px"></span>
   <span class="muted" id="verTag" style="font-size:11.5px;white-space:nowrap" title="MeetDeck version"></span>
   <span class="grow"></span>
-  <nav id="tabs" class="hidden"><button data-tab="events" class="on">Events</button><button data-tab="swimmers">Swimmers</button><button data-tab="relays" title="Put swimmers on relays: pick a team, drag swimmers onto legs">Relays</button><button data-tab="scores">Scores</button>
+  <nav id="tabs" class="hidden"><button data-tab="events" class="on">Events</button><button data-tab="swimmers">Swimmers</button><button data-tab="relays" title="Put swimmers on relays: pick a team, drag swimmers onto legs">Relays</button><button data-tab="scores">Scores</button><button data-tab="awards" title="Award labels: pick the scored events to print, see which are already printed">Awards</button>
     <div class="menu" id="moreMenu"><button type="button" id="moreBtn">More &#9662;</button>
       <div class="pop hidden" id="morePop" style="min-width:170px;left:0;right:auto"><button data-tab="teams">Teams</button><button data-tab="rules">Rules</button><button data-tab="changes">Changes</button></div></div></nav>
   <a class="hidden" id="finishBtn" href="#" style="text-decoration:none;background:var(--accent);color:var(--accent-ink);border-radius:6px;padding:5px 11px;font-size:13px;white-space:nowrap" title="Send results: emails, files, Meet Manager backup">Finish the meet &rarr;</a>
@@ -258,7 +258,7 @@ body:not(.meetPanels) #scBox, body:not(.meetPanels) #mbBox, body:not(.meetPanels
       <div class="prow"><span>Results</span><button class="small" data-pr="results">Print</button><button class="ghost small" data-pdf="results">PDF</button></div>
       <div class="prow"><span>Team scores</span><button class="small" data-pr="scores">Print</button><button class="ghost small" data-pdf="scores">PDF</button></div>
       <div class="pgrp">Awards <span class="muted">Avery 5160 / 8160 labels &mdash; top 12 individual, top 3 relays</span></div>
-      <div class="prow"><span style="display:flex;flex-wrap:wrap;align-items:center;gap:4px" title="One label per placed swim (no exhibition or DQ swims; ties share a place), packed onto Avery 5160 sticker sheets in event order. Start at label: skip the labels already peeled off a partly used sheet (1 = top left, numbered across).">Award labels <select id="prAwEv" title="One event, or every event that has results"><option value="0">every event</option></select> <label style="font-size:12px" title="Start at label # on the first sheet (1-30, numbered across then down) - for a partly used sheet">start at # <input id="prAwSkip" type="number" min="1" max="30" value="1" style="width:40px;font-size:12px"></label></span><button class="small" data-pr="awards">Print</button><button class="ghost small" data-pdf="awards">PDF</button></div>
+      <div class="prow"><span style="display:flex;flex-wrap:wrap;align-items:center;gap:4px" title="One label per placed swim (no exhibition or DQ swims; ties share a place), packed onto Avery 5160 sticker sheets in event order. Start at label: skip the labels already peeled off a partly used sheet (1 = top left, numbered across).">Award labels <select id="prAwEv" title="One event, or every event that has results"><option value="0">every event</option></select> <label style="font-size:12px" title="Start at label # on the first sheet (1-30, numbered across then down) - for a partly used sheet">first label on sheet # <input id="prAwSkip" type="number" min="1" max="30" value="1" style="width:40px;font-size:12px"></label></span><button class="small" data-pr="awards">Print</button><button class="ghost small" data-pdf="awards">PDF</button></div>
       <div class="prow"><span title="One sheet with just each label's number in its middle - print on plain paper and hold it over a sticker sheet against the light to check it lines up">Award labels test sheet <span class="muted" style="font-size:11px">(plain paper first)</span></span><button class="small" data-pr="awardstest">Print</button><button class="ghost small" data-pdf="awardstest">PDF</button></div>
     </div></div>
   <button class="small hidden" id="watchBadge" type="button" title="Lanes still waiting for the timers' watch times (no pad touch, or pad and backup button apart). Click to go to Enter watch times, or print the Watches needed sheet."></button>
@@ -420,6 +420,8 @@ body:not(.meetPanels) #scBox, body:not(.meetPanels) #mbBox, body:not(.meetPanels
     </section>
 
     <section id="tab-scores" class="hidden"><div id="scoreView"></div></section>
+
+    <section id="tab-awards" class="hidden"><div id="awView"></div></section>
 
     <section id="tab-teams" class="hidden"><div id="teamList"></div></section>
 
@@ -984,7 +986,7 @@ function render() {
   $("#moreBtn").innerHTML = ({teams: "Teams", meet: "Meet info", rules: "Rules", changes: "Changes"}[TAB] || "More") + " &#9662;";
   $("#morePop").classList.add("hidden");
   document.body.classList.toggle("meetPanels", TAB === "events" || TAB === "swimmers");   // board / phone / console panels
-  ["events", "swimmers", "relays", "scores", "scans", "teams", "meet", "rules", "changes"].forEach(t => $("#tab-" + t).classList.toggle("hidden", t !== TAB));
+  ["events", "swimmers", "relays", "scores", "awards", "scans", "teams", "meet", "rules", "changes"].forEach(t => $("#tab-" + t).classList.toggle("hidden", t !== TAB));
   if (TAB === "events") renderEvents();
   if (TAB === "swimmers") renderSwimmers();
   if (TAB === "relays") renderRelays();
@@ -992,8 +994,75 @@ function render() {
   if (TAB === "meet") { const a = document.getElementById("miLink"); if (a) a.href = "/#meet/" + MID; }
   if (TAB === "rules") setTimeout(() => $("#rq").focus(), 0);
   if (TAB === "scores") renderScores();
+  if (TAB === "awards") awLoad();
   if (TAB === "changes") renderChanges();
 }
+
+// ---------------- Awards: tick the scored events to print, see which are printed ----------------
+let AW = null, AW_PICK = null, AW_OPEN = new Set();
+async function awLoad() {
+  try { AW = await api(`/api/meets/${MID}/awards`); } catch (e) { $("#awView").innerHTML = `<div class="muted">${esc(e.message)}</div>`; return; }
+  // ticked by default: scored events not printed yet, or changed since they were printed
+  if (!AW_PICK) AW_PICK = new Set(AW.events.filter(v => v.scored && (!v.printed || v.changed)).map(v => v.ptr));
+  else AW.events.forEach(v => { if (v.scored && !v.printed && !AW_PICK.has(v.ptr) && !AW_PICK.seen?.has(v.ptr)) AW_PICK.add(v.ptr); });
+  AW_PICK.seen = new Set(AW.events.map(v => v.ptr));
+  awRender();
+}
+function awRender() {
+  if (!AW) return;
+  const evs = AW.events, pick = evs.filter(v => v.scored && AW_PICK.has(v.ptr));
+  const n = pick.reduce((a, v) => a + v.labels.length, 0), dp = !$("#dpRow").classList.contains("hidden");
+  const rows = evs.map(v => {
+    const open = AW_OPEN.has(v.ptr);
+    const st = !v.scored ? `<span class="muted">not scored yet</span>` : v.changed ? `<span style="color:var(--warn);font-weight:600" title="Places or times changed after these labels were printed">changed since printed ${esc(v.printed)}</span>` : v.printed ? `<span class="muted">printed ${esc(v.printed)}</span>` : "";
+    return `<tr${v.scored ? "" : ' style="opacity:.55"'}><td><input type="checkbox" data-awpick="${v.ptr}" ${v.scored ? "" : "disabled"} ${v.scored && AW_PICK.has(v.ptr) ? "checked" : ""} title="Print this event's labels"></td>
+      <td><a href="#" data-awopen="${v.ptr}" style="text-decoration:none;color:inherit"><b>#${esc(v.no)}</b> ${esc(v.label)}</a> <span class="muted" style="font-size:12px">${v.labels.length} label${v.labels.length > 1 ? "s" : ""} ${open ? "&#9652;" : "&#9662;"}</span></td>
+      <td style="white-space:nowrap"><label style="font-size:12.5px"><input type="checkbox" data-awdone="${v.ptr}" ${v.printed ? "checked" : ""}> printed</label> ${st}</td></tr>` +
+      (open ? `<tr><td></td><td colspan="2"><table class="mini" style="font-size:12.5px;margin:2px 0 8px">${v.labels.map(L => `<tr><td style="padding-right:10px"><b>${L.place}</b></td><td style="padding-right:10px">${esc(L.who)}${L.legs && L.legs.length ? `<div class="muted" style="font-size:11.5px">${esc(L.legs.join(", "))}</div>` : ""}</td><td style="padding-right:10px" class="muted">${esc(L.school || "")}</td><td class="mono">${esc(L.time)}</td></tr>`).join("")}</table></td></tr>` : "");
+  }).join("");
+  $("#awView").innerHTML = `<div class="card" style="padding:10px 14px">
+    <div class="row" style="gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:8px">
+      <b style="font-size:15px">Award labels</b><span class="muted" style="font-size:12.5px">Avery 5160 - top 12 individual, top 3 relays. Tick the events to print; printed ones are marked so they aren't printed twice.</span></div>
+    <div class="row" style="gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px">
+      <button class="ghost small" data-awall="1">Tick all scored, not printed</button><button class="ghost small" data-awall="0">Untick all</button>
+      <span class="grow"></span>
+      <label style="font-size:12.5px" title="The first sheet is partly used: the labels before this number were peeled off already (1 = top left, numbered across then down)">first label on the sheet # <input id="awSkip" type="number" min="1" max="30" value="${AW_SKIP}" style="width:44px"></label>
+      <b>${pick.length} event${pick.length === 1 ? "" : "s"}, ${n} label${n === 1 ? "" : "s"}</b>
+      ${dp ? `<button class="small" data-awgo="dp" ${n ? "" : "disabled"}>Print now</button>` : ""}<button class="${dp ? "ghost " : ""}small" data-awgo="pr" ${n ? "" : "disabled"}>Print…</button><button class="ghost small" data-awgo="pdf" ${n ? "" : "disabled"}>PDF</button></div>
+    ${evs.length ? `<table style="width:100%;border-collapse:collapse">${rows}</table>` : `<div class="muted">No event has places yet - awards show up here once an event is swum.</div>`}</div>`;
+}
+let AW_SKIP = 1;
+document.addEventListener("change", ev => {
+  const p = ev.target.closest && ev.target.closest("[data-awpick]");
+  if (p) { (p.checked ? AW_PICK.add(+p.dataset.awpick) : AW_PICK.delete(+p.dataset.awpick)); awRender(); return; }
+  const d = ev.target.closest && ev.target.closest("[data-awdone]");
+  if (d) { api(`/api/meets/${MID}/awards/printed`, J({ptrs: [+d.dataset.awdone], on: d.checked})).then(r => { AW = r; if (d.checked) AW_PICK.delete(+d.dataset.awdone); awRender(); }).catch(e => toast(e.message)); return; }
+  if (ev.target.id === "awSkip") AW_SKIP = Math.max(1, Math.min(30, +ev.target.value || 1));
+});
+document.addEventListener("click", async ev => {
+  const o = ev.target.closest && ev.target.closest("[data-awopen]");
+  if (o) { ev.preventDefault(); const p = +o.dataset.awopen; AW_OPEN.has(p) ? AW_OPEN.delete(p) : AW_OPEN.add(p); awRender(); return; }
+  const a = ev.target.closest && ev.target.closest("[data-awall]");
+  if (a) { AW_PICK = Object.assign(new Set(a.dataset.awall === "1" ? AW.events.filter(v => v.scored && (!v.printed || v.changed)).map(v => v.ptr) : []), {seen: AW_PICK && AW_PICK.seen}); awRender(); return; }
+  const g = ev.target.closest && ev.target.closest("[data-awgo]");
+  if (!g) return;
+  const ptrs = AW.events.filter(v => v.scored && AW_PICK.has(v.ptr)).map(v => v.ptr);
+  if (!ptrs.length) return;
+  const sk = $("#awSkip"); AW_SKIP = Math.max(1, Math.min(30, +(sk && sk.value) || 1));
+  const args = {events: ptrs.join(","), skip: AW_SKIP - 1};
+  try {
+    if (g.dataset.awgo === "dp") {
+      g.disabled = true; g.textContent = "Printing…";
+      await api(`${API}/print/awards`, J({copies: 1, printer: $("#dpPrinter").value, ...args}));
+      toast(`Printed award labels for ${ptrs.length} event(s)`);
+    } else {
+      window.open(`${API}/report/awards.pdf?` + new URLSearchParams(g.dataset.awgo === "pdf" ? {...args, download: 1} : args), "_blank");
+    }
+    AW = await api(`/api/meets/${MID}/awards/printed`, J({ptrs, on: true}));     // marked printed (untick "printed" if it didn't)
+    ptrs.forEach(p => AW_PICK.delete(p));
+    AW_SKIP = 1; awRender();
+  } catch (e) { toast(e.message); awRender(); }
+});
 
 // ---------------- scans: the scanner's folder, read by Claude, checked against the meet ----------------
 let SC = null, SC_EV = {}, SC_SIG = "";
@@ -1086,8 +1155,10 @@ function scReads(evNo, heat) {
       out.push({sheet: scSheetName(s), sid: s.id, name: s.name, ext: s.ext, page: p.page, kind: p.kind, lane: p.lane, h});
   return out;
 }
-function scLink(r) {
-  return `<a class="scprev" data-scprev="${r.sid}" data-ext="${esc(r.ext || "")}" data-page="${r.page || 1}" href="/api/meets/${MID}/scans/${r.sid}/file"
+function scLink(r, lane) {
+  const ln = lane || (r.kind === "timer" && r.lane) || "";
+  const pos = r.h && r.h.pos ? ` data-pos="${esc(JSON.stringify(r.h.pos))}" data-ln="${esc(String(ln))}" data-what="${esc(`Event ${r.h.event} heat ${r.h.heat}${ln ? " lane " + ln : ""}`)}"` : "";
+  return `<a class="scprev" data-scprev="${r.sid}" data-ext="${esc(r.ext || "")}" data-page="${r.page || 1}"${pos} href="/api/meets/${MID}/scans/${r.sid}/file"
       target="_blank" rel="noopener" title="${esc(r.name)} - sheet ${esc(r.sheet)} (hover to preview, click to keep it open)" style="font-size:12px;margin-right:6px">${r.kind === "timer" && r.lane ? `Lane ${r.lane} timer` : `Sheet ${esc(r.sheet)}`}</a>`;
 }
 // under the heat's title: the sheets for it (Referee / Timer) and whether the referee's finish order matches the times
@@ -1159,7 +1230,7 @@ function scEntryRec(e) {
     }
     const bg = q.problem || (q.ns_note && st !== "R" && !settled) ? "background:var(--warn-bg)" : same || settled || (q.ns_note && st === "R") ? "" : "background:var(--err-bg)";
     return `<tr class="screc"><td></td><td colspan="40" style="padding:2px 8px 6px;${bg}">
-      <div class="row" style="gap:8px;align-items:center;font-size:12.5px;flex-wrap:wrap">&#128196; <span class="muted">Referee ${d.reads.map(scLink).join("")}</span>
+      <div class="row" style="gap:8px;align-items:center;font-size:12.5px;flex-wrap:wrap">&#128196; <span class="muted">Referee ${d.reads.map(r => scLink(r, q.lane)).join("")}</span>
         ${q.ns_note ? `<span class="badge">NS</span>` : `<span class="badge dq">DQ</span> ${code}${code2}`}${q.infraction ? ` <span>"${esc(q.infraction)}"</span>` : ""}${q.unsure && !settled ? ` <span class="badge" title="Hard to read - check the scan">check the scan</span>` : ""}
         <span>&rarr; ${rec}</span><span class="grow"></span>${act}</div></td></tr>`;
   }).join("");
@@ -1232,17 +1303,23 @@ function scPrevShow(a, pin) {
     box.style.cssText = "position:fixed;z-index:9999;background:#fff;border:2px solid #555;border-radius:8px;box-shadow:0 8px 40px rgba(0,0,0,.6);overflow:hidden;display:none;flex-direction:column";
     document.body.appendChild(box);
   }
-  const url = `/api/meets/${MID}/scans/${a.dataset.scprev}/file`, pdf = (a.dataset.ext || "").toLowerCase() === ".pdf";
-  const want = url + "|" + (pin ? 1 : 0);
+  let url = `/api/meets/${MID}/scans/${a.dataset.scprev}/file`, pdf = (a.dataset.ext || "").toLowerCase() === ".pdf";
+  // pinned from a heat or lane whose place on the printed sheet is known: show the page as a picture and mark it
+  let pos = null;
+  try { pos = pin && a.dataset.pos ? JSON.parse(a.dataset.pos) : null; } catch (x) { pos = null; }
+  const file = url;
+  if (pos) { url = `/api/meets/${MID}/scans/${a.dataset.scprev}/page/${a.dataset.page || 1}.png`; pdf = false; }
+  const want = url + "|" + (pin ? 1 : 0) + "|" + (a.dataset.ln || "") + "|" + (a.dataset.what || "");
   if (box.dataset.src !== want) {
     box.dataset.src = want;
     const bar = pin ? `<div style="display:flex;align-items:center;gap:12px;padding:5px 10px;background:#333;color:#fff;font-size:13px">
         <b>${esc(a.textContent.trim())}</b><span style="opacity:.75">${pdf ? "Ctrl + wheel: zoom · Open in new tab for the full viewer" : "wheel: zoom · drag: move · double-click: fit"}</span>
-        <a href="${url}" target="_blank" rel="noopener" style="color:#9cf;margin-left:auto">Open in new tab</a>
+        ${pos ? `<span style="background:#ffe066;color:#222;border-radius:4px;padding:1px 8px;font-weight:700">${esc(a.dataset.what || "")}</span>` : ""}
+        <a href="${file}" target="_blank" rel="noopener" style="color:#9cf;margin-left:auto">Open in new tab</a>
         <button type="button" data-scclose style="background:#555;color:#fff;border:0;border-radius:4px;padding:2px 10px;cursor:pointer;font-size:15px">&times;</button></div>` : "";
     const body = pdf
       ? `<iframe src="${url}#page=${a.dataset.page}&toolbar=0&navpanes=0&view=Fit" style="flex:1;width:100%;border:0"></iframe>`
-      : (pin ? `<div data-scimg style="flex:1;overflow:auto;cursor:grab;background:#ddd"><img src="${url}" draggable="false" style="display:block;width:100%"></div>`
+      : (pin ? `<div data-scimg style="flex:1;overflow:auto;cursor:grab;background:#ddd"><div data-scwrap style="position:relative;width:100%"><img src="${url}" draggable="false" style="display:block;width:100%">${pos ? scMarks(pos, a.dataset.ln) : ""}</div></div>`
              : `<img src="${url}" style="flex:1;width:100%;min-height:0;object-fit:contain">`);
     box.innerHTML = bar + body + (pin ? `<div data-scrsz="l" title="Drag to resize" style="position:absolute;left:0;top:0;bottom:0;width:8px;cursor:ew-resize"></div>
       <div data-scrsz="r" title="Drag to resize" style="position:absolute;right:0;top:0;bottom:0;width:8px;cursor:ew-resize"></div>
@@ -1300,11 +1377,27 @@ document.addEventListener("click", e => {
   if (scPinned && !(e.target.closest && e.target.closest("#scPrevBox"))) scPrevHide(true);
 });
 document.addEventListener("keydown", e => { if (e.key === "Escape" && scPinned) scPrevHide(true); });
+// yellow bands on the sheet: the heat (light) and the lane (strong), from where they were printed
+function scMarks(pos, ln) {
+  const ph = pos.ph || 792, ys = Object.values(pos.ly || {}).map(Number), pc = v => (100 * v / ph).toFixed(2) + "%";
+  const rowH = pos.relay ? 23 : 12.5;
+  let out = "";
+  if (pos.y != null && ys.length) out += `<div style="position:absolute;left:1%;right:1%;top:${pc(pos.y - 10)};height:${pc(Math.max(...ys) - pos.y + rowH + 2)};background:rgba(255,224,102,.22);border:1px solid rgba(220,170,0,.7);pointer-events:none"></div>`;
+  const y = (pos.ly || {})[String(ln)];
+  if (y != null) out += `<div data-scmark-lane style="position:absolute;left:0;right:0;top:${pc(y - 10)};height:${pc(rowH)};background:rgba(255,200,0,.38);outline:2px solid #e0a800;pointer-events:none"></div>`;
+  return out;
+}
+// open on the marked lane (or heat): scroll it into the middle once the picture is in
+document.addEventListener("load", e => {
+  const img = e.target; if (!img || img.tagName !== "IMG" || !img.closest("#scPrevBox")) return;
+  const v = img.closest("[data-scimg]"), mk = v && (v.querySelector("[data-scmark-lane]") || v.querySelector("[data-scwrap] > div"));
+  if (mk) v.scrollTop = Math.max(0, mk.offsetTop - v.clientHeight / 2 + mk.offsetHeight / 2);
+}, true);
 // a pinned picture: wheel zooms around the pointer, drag moves it, double-click fits it back to the width
 document.addEventListener("wheel", e => {
   const v = e.target.closest && e.target.closest("[data-scimg]"); if (!v) return;
   e.preventDefault();
-  const img = v.querySelector("img"), r = v.getBoundingClientRect();
+  const img = v.querySelector("[data-scwrap]") || v.querySelector("img"), r = v.getBoundingClientRect();
   const cur = img.offsetWidth, nw = Math.min(cur * 6, Math.max(v.clientWidth, cur * (e.deltaY < 0 ? 1.2 : 1 / 1.2)));
   const fx = (v.scrollLeft + e.clientX - r.left) / cur, fy = (v.scrollTop + e.clientY - r.top) / img.offsetHeight;
   img.style.width = nw + "px";
@@ -1319,7 +1412,7 @@ document.addEventListener("mousedown", e => {
   const up = () => { v.style.cursor = "grab"; removeEventListener("mousemove", mv); removeEventListener("mouseup", up); };
   addEventListener("mousemove", mv); addEventListener("mouseup", up);
 });
-document.addEventListener("dblclick", e => { const v = e.target.closest && e.target.closest("[data-scimg]"); if (v) v.querySelector("img").style.width = "100%"; });
+document.addEventListener("dblclick", e => { const v = e.target.closest && e.target.closest("[data-scimg]"); if (v) (v.querySelector("[data-scwrap]") || v.querySelector("img")).style.width = "100%"; });
 // a referee's DQ beside what the results have for that lane: two columns to compare at a glance
 function scCompare(q, codeHtml, act, settled) {
   const e = q.key && M && M.entries.find(x => x.key === q.key);

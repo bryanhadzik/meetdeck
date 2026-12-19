@@ -467,14 +467,16 @@ class _Referee(_Sheet):
             self.text(18.0, y, "Heat", bold=True, size=HSZ)
             self.text(45.8, y, f"{hi + 1} of {len(heats)}", bold=True, size=HSZ)
             self.text(77.3, y, "Timed Finals", bold=True, size=HSZ)
-            self.layout.setdefault(self.page, []).append({"event": v["no"], "heat": hi + 1,
-                                                          "lanes": {str(ln + 1): e["key"] for ln, e in enumerate(lanes) if e}})
+            ent = {"event": v["no"], "heat": hi + 1, "lanes": {str(ln + 1): e["key"] for ln, e in enumerate(lanes) if e},
+                   "y": round(y, 1), "ly": {}, "ph": PAGE_H, "relay": relay}
+            self.layout.setdefault(self.page, []).append(ent)
             y += 12.2
             prev = None
             for j, e in enumerate(lanes):
                 if j:
                     y += 23.0 if (relay and prev) else 11.5
                 prev = e
+                ent["ly"][str(j + 1)] = round(y, 1)
                 self.text(34.35, y, str(j + 1), size=11.0, align="c")
                 self.text(480.0, y, "_" * 17, size=HSZ)
                 self.text(548.5, y, "_" * 7, size=HSZ)
@@ -807,7 +809,9 @@ class _Timer(_Sheet):
         aths, teams = self.m["athletes"], self.m["teams"]
         for hi, e in enumerate(rows):
             if e:
-                self.layout.setdefault(self.page, []).append({"event": v["no"], "heat": hi + 1, "lanes": {str(lane): e["key"]}})
+                self.layout.setdefault(self.page, []).append({"event": v["no"], "heat": hi + 1, "lanes": {str(lane): e["key"]},
+                                                              "y": round(y, 1), "ly": {str(lane): round(y, 1)}, "ph": PAGE_H,
+                                                              "relay": relay})
             self.text(36.0, y, "Lane", size=HSZ)
             self.text(58.8, y, str(lane), size=HSZ)
             self.text(78.0, y, "Heat", size=HSZ)

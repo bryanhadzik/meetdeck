@@ -1083,12 +1083,12 @@ function scReads(evNo, heat) {
   if (!SC) return out;
   for (const s of [...SC.scans].reverse()) for (const p of s.pages) for (const h of p.heats)
     if (String(h.event) === String(evNo) && +h.heat === +heat)
-      out.push({sheet: scSheetName(s), sid: s.id, name: s.name, ext: s.ext, page: p.page, kind: p.kind, h});
+      out.push({sheet: scSheetName(s), sid: s.id, name: s.name, ext: s.ext, page: p.page, kind: p.kind, lane: p.lane, h});
   return out;
 }
 function scLink(r) {
   return `<a class="scprev" data-scprev="${r.sid}" data-ext="${esc(r.ext || "")}" data-page="${r.page || 1}" href="/api/meets/${MID}/scans/${r.sid}/file"
-      target="_blank" rel="noopener" title="${esc(r.name)} (hover to preview, click to keep it open)" style="font-size:12px;margin-right:6px">Sheet ${esc(r.sheet)}</a>`;
+      target="_blank" rel="noopener" title="${esc(r.name)} - sheet ${esc(r.sheet)} (hover to preview, click to keep it open)" style="font-size:12px;margin-right:6px">${r.kind === "timer" && r.lane ? `Lane ${r.lane} timer` : `Sheet ${esc(r.sheet)}`}</a>`;
 }
 // under the heat's title: the sheets for it (Referee / Timer) and whether the referee's finish order matches the times
 function scHeatStrip(evNo, hn) {
@@ -1113,7 +1113,7 @@ function scHeatStrip(evNo, hn) {
   // DQs on the sheet for a lane nobody is in (or that couldn't be matched to a swimmer)
   for (const d of scLaneDqs(reads).values()) if (!d.q.key) rows.push(`<span style="color:var(--warn)">Lane ${d.q.lane}: referee marked DQ ${esc(d.q.code || "")}${d.q.problem ? " - " + esc(d.q.problem) : ""}</span>`);
   return `<div class="scstrip" style="font-size:12.5px;margin:2px 0 6px;display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline">
-    <span>&#128196; ${[grp("Referee", ref), grp("Timer", tim), grp("Other", oth)].filter(Boolean).join(" &nbsp; ")}</span>${fin}</div>${rows.map(x => `<div style="font-size:12.5px;margin:2px 0 6px">${x}</div>`).join("")}`;
+    <span>&#128196; ${[grp("Referee", ref), grp(tim.every(r => r.lane) ? "" : "Timer", tim), grp("Other", oth)].filter(Boolean).join(" &nbsp; ")}</span>${fin}</div>${rows.map(x => `<div style="font-size:12.5px;margin:2px 0 6px">${x}</div>`).join("")}`;
 }
 function scLaneDqs(reads) {                 // the same lane and code on several sheets is one DQ
   const dqs = new Map();
@@ -1244,7 +1244,11 @@ function scPrevShow(a, pin) {
       ? `<iframe src="${url}#page=${a.dataset.page}&toolbar=0&navpanes=0&view=Fit" style="flex:1;width:100%;border:0"></iframe>`
       : (pin ? `<div data-scimg style="flex:1;overflow:auto;cursor:grab;background:#ddd"><img src="${url}" draggable="false" style="display:block;width:100%"></div>`
              : `<img src="${url}" style="flex:1;width:100%;min-height:0;object-fit:contain">`);
-    box.innerHTML = bar + body;
+    box.innerHTML = bar + body + (pin ? `<div data-scrsz="l" title="Drag to resize" style="position:absolute;left:0;top:0;bottom:0;width:8px;cursor:ew-resize"></div>
+      <div data-scrsz="r" title="Drag to resize" style="position:absolute;right:0;top:0;bottom:0;width:8px;cursor:ew-resize"></div>
+      <div data-scrsz="b" title="Drag to resize" style="position:absolute;left:0;right:0;bottom:0;height:8px;cursor:ns-resize"></div>
+      <div data-scrsz="br" title="Drag to resize" style="position:absolute;right:0;bottom:0;width:16px;height:16px;cursor:nwse-resize;background:linear-gradient(135deg,transparent 50%,#888 50%)"></div>` : "");
+    if (pin && box.firstElementChild) { box.firstElementChild.dataset.scmove = 1; box.firstElementChild.style.cursor = "move"; }
   }
   // top to bottom of the window, beside the link (right side; left side if there's no room), so the line stays in view
   const r = a.getBoundingClientRect(), vw = window.innerWidth, vh = window.innerHeight, gap = 24, edge = 8;
@@ -1253,10 +1257,35 @@ function scPrevShow(a, pin) {
   const w = Math.max(200, onRight ? right : left);
   box.style.top = edge + "px"; box.style.height = (vh - edge * 2) + "px"; box.style.width = w + "px";
   box.style.left = (onRight ? r.right + gap : r.left - gap - w) + "px";
+  if (pin) {                     // a size you dragged it to is kept for the next sheet you pin
+    try { const g = JSON.parse(localStorage.getItem("scPrevGeom") || "null");
+      if (g && g.w >= 200 && g.h >= 150) { box.style.width = Math.min(g.w, vw - 16) + "px"; box.style.height = Math.min(g.h, vh - 16) + "px";
+        box.style.left = Math.max(8, Math.min(g.l, vw - 120)) + "px"; box.style.top = Math.max(8, Math.min(g.t, vh - 60)) + "px"; } } catch (x) {}
+  }
   box.style.pointerEvents = pin ? "auto" : "none";
   box.style.display = "flex";
   scPinned = !!pin;
 }
+// a pinned preview: drag its edges or corner to resize it, drag its title bar to move it
+document.addEventListener("mousedown", e => {
+  const h = e.target.closest && e.target.closest("[data-scrsz],[data-scmove]");
+  if (!h || e.button || (e.target.closest("a,button") && !h.dataset.scrsz)) return;
+  const box = $("#scPrevBox"); if (!box) return;
+  e.preventDefault();
+  const how = h.dataset.scrsz || "move", r0 = box.getBoundingClientRect(), x0 = e.clientX, y0 = e.clientY;
+  const fr = box.querySelector("iframe"); if (fr) fr.style.pointerEvents = "none";     // keep the mouse while dragging over the PDF
+  const mv = ev => {
+    const dx = ev.clientX - x0, dy = ev.clientY - y0;
+    if (how === "move") { box.style.left = (r0.left + dx) + "px"; box.style.top = Math.max(0, r0.top + dy) + "px"; return; }
+    if (how === "l") { const w = Math.max(250, r0.width - dx); box.style.width = w + "px"; box.style.left = (r0.right - w) + "px"; }
+    if (how === "r" || how === "br") box.style.width = Math.max(250, r0.width + dx) + "px";
+    if (how === "b" || how === "br") box.style.height = Math.max(150, r0.height + dy) + "px";
+  };
+  const up = () => { removeEventListener("mousemove", mv); removeEventListener("mouseup", up); if (fr) fr.style.pointerEvents = "";
+    const r = box.getBoundingClientRect();
+    try { localStorage.setItem("scPrevGeom", JSON.stringify({l: r.left, t: r.top, w: r.width, h: r.height})); } catch (x) {} };
+  addEventListener("mousemove", mv); addEventListener("mouseup", up);
+});
 function scPrevHide(force) {
   if (scPinned && !force) return;
   const box = $("#scPrevBox"); if (box) box.style.display = "none";
@@ -2688,6 +2717,14 @@ async function getTimes(h, saved) {
           note = `Pad ${sgn(-d)} faster than the buttons &mdash; far too much for late buttons, so <b>the pad went off early</b> (a touch at a turn, a bump, or someone on the wall). <b>Use the backup button</b>, and enter the timers' watch times to confirm.`;
         } else note = `Buttons ${sgn(d)} slower than the pad. <b>Stick with the pad</b> (buttons are usually late).`;
       }
+      // the console timed the pad but gave the lane no place (while placing others): likely no pad touch
+      if (!r.saved && pad && !(+l.place) && r.lanes.some(x => +x.place > 0)) {
+        level = 2; nopad++;
+        pick = back && watch && Math.abs(back - watch) > TOL + 1e-4 ? "watch" : back ? "backup" : watch ? "watch" : "none";
+        note = `The console has a pad time (${fmt(pad)}) but gave no place &mdash; likely no pad touch. <b>The pad time isn't used</b>` +
+          (pick === "none" ? `: no official time until the timers' watch times are in.` : ` &mdash; <b>use the ${pick === "watch" ? "timers" : "backup button"}</b>.`) +
+          ` It goes on the Watches needed list. Pick Pad under Use only if the swimmer really touched it.`;
+      }
       if (watch && !note) {
         const ref = pad || back, d = watch - ref;
         if (ref && Math.abs(d) > TOL + 1e-4) { note = `Timers ${sgn(d)} off the ${pad ? "pad" : "backup button"}.`; level = Math.abs(d) > BIG ? 2 : 1; }
@@ -2741,7 +2778,9 @@ async function getTimes(h, saved) {
   document.getElementById(`tpApply-${h}`).onclick = () => {
     const lanes = r.lanes.map(l => {
       const w = parseT((box.querySelector(`[data-watch="${h}-${l.lane}"]`) || {}).value), w2 = parseT((box.querySelector(`[data-watch2="${h}-${l.lane}"]`) || {}).value);
-      const use = (box.querySelector(`[data-use="${h}-${l.lane}"]`) || {}).value || "pad";
+      const usel = box.querySelector(`[data-use="${h}-${l.lane}"]`) || {};
+      const noPl = !r.saved && (l.final || 0) && !(+l.place) && r.lanes.some(x => +x.place > 0);
+      const use = noPl && !(usel.dataset || {}).touched ? "auto" : usel.value || "pad";     // auto: MeetDeck leaves the pad out
       return {lane: l.lane, pad: l.final, backup: l.backup, buttons: (l.buttons || []).filter(b => b > 0), watch: isNaN(w) ? NaN : w, watch2: isNaN(w2) ? NaN : w2, use, place: l.place, splits: l.splits};
     });
     if (lanes.some(l => isNaN(l.watch) || isNaN(l.watch2))) return toast("Fix the watch time that isn't a time");

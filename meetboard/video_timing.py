@@ -624,7 +624,7 @@ class VideoTiming:
                     lanes[str(l)] = {'t': r['video'], 'src': 'video'}
             for l, m in (c.get('marks') or {}).items():
                 if s0 is not None:
-                    lanes[str(l)] = {'t': round(m['clip_t'] - s0, 2), 'src': 'mark'}
+                    lanes[str(l)] = {'t': round((m['clip_t'] - s0) * float(d.get('scale') or 1.0), 2), 'src': 'mark'}
             out.append({'file': c['file'], 'event': c['event'], 'heat': c['heat'], 'rec_start': c.get('rec_start'),
                         'start_src': d.get('start_src'), 'lanes': lanes})
         return out
@@ -759,7 +759,8 @@ class VideoTiming:
 
         def go():
             try:
-                r = video_detect.detect(ff, os.path.join(self.clips_dir, rel), geom, refs, guess, c.get('start_fixed'))
+                r = video_detect.detect(ff, os.path.join(self.clips_dir, rel), geom, refs, guess, c.get('start_fixed'),
+                                        wall_scale=self._wall_scale(c))
             except Exception as e:
                 r = {'error': str(e)}
             r['at'] = time.time()
@@ -769,6 +770,24 @@ class VideoTiming:
                 self._save_index()
             self._detecting.discard(rel)
         threading.Thread(target=go, daemon=True).start()
+
+    def _wall_scale(self, c):
+        """Real seconds per clip second: how long the recording really ran over how long the clip plays. A clip
+        joined from buffer pieces lost a little time at every join (about 1.6%), so its clock runs short."""
+        if c.get('rate_fixed'):                 # recorded after the joins were fixed: the clip keeps real time
+            return 1.0
+        try:
+            import re as _re
+            o = subprocess.run([self.ffmpeg(), '-hide_banner', '-i', os.path.join(self.clips_dir, c['file'])],
+                               capture_output=True, text=True, creationflags=_NOWIN).stderr
+            mm = _re.search(r'Duration: (\d+):(\d+):([\d.]+)', o)
+            dur = int(mm.group(1)) * 3600 + int(mm.group(2)) * 60 + float(mm.group(3)) if mm else 0
+            real = float(c.get('rec_end') or 0) - float(c.get('rec_start') or 0)
+            if dur > 10 and real > 10 and 0.9 < real / dur < 1.1:
+                return real / dur
+        except Exception:
+            pass
+        return None
 
     def clip_path(self, rel):
         p = os.path.normpath(os.path.join(self.clips_dir, rel))

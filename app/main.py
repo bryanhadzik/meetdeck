@@ -3510,6 +3510,8 @@ def db_op(mid: str, body: dict):
     m = meetdb.load(db)
     args = dict(body.get("args", {}))
     raw = args.pop("raw", None)            # the console's whole reply for a heat, kept beside the meet
+    if body.get("op") == "heat_results" and isinstance(raw, dict) and not raw.get("saved"):
+        args["console"] = True              # straight from the console: its places count (no place = no pad touch)
     try:
         ops, msg = fn(m, **args)
     except (KeyError, ValueError) as e:
@@ -3525,6 +3527,10 @@ def db_op(mid: str, body: dict):
                                      "server. Open the meet in the MeetDeck Windows app to change it (or save it in Meet Manager 8 format).")
         raise HTTPException(500, f"Database change failed: {e}")
     _dblog(d, msg)
+    if body.get("op") == "heat_results" and meetdb.NOPAD_KEYS:     # pad time not used: on the Watches needed list
+        mt = _meta(d)
+        mt["watch_ask"] = list(dict.fromkeys(list(mt.get("watch_ask") or []) + list(meetdb.NOPAD_KEYS)))
+        _save(d, mt)
     # on Set up meet (renumber), a heat emptied by a change is removed; on Run meet it stays, so heat numbers
     # on sheets already printed still match
     if body.get("renumber") and body.get("op") in ("scratch", "scratch_athlete", "delete", "move", "dfs"):

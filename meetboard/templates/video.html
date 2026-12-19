@@ -299,24 +299,24 @@ async function ckLoad(keepTime) {
 function ckShow() {
   const I = ck.info || {}, D = I.detect || {};
   const SRCS = {strobe: "from the strobe flash", "set by hand": "set by hand", lanes: "from the lanes' times (no strobe flash)"};
-  $("#ckSub").textContent = I.detecting ? "finding touches…" : D.error ? "couldn't: " + D.error : D.lanes ? `start ${SRCS[D.start_src] || "from the lanes' times"}, ${D.start_in_clip.toFixed(2)} s into the clip` : "not checked yet - click Find touches";
+  $("#ckSub").textContent = I.detecting ? "finding touches…" : D.error ? "couldn't: " + D.error : D.lanes ? `start ${SRCS[D.start_src] || "from the lanes' times"}, ${D.start_in_clip.toFixed(2)} s into the clip${D.scale && Math.abs(D.scale - 1) > 0.002 ? ` · the clip runs ${((D.scale - 1) * 100).toFixed(1)}% short of real time, corrected (${D.scale_src})` : ""}` : "not checked yet - click Find touches";
   $("#ckRun").disabled = !!I.detecting;
   const lanes = D.lanes || {}, refs = I.refs || {};
   const all = [...new Set([...Object.keys(refs), ...Object.keys(lanes)])].map(Number).sort((a, b) => a - b);
   // every source in its own column so the times line up
   const ORDER = ["console", "pad", "backup", "watch", "watch2"];
   const used = ORDER.filter(k => all.some(l => (((lanes[l] || {}).times || (refs[l] || {}).times || {})[k])));
-  const hasB = !!(D.board || I.board), mk = I.marks || {}, s0 = D.start_in_clip || 0;
+  const hasB = !!(D.board || I.board), mk = I.marks || {}, s0 = D.start_in_clip || 0, sc = D.scale || 1;
   $("#ckHead").innerHTML = `<tr><th>Lane</th><th>Swimmer</th>${used.map(k => `<th style="text-align:right">${SRC[k][0].toUpperCase() + SRC[k].slice(1)}</th>`).join("")}<th style="text-align:right">Video touch</th><th style="text-align:right">Difference</th><th style="text-align:right" title="Your own mark of the touch (Set touch here), and how far the video's guess was from it">Your mark</th>${hasB ? `<th style="text-align:right" title="When the lane's time showed up on the scoreboard in the picture, and how long after the pad (or console) time - the board runs 0.1-0.7 s behind">On scoreboard</th>` : ""}<th></th></tr>`;
   const num = "font-family:Consolas,monospace;text-align:right;white-space:nowrap";
   $("#ckRows").innerHTML = all.map(l => {
     const r = lanes[l] || {}, rf = refs[l] || {}, times = r.times || rf.times || {};
     const big = r.diff != null && Math.abs(r.diff) > 0.3;
     return `<tr data-ln="${l}" style="${ck.lane === l ? "background:#eef6ff" : ""}"><td><b>${l}</b></td><td>${esc(r.name || rf.name || "")}</td>
-      ${used.map(k => `<td style="${num};color:#5d7075">${times[k] ? `<a href="#" data-tjump="${(s0 + times[k]).toFixed(3)}" data-tln="${l}" title="Stop the video at this time (race clock ${tfmt(times[k])})" style="color:inherit">${tfmt(times[k])}</a>` : "–"}</td>`).join("")}
+      ${used.map(k => `<td style="${num};color:#5d7075">${times[k] ? `<a href="#" data-tjump="${(s0 + times[k] / sc).toFixed(3)}" data-tln="${l}" title="Stop the video at this time (race clock ${tfmt(times[k])})" style="color:inherit">${tfmt(times[k])}</a>` : "–"}</td>`).join("")}
       <td style="${num}">${r.clip_t != null ? `<a href="#" data-jump="${l}" style="font-weight:700" title="at ${tfmt(r.clip_t)} in the clip">${tfmt(r.video)}</a>` : '<span class="muted">not found</span>'}</td>
       <td style="${num};${big ? "color:#c0392b;font-weight:700" : ""}">${r.diff != null ? (r.diff >= 0 ? "+" : "") + r.diff.toFixed(2) + " s" : ""}</td>
-      <td style="${num}">${mk[l] ? `<a href="#" data-mark="${l}" title="Jump to your mark">${tfmt(mk[l].clip_t - s0)}</a> <span style="color:${r.clip_t != null && Math.abs(r.clip_t - mk[l].clip_t) > 0.1 ? "#c0392b" : "#1f8a4c"}" title="the video's guess minus your mark">${r.clip_t != null ? ((r.clip_t - mk[l].clip_t) >= 0 ? "+" : "−") + Math.abs(r.clip_t - mk[l].clip_t).toFixed(2) : ""}</span> <a href="#" data-unmark="${l}" title="Remove your mark" style="color:#7a8b8f;text-decoration:none">×</a>` : '<span class="muted">–</span>'}</td>
+      <td style="${num}">${mk[l] ? `<a href="#" data-mark="${l}" title="Jump to your mark">${tfmt((mk[l].clip_t - s0) * sc)}</a> <span style="color:${r.clip_t != null && Math.abs(r.clip_t - mk[l].clip_t) * sc > 0.1 ? "#c0392b" : "#1f8a4c"}" title="the video's guess minus your mark">${r.clip_t != null ? ((r.clip_t - mk[l].clip_t) >= 0 ? "+" : "−") + (Math.abs(r.clip_t - mk[l].clip_t) * sc).toFixed(2) : ""}</span> <a href="#" data-unmark="${l}" title="Remove your mark" style="color:#7a8b8f;text-decoration:none">×</a>` : '<span class="muted">–</span>'}</td>
       ${hasB ? `<td style="${num}">${r.board_clip_t != null ? `<a href="#" data-board="${l}" title="Stop on the frame where this lane's time showed up on the scoreboard. ${r.board_lag < 0 ? "That was before the pad time - the pad was probably late; the board showed the button's time first." : "The board normally runs 0.1-0.7 s behind the pad."}" style="${r.board_lag < 0 || r.board_lag > 0.9 ? "color:#c0392b;font-weight:700" : ""}">${r.board_lag >= 0 ? "+" : "−"}${Math.abs(r.board_lag).toFixed(2)} s</a>` : '<span class="muted">–</span>'}</td>` : ""}
       <td style="white-space:nowrap">${r.clip_t != null ? `<button class="tb" data-jump="${l}" title="Play from 1.5 s before the touch, slowly">Watch</button> <button class="tb" data-frame="${l}" title="Stop on the detected touch frame">Touch</button>` : ""} <button class="tb" data-setmark="${l}" title="Mark the frame showing now as this lane's touch (the first frame the hand is on the wall). Your marks teach the detection.">Set touch</button></td></tr>`;
   }).join("") || `<tr><td colspan="9" class="muted">No lanes.</td></tr>`;
@@ -356,7 +356,7 @@ function ckDraw() {
     }
   }
   const s0 = D.start_in_clip;
-  $("#ckClock").textContent = s0 != null ? tfmt(t - s0) : "–";
+  $("#ckClock").textContent = s0 != null ? tfmt((t - s0) * (D.scale || 1)) : "–";
   $("#ckClipT").textContent = `clip ${tfmt(t)}`;
 }
 function ckGraph() {

@@ -442,6 +442,7 @@ def pick_time(pad, back, watch, tol=0.30):
     return "pad"
 
 PAD_EARLY = 3.0
+NOPAD_KEYS = []          # set by op_heat_results: lanes whose pad time wasn't used (no console place)
 
 
 def op_watches(m, key, t1_s="", t2_s="", tol=0.30, use="auto", t3_s=None, keep_slots=False):
@@ -502,7 +503,7 @@ def places_ops(m, ptr, override=None):
     return ops
 
 
-def op_heat_results(m, ptr, heat, lanes, overwrite=True):
+def op_heat_results(m, ptr, heat, lanes, overwrite=True, console=False):
     """Times from the timing console for one heat. lanes: [{lane, final, backup, place, splits:[...]}]
     (seconds). An entered lane with no pad time is left without a time (never made a no-show by itself) - it goes on
     the Watches needed list so the timers' watch times, or a no-show marked by hand, settle it. Place -1 = DQ."""
@@ -510,6 +511,17 @@ def op_heat_results(m, ptr, heat, lanes, overwrite=True):
     ents = {e["lane"]: e for e in m["entries"] if e["event"] == ptr and e["heat"] == heat and not e["scr"] and e["lane"]}
     ops, override, done, ns, dq, skipped, used = [], {}, 0, [], [], [], []      # ns: lanes with no time (watch list)
     nshand, nsclash = [], []            # no-shows marked by hand that were kept; of those, lanes the console timed
+    # console: the times came straight from the console. A lane with a pad time but no place while the console
+    # placed other lanes usually means the pad wasn't touched (it was set off some other way): that pad time isn't
+    # used (backup button / watches instead) and the lane goes on the Watches needed list (NOPAD_KEYS).
+    global NOPAD_KEYS
+    NOPAD_KEYS, nopad = [], []
+    def _pl(x):
+        try:
+            return int(x or 0)
+        except (TypeError, ValueError):
+            return 0
+    placing = bool(console) and any(_pl(l.get("place")) > 0 for l in lanes)
     for ln in lanes:
         e = ents.get(int(ln["lane"]))
         if not e:
@@ -528,8 +540,14 @@ def op_heat_results(m, ptr, heat, lanes, overwrite=True):
             btn_ = [float(b) for b in (ln.get("buttons") or []) if b]
             back_ = (sum(round(b * 100) for b in btn_) // len(btn_)) / 100 if btn_ else backup
             use = pick_time(pad, back_, watch, float(ln.get("tol") or 0.30))
-        final = {"pad": pad, "backup": backup, "watch": watch}.get(use, pad) or 0
-        if use != "pad" and final:
+            if placing and pad and _pl(ln.get("place")) == 0:      # timed but not placed: likely no pad touch
+                use = pick_time(0, back_, watch, float(ln.get("tol") or 0.30))
+                if use == "pad":                # nothing else to use yet: no official time until the watches are in
+                    use = "none"
+                nopad.append(e["lane"])
+                NOPAD_KEYS.append(e["key"])
+        final = {"pad": pad, "backup": backup, "watch": watch, "none": 0}.get(use, pad) or 0
+        if use not in ("pad", "none") and final and e["lane"] not in nopad:
             used.append(f"lane {e['lane']} {'backup button' if use == 'backup' else 'timers'}")
         stat = "Q" if int(ln.get("place") or 0) == -1 else ""
         # a DQ or declared false start marked by hand stays when the console's times come in afterwards
@@ -574,6 +592,9 @@ def op_heat_results(m, ptr, heat, lanes, overwrite=True):
         msg += f", no-show kept in lane {', '.join(map(str, nshand))}"
     if nsclash:
         msg += f" (CHECK lane {', '.join(map(str, nsclash))}: marked no-show but the console has a time)"
+    if nopad:
+        msg += (f"; pad time NOT used in lane {', '.join(map(str, nopad))} (the console gave no place - likely no pad"
+                f" touch; on the watch list)")
     if used:
         msg += "; used " + ", ".join(used)
     if skipped:

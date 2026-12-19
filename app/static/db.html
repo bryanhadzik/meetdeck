@@ -220,7 +220,7 @@ body:not(.meetPanels) #scBox, body:not(.meetPanels) #mbBox, body:not(.meetPanels
   <span class="muted" id="src" style="font-size:12.5px"></span>
   <span class="muted" id="verTag" style="font-size:11.5px;white-space:nowrap" title="MeetDeck version"></span>
   <span class="grow"></span>
-  <nav id="tabs" class="hidden"><button data-tab="events" class="on">Events</button><button data-tab="swimmers">Swimmers</button><button data-tab="relays" title="Put swimmers on relays: pick a team, drag swimmers onto legs">Relays</button><button data-tab="scores">Scores</button><button data-tab="awards" title="Award labels: pick the scored events to print, see which are already printed">Awards</button>
+  <nav id="tabs" class="hidden"><button data-tab="events" class="on">Events</button><button data-tab="swimmers">Swimmers</button><button data-tab="relays" title="Put swimmers on relays: pick a team, drag swimmers onto legs">Relays</button><button data-tab="scores">Scores</button><button data-tab="awards" title="Award labels: check the scored events to print, see which are already printed">Awards</button>
     <div class="menu" id="moreMenu"><button type="button" id="moreBtn">More &#9662;</button>
       <div class="pop hidden" id="morePop" style="min-width:170px;left:0;right:auto"><button data-tab="teams">Teams</button><button data-tab="rules">Rules</button><button data-tab="changes">Changes</button></div></div></nav>
   <a class="hidden" id="finishBtn" href="#" style="text-decoration:none;background:var(--accent);color:var(--accent-ink);border-radius:6px;padding:5px 11px;font-size:13px;white-space:nowrap" title="Send results: emails, files, Meet Manager backup">Finish the meet &rarr;</a>
@@ -475,9 +475,14 @@ if (location.hash === "#relays") TAB = "relays";      // Set up meet's "Relays t
 fetch("/api/settings").then(r => r.json()).then(st => { document.body.classList.toggle("dbgOn", !!st.debug_tools); if (st.time_tolerance) TOL = st.time_tolerance; MB.pool = !!st.pool_features; MB.url = MB.pool ? st.meetboard_url || "" : ""; MB.auto = !!st.meetboard_auto; mbShow(); }).catch(() => {});
 try { EV = +sessionStorage.getItem("db-ev-" + MID) || null; } catch (e) {}
 
-async function api(url, opt) {
+async function api(url, opt, again) {
   const r = await fetch(url, opt);
-  if (!r.ok) { let t = await r.text(); try { t = JSON.parse(t).detail || t; } catch (e) {} throw new Error(t); }
+  if (!r.ok) { let t = await r.text(); try { t = JSON.parse(t).detail || t; } catch (e) {}
+    if (r.status === 409 && t && typeof t === "object" && t.printed && !again) {    // sheets already printed: ask first
+      if (!confirm(t.printed)) throw new Error("Not changed - the printed sheets are still right");
+      return api(url, {...(opt || {}), headers: {...((opt || {}).headers || {}), "X-Confirm-Printed": "1"}}, true);
+    }
+    throw new Error(typeof t === "object" ? JSON.stringify(t) : t); }
   return r.headers.get("content-type")?.includes("json") ? r.json() : r.text();
 }
 const J = b => ({method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(b)});
@@ -704,6 +709,11 @@ async function dpSetup() {
   } catch (e) {}
 }
 setTimeout(dpSetup, 800);
+// a Preview button beside every PDF in the Print menu: the same PDF, but it doesn't count as printed
+document.querySelectorAll("#printPop button[data-pdf]").forEach(b => {
+  b.insertAdjacentHTML("afterend", `<button class="ghost small" data-prev="${b.dataset.pdf}" title="Look at it first - doesn't count as printed">Preview</button>`);
+  b.title = "Save or open the PDF to print - counts as printed (you'll be warned before a change makes it out of date)";
+});
 // ---- Meet Mobile ----
 let MM = null;
 // Console cross-check: what meet-board saw the console show for each heat (times and places) vs MeetDeck's times
@@ -998,11 +1008,11 @@ function render() {
   if (TAB === "changes") renderChanges();
 }
 
-// ---------------- Awards: tick the scored events to print, see which are printed ----------------
+// ---------------- Awards: check the scored events to print, see which are printed ----------------
 let AW = null, AW_PICK = null, AW_OPEN = new Set();
 async function awLoad() {
   try { AW = await api(`/api/meets/${MID}/awards`); } catch (e) { $("#awView").innerHTML = `<div class="muted">${esc(e.message)}</div>`; return; }
-  // ticked by default: scored events not printed yet, or changed since they were printed
+  // checked by default: scored events not printed yet, or changed since they were printed
   if (!AW_PICK) AW_PICK = new Set(AW.events.filter(v => v.scored && (!v.printed || v.changed)).map(v => v.ptr));
   else AW.events.forEach(v => { if (v.scored && !v.printed && !AW_PICK.has(v.ptr) && !AW_PICK.seen?.has(v.ptr)) AW_PICK.add(v.ptr); });
   AW_PICK.seen = new Set(AW.events.map(v => v.ptr));
@@ -1022,9 +1032,9 @@ function awRender() {
   }).join("");
   $("#awView").innerHTML = `<div class="card" style="padding:10px 14px">
     <div class="row" style="gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:8px">
-      <b style="font-size:15px">Award labels</b><span class="muted" style="font-size:12.5px">Avery 5160 - top 12 individual, top 3 relays. Tick the events to print; printed ones are marked so they aren't printed twice.</span></div>
+      <b style="font-size:15px">Award labels</b><span class="muted" style="font-size:12.5px">Avery 5160 - top 12 individual, top 3 relays. Check the events to print; printed ones are marked so they aren't printed twice.</span></div>
     <div class="row" style="gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px">
-      <button class="ghost small" data-awall="1">Tick all scored, not printed</button><button class="ghost small" data-awall="0">Untick all</button>
+      <button class="ghost small" data-awall="1">Check all scored, not printed</button><button class="ghost small" data-awall="0">Uncheck all</button>
       <span class="grow"></span>
       <label style="font-size:12.5px" title="The first sheet is partly used: the labels before this number were peeled off already (1 = top left, numbered across then down)">first label on the sheet # <input id="awSkip" type="number" min="1" max="30" value="${AW_SKIP}" style="width:44px"></label>
       <b>${pick.length} event${pick.length === 1 ? "" : "s"}, ${n} label${n === 1 ? "" : "s"}</b>
@@ -1058,7 +1068,7 @@ document.addEventListener("click", async ev => {
     } else {
       window.open(`${API}/report/awards.pdf?` + new URLSearchParams(g.dataset.awgo === "pdf" ? {...args, download: 1} : args), "_blank");
     }
-    AW = await api(`/api/meets/${MID}/awards/printed`, J({ptrs, on: true}));     // marked printed (untick "printed" if it didn't)
+    AW = await api(`/api/meets/${MID}/awards/printed`, J({ptrs, on: true}));     // marked printed (uncheck "printed" if it didn't)
     ptrs.forEach(p => AW_PICK.delete(p));
     AW_SKIP = 1; awRender();
   } catch (e) { toast(e.message); awRender(); }
@@ -3330,12 +3340,13 @@ document.addEventListener("click", async ev => {
     } catch (x) { if (/share a lane/.test(x.message)) alert(x.message); else toast(x.message); }
     return;
   }
-  if (d.pr || d.pdf) {
-    const kind = d.pr || d.pdf, lane = (kind === "timer" || kind === "timerqr") && $("#prLane").value ? `?lane=${$("#prLane").value}` : "";
+  if (d.pr || d.pdf || d.prev) {
+    const kind = d.pr || d.pdf || d.prev, ln = (kind === "timer" || kind === "timerqr") && $("#prLane").value ? {lane: $("#prLane").value} : {};
     if (!relayOk(kind)) return;
-    const ra = relayArgs(kind), url = `${API}/report/${kind}.pdf${lane}` + (Object.keys(ra).length ? "?" + new URLSearchParams(ra) : "");
+    // Print... and PDF count as printed (the "already printed" warning); Preview is just a look
+    const ra = {...ln, ...relayArgs(kind), ...(d.prev ? {} : {mark: 1})}, url = `${API}/report/${kind}.pdf` + (Object.keys(ra).length ? "?" + new URLSearchParams(ra) : "");
     $("#printPop").classList.add("hidden");
-    if (d.pdf) { const w = window.open("", "_blank"); if (await pdfOk(url)) { if (w) w.location = url; else window.open(url, "_blank"); } else if (w) w.close(); return; }
+    if (d.pdf || d.prev) { const w = window.open("", "_blank"); if (await pdfOk(url)) { if (w) w.location = url; else window.open(url, "_blank"); } else if (w) w.close(); return; }
     printPdf(url);
     return;
   }
@@ -3432,7 +3443,7 @@ fetch("/api/version").then(r => r.json()).then(v => { const t = document.getElem
     pending = false;
     const shut = get();
     document.body.classList.toggle("topShut", shut);
-    const out = [`<span class="tg">${shut ? "\u25B8 Status" : "\u25BE Status"}</span>`];
+    const out = [`<span class="tg">Status</span>`];
     const mb = document.getElementById("mbBox"), pub = document.getElementById("pubBox"), app = document.getElementById("app");
     if (mb && !mb.classList.contains("hidden")) {
       const st = txt("#mbState"), stale = !document.getElementById("mbStale").classList.contains("hidden");
@@ -3460,7 +3471,12 @@ fetch("/api/version").then(r => r.json()).then(v => { const t = document.getElem
       const warns = items.filter(c => c !== score);
       if (warns.length) out.push(chip(`${warns.length} check${warns.length > 1 ? "s" : ""}`, "", "warn", warns.map(c => c.textContent.trim()).join("\n\n").slice(0, 600)));
     }
+    { const pd = (typeof S !== "undefined" && S && S.printed_docs) || {}, nm = {heatsheet: "heat sheets", referee: "referee program", timer: "timer sheets", lanes: "lane assignments", relayslips: "relay cards"};
+      const st = Object.keys(pd).filter(k => pd[k].stale).map(k => nm[k] || k);
+      if (st.length) out.push(chip("Reprint", st.join(", "), "warn", "Changed after they were printed - print them again so the deck has the right heats and lanes"));
+    }
     out.push(`<button type="button" class="ghost small" data-recon>Reconnect console</button>`);
+    out.push(`<button type="button" class="shrBtn" title="${shut ? "Show the status boxes" : "Shrink the status boxes to this line"}">${shut ? "\u25BE" : "\u25B4"}</button>`);   // same side and arrows as the boxes below
     strip.innerHTML = out.join("");
   }
   const later = () => { if (!pending) { pending = true; requestAnimationFrame(draw); } };

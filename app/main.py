@@ -31,6 +31,86 @@ _LOCK_OK = ("/lock", "/send/", "/docs", "/db/print/", "/db/activity", "/meetboar
             "/public/", "/db/video", "/db/exc-ack", "/scans")
 
 
+import contextvars
+_CONFIRM_PRINTED = contextvars.ContextVar("confirm_printed", default=False)
+
+
+@app.middleware("http")
+async def _printed_confirm(request: Request, call_next):
+    """X-Confirm-Printed: the operator saw the "already printed" warning and went ahead."""
+    _CONFIRM_PRINTED.set(request.headers.get("x-confirm-printed") == "1")
+    return await call_next(request)
+
+
+# ---- printed sheets: a change that makes a printed heat sheet / referee program / timer sheets / relay cards out of
+# date asks first ("already printed" warning); once confirmed they're marked to reprint until they're printed again
+PRINT_DOCS = {"heatsheet": ("heatsheet", "Heat sheets"), "referee": ("referee", "Referee program"),
+              "referee3a": ("referee", "Referee program"), "referee3b": ("referee", "Referee program"),
+              "timer": ("timer", "Timer sheets"), "timerqr": ("timer", "Timer sheets"),
+              "lanes": ("lanes", "Lane assignments"), "relayslips": ("relayslips", "Relay cards")}
+DOC_NAMES = {v[0]: v[1] for v in PRINT_DOCS.values()}
+
+
+def _mark_printed(d, kind: str):
+    if kind not in PRINT_DOCS:
+        return
+    mt = _meta(d)
+    pd = dict(mt.get("printed_docs") or {})
+    pd[PRINT_DOCS[kind][0]] = {"at": time.strftime("%Y-%m-%d %H:%M")}
+    mt["printed_docs"] = pd
+    _save(d, mt)
+
+
+def _guard_printed(d, m, ptrs=None, relay=True):
+    """Before a change to heats, lanes, swimmers or relays: if sheets showing it were printed (and aren't already
+    marked to reprint), refuse with the warning unless the operator confirmed. ptrs: the events it touches (None =
+    any); events already swum don't count - their paper is used. relay: it touches relays (relay cards)."""
+    import reseed
+    mt = _meta(d)
+    pd = mt.get("printed_docs") or {}
+    live = [k for k, v in pd.items() if not v.get("stale") and (k != "relayslips" or relay)]
+    if not live:
+        return
+    if ptrs is not None:
+        ptrs = [p for p in ptrs if not reseed.swum(m, p)]
+        if not ptrs:
+            return
+    names = [DOC_NAMES.get(k, k) for k in live]
+    txt = ", ".join(names[:-1]) + (" and " if len(names) > 1 else "") + names[-1]
+    if not _CONFIRM_PRINTED.get():
+        raise HTTPException(409, {"printed": f"{txt} {'have' if len(names) > 1 or txt.endswith('s') else 'has'} been printed. "
+                                             f"Making this change will make the printed copies out of date, and they will need "
+                                             f"to be reprinted.\n\nMake the change anyway?"})
+    pd = dict(pd)
+    for k in live:
+        pd[k] = {**pd[k], "stale": time.strftime("%Y-%m-%d %H:%M")}
+    mt["printed_docs"] = pd
+    _save(d, mt)
+
+
+def _op_scope(m, op, args):
+    """(events the change touches or None for any, touches relays) for the printed-sheets warning."""
+    evs = {v["ptr"]: v for v in m["events"]}
+    try:
+        if args.get("key"):
+            e = meetdb.find(m, args["key"])
+            return [e["event"]], e["kind"] == "R"
+        if args.get("ptr") is not None:
+            p = int(args["ptr"])
+            return [p], (evs.get(p) or {}).get("ind_rel") == "R"
+        if args.get("ath") is not None:
+            a = int(args["ath"])
+            es = [e for e in m["entries"] if (e["kind"] != "R" and e.get("ath") == a) or (e["kind"] == "R" and a in (e.get("legs") or []))]
+            return sorted({e["event"] for e in es}), any(e["kind"] == "R" for e in es)
+    except Exception:
+        pass
+    return None, True
+
+
+PRINT_GUARD_OPS = {"scratch", "scratch_athlete", "move", "seed", "add_entry", "delete", "legs", "insert_heat", "close_heats",
+                   "exh", "exh_athlete", "athlete", "team"}
+
+
 @app.middleware("http")
 async def _settings_cors(request: Request, call_next):
     """meet-board's pages (port 5000) read MeetDeck's settings for the shared top bar (Experimental switches)."""
@@ -2178,7 +2258,7 @@ def _records_broken(d: Path, m: dict, scored_only: bool = True) -> list:
 
 def _is_test(meta: dict) -> bool:
     """A test meet: its records aren't saved to the schools' record lists. Set in Set up meet; a meet named
-    "Test..." is one until that box is unticked."""
+    "Test..." is one until that box is unchecked."""
     if "test" in meta:
         return bool(meta["test"])
     return bool(re.search(r"\btest\b", meta.get("name") or "", re.I))
@@ -2198,7 +2278,7 @@ def records_save(mid: str, body: dict):
     d = _dir(mid)
     meta = _meta(d)
     if _is_test(meta):
-        raise HTTPException(400, "This is a test meet - its records aren't saved. Untick Test meet in Set up meet first.")
+        raise HTTPException(400, "This is a test meet - its records aren't saved. Uncheck Test meet in Set up meet first.")
     m = meetdb.load(_dbfile(d))
     r = next((x for x in _records_broken(d, m) if x["key"] == body.get("key") and x["tag_ptr"] == body.get("tag_ptr")), None)
     if not r:
@@ -2810,7 +2890,7 @@ def db_get(mid: str):
         print("records broken:", x)
         broken = []
     return {"exists": True, "started": _meet_started(m), "records_broken": broken, "test": _is_test(_meta(d)), "missing_teams": missing, "championship": _is_champ(_meta(d), _db_teams(m)), "reseed": rs, "session_break": gap, "timeline": tl, "info": {k: v for k, v in info.items() if k not in ("hyb", "scoring", "scoring_stack")}, "meet_name": _meta(d)["name"],
-            "model": meetdb.json_safe(m), "rules": {**DEFAULT_RULES, **_meta(d).get("rules", {})}, "watch_ask": _meta(d).get("watch_ask") or [], "exc_ack": _meta(d).get("exc_ack") or {}, "locked": _meta(d).get("locked"), "phone_watches": _meta(d).get("phone_watches") or {}, "meetboard_url": (_settings().get("meetboard_url") or "") if _pool(_settings()) else "", "video": (_meta(d).get("video") or {}) if _pool(_settings()) else {}, "time_ok": _meta(d).get("time_ok") or {}, "record_watch": _record_watch(d, m), "problems": meetdb.check(m), "date_gap": _date_gap(d, m), "log": log[::-1],
+            "model": meetdb.json_safe(m), "rules": {**DEFAULT_RULES, **_meta(d).get("rules", {})}, "watch_ask": _meta(d).get("watch_ask") or [], "printed_docs": _meta(d).get("printed_docs") or {}, "exc_ack": _meta(d).get("exc_ack") or {}, "locked": _meta(d).get("locked"), "phone_watches": _meta(d).get("phone_watches") or {}, "meetboard_url": (_settings().get("meetboard_url") or "") if _pool(_settings()) else "", "video": (_meta(d).get("video") or {}) if _pool(_settings()) else {}, "time_ok": _meta(d).get("time_ok") or {}, "record_watch": _record_watch(d, m), "problems": meetdb.check(m), "date_gap": _date_gap(d, m), "log": log[::-1],
             "races": meetdb.race_numbers(m, info.get("races")), "race_overrides": info.get("races") or {},
             "scoring": scoring, "event_sigs": {str(v["ptr"]): meetdb.event_sig(m, v["ptr"]) for v in m["events"]},
             "scoring_methods": {k: {"name": c["name"], "ind_max": c["ind_max"], "rel_max": c["rel_max"]} for k, c in meetdb.SCORING.items()},
@@ -3225,6 +3305,7 @@ def db_reseed(mid: str, body: dict):
     m = meetdb.load(db)
     order, lanes, skip = _reseed_ctx(d, m)
     ptrs = [int(p) for p in body.get("ptrs") or []]
+    _guard_printed(d, m, ptrs, any(v.get("ind_rel") == "R" for v in m["events"] if v["ptr"] in ptrs))
     all_ops, done, moved = [], [], 0
     for v in m["events"]:
         if v["ptr"] not in ptrs or v["ptr"] in skip or reseed.swum(m, v["ptr"]):
@@ -3259,6 +3340,7 @@ def db_apply_seeding(mid: str, body: dict):
     if _meet_started(meetdb.load(_dbfile(d))):
         raise HTTPException(409, STARTED_MSG)
     ptrs = body.get("ptrs")
+    _guard_printed(d, meetdb.load(_dbfile(d)), [int(x) for x in ptrs] if ptrs else None)
     msg = _push_seeding(d, [int(x) for x in ptrs] if ptrs else None, only_unplaced=False)
     out = db_get(mid)
     out["applied"] = msg or "Already matches Seeding"
@@ -3509,6 +3591,8 @@ def db_op(mid: str, body: dict):
         raise HTTPException(400, "unknown change")
     m = meetdb.load(db)
     args = dict(body.get("args", {}))
+    if body.get("op") in PRINT_GUARD_OPS:
+        _guard_printed(d, m, *_op_scope(m, body.get("op"), args))
     raw = args.pop("raw", None)            # the console's whole reply for a heat, kept beside the meet
     if body.get("op") == "heat_results" and isinstance(raw, dict) and not raw.get("saved"):
         args["console"] = True              # straight from the console: its places count (no place = no pad touch)
@@ -4679,7 +4763,7 @@ def _no_lane_clashes(m):
 
 @app.get("/api/meets/{mid}/db/report/{kind}.pdf")
 def db_report(mid: str, kind: str, download: int = 0, lane: int = 0, team: int = 0, sort: str = "team", event: int = 0, n: int = 3, day: int = 0,
-              skip: int = 0, events: str = ""):
+              skip: int = 0, events: str = "", mark: int = 0):
     """Printable reports laid out like Meet Manager's: heatsheet (Meet Program), referee program, timer sheets."""
     import heatsheet
     d = _dir(mid)
@@ -4797,11 +4881,11 @@ def db_report(mid: str, kind: str, download: int = 0, lane: int = 0, team: int =
         try:
             sigs = (_dbinfo(d).get("scoring") or {}).get("sigs") or {}
             scored = {v["ptr"] for v in m["events"] if sigs.get(str(v["ptr"])) and sigs.get(str(v["ptr"])) == meetdb.event_sig(m, v["ptr"])}
-            if events:                  # the Awards tab: just the events ticked there
+            if events:                  # the Awards tab: just the events checked there
                 pick = {int(x) for x in str(events).split(",") if x.strip().isdigit()}
                 scored = scored & pick
                 if not scored:
-                    raise ValueError("None of the ticked events is scored - score them first (Score event)")
+                    raise ValueError("None of the checked events is scored - score them first (Score event)")
             pdf = awards.awards_pdf(m, event=event, skip=skip, scored=scored)
         except ValueError as x:
             raise HTTPException(400, str(x))
@@ -4814,6 +4898,8 @@ def db_report(mid: str, kind: str, download: int = 0, lane: int = 0, team: int =
         raise HTTPException(404)
     name = f"{_stem(m['meet']['name'])} {label}.pdf"
     _activity(d, f"print_{kind}")
+    if mark:                            # printed (or saved as a PDF to print) - not a Preview
+        _mark_printed(d, kind)
     disp = "attachment" if download else "inline"
     return Response(pdf, media_type="application/pdf", headers={"Content-Disposition": f'{disp}; filename="{name}"'})
 
@@ -4882,7 +4968,7 @@ def db_print(mid: str, kind: str, body: dict):
         _write_settings(st)
     r = db_report(mid, kind, 0, int(body.get("lane") or 0), team=int(body.get("team") or 0), sort=str(body.get("sort") or "team"),
                   event=int(body.get("event") or 0), n=int(body.get("n") or 3), day=int(body.get("day") or 0),
-                  skip=int(body.get("skip") or 0), events=str(body.get("events") or ""))
+                  skip=int(body.get("skip") or 0), events=str(body.get("events") or ""), mark=1)
     name = re.search(r'filename="([^"]+)"', r.headers.get("content-disposition", ""))
     try:
         out = printing.print_pdf(r.body, printer, copies, name.group(1)[:-4] if name else kind)

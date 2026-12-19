@@ -3609,6 +3609,11 @@ def db_op(mid: str, body: dict):
     if body.get("op") in PRINT_GUARD_OPS:
         _guard_printed(d, m, *_op_scope(m, body.get("op"), args))
     raw = args.pop("raw", None)            # the console's whole reply for a heat, kept beside the meet
+    if raw and body.get("op") == "heat_results":    # times straight from the console: never into a scored event
+        sig = ((_dbinfo(d).get("scoring") or {}).get("sigs") or {}).get(str(args.get("ptr")))
+        if sig:
+            raise HTTPException(409, "This event has been scored, so its times aren't taken from the console again "
+                                     "(the console's race numbers start over each day). Unscore it first to pull them again.")
     if body.get("op") == "heat_results" and isinstance(raw, dict) and not raw.get("saved"):
         args["console"] = True              # straight from the console: its places count (no place = no pad touch)
     try:

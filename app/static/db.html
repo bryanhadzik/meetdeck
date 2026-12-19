@@ -771,7 +771,7 @@ async function autoRun() {
   try {
     for (const w of [...AUTO.want]) {
       const v = evOf(w.ptr), drop = () => { AUTO.want = AUTO.want.filter(x => x !== w); };
-      if (!v || autoHasTimes(v, w.h)) { drop(); continue; }
+      if (!v || autoHasTimes(v, w.h) || evScored(v)) { drop(); continue; }
       if (Date.now() - w.since > 180000) { drop(); toast(`Automatic times: the console never had event ${v.no} heat ${w.h} - press Get times`); continue; }
       if (Date.now() - (AUTO.tried[`${w.ptr}:${w.h}`] || 0) < 8000) continue;     // the console stores the race a moment later
       AUTO.tried[`${w.ptr}:${w.h}`] = Date.now();
@@ -2034,7 +2034,7 @@ function renderEvent() {
     }
     const hs = heatState(act.filter(e => e.heat === h));
     const hpill = hs.cls === "done" ? `<span class="pill timed">Timed</span>` : hs.cls === "part" ? `<span class="pill prog">${hs.r} of ${hs.n} lanes</span>` : `<span class="pill none">Waiting</span>`;
-    html += `<div class="heat" id="heat-${h}"><h3>Heat ${h} of ${topHeat} ${hpill} ${raceBox(v, h)} <span class="cc" data-cc="${v.ptr}:${h}">${ccChip(v.ptr, h)}</span> <button class="ghost small" data-gettimes="${h}" title="Pull this heat's times from the timing console">Get times</button>${ins}</h3>${gotBar(v, h)}${scHeatStrip(v.no, h)}<div id="tp-${h}"></div><table>${head}${Array.from({length: lanes}, (_, i) => row(inHeat.find(e => e.lane === i + 1), i + 1, h)).join("")}
+    html += `<div class="heat" id="heat-${h}"><h3>Heat ${h} of ${topHeat} ${hpill} ${raceBox(v, h)} <span class="cc" data-cc="${v.ptr}:${h}">${ccChip(v.ptr, h)}</span> ${evScored(v) ? `<button class="ghost small" disabled title="Scored - times aren't taken from the console again. Unscore the event to pull them.">Get times</button>` : `<button class="ghost small" data-gettimes="${h}" title="Pull this heat's times from the timing console">Get times</button>`}${ins}</h3>${gotBar(v, h)}${scHeatStrip(v.no, h)}<div id="tp-${h}"></div><table>${head}${Array.from({length: lanes}, (_, i) => row(inHeat.find(e => e.lane === i + 1), i + 1, h)).join("")}
       ${inHeat.filter(e => !e.lane || e.lane > lanes).map(e => row(e)).join("")}</table>${finishOrder(inHeat)}</div>`;
   }
   if (MOVING) {   // an empty heat to drag swimmers into
@@ -2730,8 +2730,21 @@ function gotBar(v, h) {
   const used = (g.msg.match(/used (.*)$/) || [])[1];
   return `<div class="gotbar${Date.now() - g.at < 4000 ? " flash" : ""}">&#10004; Times from the console saved &middot; ${g.n} lane${g.n !== 1 ? "s" : ""} &middot; ${at}${used ? ` <span style="font-weight:400">&middot; used ${esc(used)}</span>` : ""}</div>`;
 }
+// an event that's been scored never takes times from the console again (on a later day the console's race numbers
+// start over, so a race number could point at another day's race) - Unscore it first to pull them again
+const evScored = v => !!(v && ((S.scoring || {}).sigs || {})[v.ptr]);
+// today's day of a multi-day meet (0 when today isn't one of its days, or the date can't be read)
+function meetDayToday() {
+  const s = new Date((M.meet.start || "") + "T00:00"); if (isNaN(s)) return 0;
+  const k = Math.floor((Date.now() - s) / 864e5) + 1;
+  return M.events.some(x => (x.day || 1) === k) ? k : 0;
+}
 async function getTimes(h, saved) {
   const v = evOf(EV), box = document.getElementById("tp-" + h);
+  if (!saved && evScored(v)) {
+    box.innerHTML = `<div class="issue">Event ${v.no} has been scored, so its times aren't taken from the console again (the console's race numbers start over each day and could be another race). To pull them again, Unscore the event first.</div>`;
+    return;
+  }
   box.innerHTML = saved ? "" : `<div class="muted" style="font-size:12.5px">Asking the console for event ${v.no} heat ${h}…</div>`;
   if (!saved) { const b = document.querySelector(`[data-gettimes="${h}"]`); if (b) { b.disabled = true; b.textContent = "Getting times…"; } }
   let r = saved ? savedRace(v, h) : null;
@@ -2744,7 +2757,9 @@ async function getTimes(h, saved) {
   // ask by event and heat, the way Meet Manager does (verified on the real console); the race number is only a fallback
   try { r = await bridge(`/race?event=${v.no}&heat=${h}`); }
   catch (e) {
-    if (raceNo && !TM.sim) { try { r = await bridge(`/race?race=${raceNo}`); } catch (e2) {} }
+    // by race number only on the event's own day: the console's race numbers start over each day
+    const today = meetDayToday();
+    if (raceNo && !TM.sim && (!today || (v.day || 1) === today)) { try { r = await bridge(`/race?race=${raceNo}`); } catch (e2) {} }
     if (noRace(e) && TM.sim) {
       try { await loadPractice(v); r = await bridge(`/race?event=${v.no}&heat=${h}`); tmMsg(`Simulator: made up practice times for event ${v.no}.`); }
       catch (e2) { e = e2; }

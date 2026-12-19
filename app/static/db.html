@@ -1175,6 +1175,8 @@ function scByEvent() {
   if (!out.length) return `<div class="muted">Nothing to check yet.</div>`;
   return `<div class="row" style="gap:6px;margin-bottom:6px"><button class="ghost small" data-scshut="all">Collapse all</button><button class="ghost small" data-scshut="none">Expand all</button></div>` + out.join("");
 }
+// a DQ slip: read as one (kind "dq"), or a page read before DQ slips had their own kind that carries a DQ
+const scIsDq = r => r.kind === "dq" || (r.kind !== "referee" && r.kind !== "timer" && (r.h.dqs || []).length > 0);
 // ---- scans on the Events page: each heat shows its sheets and finish-order check; each lane its referee's DQ ----
 function scReads(evNo, heat) {
   const out = [];
@@ -1183,6 +1185,15 @@ function scReads(evNo, heat) {
     if (String(h.event) === String(evNo) && +h.heat === +heat)
       out.push({sheet: scSheetName(s), sid: s.id, name: s.name, ext: s.ext, page: p.page, kind: p.kind, lane: p.lane, h});
   return out;
+}
+// the scanned paper behind a lane's DQ (a DQ slip first, else the referee's sheet): hover the DQ badge to see it, click to keep it
+function dqScanAttrs(e) {
+  const v = evOf(e.event); if (!v || !SC) return "";
+  const rs = scReads(v.no, e.heat).filter(r => (r.h.dqs || []).some(q => +q.lane === +e.lane));
+  if (!rs.length) return "";
+  const r = rs.find(scIsDq) || rs[0];
+  return ` data-scprev="${r.sid}" data-ext="${esc(r.ext || "")}" data-page="${r.page || 1}" style="cursor:zoom-in"`
+    + ` data-dqscan="1" title="${scIsDq(r) ? "DQ slip" : "Referee sheet"} ${esc(r.sheet)} - hover to see it, click to keep it open (${esc(dqText(e))})"`;
 }
 function scLink(r, lane) {
   const ln = lane || (r.kind === "timer" && r.lane) || "";
@@ -1195,7 +1206,8 @@ function scHeatStrip(evNo, hn) {
   const reads = scReads(evNo, hn); if (!reads.length) return "";
   const seen = new Set(), uniq = reads.filter(r => { const k = r.sid + ":" + r.page; if (seen.has(k)) return false; seen.add(k); return true; });
   const grp = (lab, rs) => rs.length ? `<span class="muted" style="font-size:11.5px;margin-right:4px">${lab}</span>${rs.map(scLink).join("")}` : "";
-  const ref = uniq.filter(r => r.kind === "referee"), tim = uniq.filter(r => r.kind === "timer"), oth = uniq.filter(r => r.kind !== "referee" && r.kind !== "timer");
+  const ref = uniq.filter(r => r.kind === "referee"), tim = uniq.filter(r => r.kind === "timer"), dqs = uniq.filter(scIsDq),
+        oth = uniq.filter(r => r.kind !== "referee" && r.kind !== "timer" && !scIsDq(r));
   let fin = "";
   const live = reads.filter(r => r.h.found && !(r.h.problem && !r.h.finish));
   const fins = live.filter(r => r.h.finish && r.h.finish.verdict !== "none");
@@ -1213,7 +1225,7 @@ function scHeatStrip(evNo, hn) {
   // DQs on the sheet for a lane nobody is in (or that couldn't be matched to a swimmer)
   for (const d of scLaneDqs(reads).values()) if (!d.q.key) rows.push(`<span style="color:var(--warn)">Lane ${d.q.lane}: referee marked DQ ${esc(d.q.code || "")}${d.q.problem ? " - " + esc(d.q.problem) : ""}</span>`);
   return `<div class="scstrip" style="font-size:12.5px;margin:2px 0 6px;display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline">
-    <span>&#128196; ${[grp("Referee", ref), grp(tim.every(r => r.lane) ? "" : "Timer", tim), grp("Other", oth)].filter(Boolean).join(" &nbsp; ")}</span>${fin}</div>${rows.map(x => `<div style="font-size:12.5px;margin:2px 0 6px">${x}</div>`).join("")}`;
+    <span>&#128196; ${[grp("Referee", ref), grp(tim.every(r => r.lane) ? "" : "Timer", tim), grp("DQ slips", dqs), grp("Other", oth)].filter(Boolean).join(" &nbsp; ")}</span>${fin}</div>${rows.map(x => `<div style="font-size:12.5px;margin:2px 0 6px">${x}</div>`).join("")}`;
 }
 function scLaneDqs(reads) {                 // the same lane and code on several sheets is one DQ
   const dqs = new Map();
@@ -1282,9 +1294,9 @@ function scHeatAll(hn, reads) {
       target="_blank" rel="noopener" title="${esc(r.name)}" style="font-size:12px;margin-right:8px">Sheet ${esc(r.sheet)}</a>`;
   const seen = new Set(), uniq = reads.filter(r => { const k = r.sid + ":" + r.page; if (seen.has(k)) return false; seen.add(k); return true; });
   const col = (lab, rs, w) => `<div style="width:${w}px"><span class="muted" style="font-size:11.5px;margin-right:6px">${lab}</span>${rs.length ? rs.map(link).join("") : `<span class="muted" style="font-size:12px">&ndash;</span>`}</div>`;
-  const other = uniq.filter(r => r.kind !== "referee" && r.kind !== "timer");
+  const other = uniq.filter(r => r.kind !== "referee" && r.kind !== "timer" && !scIsDq(r)), dqSlips = uniq.filter(scIsDq);
   const files = `<div class="row" style="gap:18px;align-items:baseline;flex-wrap:wrap;margin-left:14px">` + col("Referee", uniq.filter(r => r.kind === "referee"), 250)
-    + col("Timer", uniq.filter(r => r.kind === "timer"), 380) + (other.length ? col("Other", other, 200) : "") + `</div>`;
+    + col("Timer", uniq.filter(r => r.kind === "timer"), 380) + (dqSlips.length ? col("DQ slips", dqSlips, 200) : "") + (other.length ? col("Other", other, 200) : "") + `</div>`;
   let out = `<div style="margin-top:6px;border-top:1px solid var(--line);padding-top:5px"><div class="row" style="align-items:baseline;gap:0"><span style="font-size:13px;font-weight:600;width:56px">Heat ${hn}</span>${files}</div>`;
   // finish order: one line when every sheet agrees with the times
   const fins = wrote.filter(r => r.h.finish && r.h.finish.verdict !== "none");
@@ -1988,7 +2000,7 @@ function renderEvent() {
       ${MOVING ? `<td style="white-space:nowrap">${e.scr ? "" : hsel(e) + " " + lsel(e)}</td>` : ""}
       ${e.scr ? `<td colspan="${hasVid() ? 7 : 6}"></td>` : timerCells(e)}
       <td class="plc" data-plc="${e.key}">${e.place || ""} ${(e.stat || "").trim() === "R" ? statBadge(e) : ""}</td>
-      <td class="st" style="white-space:nowrap">${e.scr ? "" : isDfs(e) ? `<span class="badge dq" data-tip="${TIP.dfs}">DFS</span> <button class="ghost small" data-undfs="${e.key}" data-tip="${TIP.undfs}">Undo DFS</button>` : (e.stat === "Q" || e.stat === "F" || e.stat === "D") ? `<span class="badge dq" title="${esc(dqText(e))}">DQ ${esc(e.dq || "?")}${e.dq2 ? " + " + esc(e.dq2) : ""}${e.stat === "F" || e.stat === "D" ? " · no time" : ""}</span> <button class="ghost small" data-dqedit="${e.key}">Change</button> <button class="ghost small" data-undq="${e.key}">Remove</button>`
+      <td class="st" style="white-space:nowrap">${e.scr ? "" : isDfs(e) ? `<span class="badge dq" data-tip="${TIP.dfs}">DFS</span> <button class="ghost small" data-undfs="${e.key}" data-tip="${TIP.undfs}">Undo DFS</button>` : (e.stat === "Q" || e.stat === "F" || e.stat === "D") ? `<span class="badge dq"${dqScanAttrs(e) || ` title="${esc(dqText(e))}"`}>DQ ${esc(e.dq || "?")}${e.dq2 ? " + " + esc(e.dq2) : ""}${e.stat === "F" || e.stat === "D" ? " · no time" : ""}${dqScanAttrs(e) ? " &#128196;" : ""}</span> <button class="ghost small" data-dqedit="${e.key}">Change</button> <button class="ghost small" data-undq="${e.key}">Remove</button>`
         : `<label class="nsbox" data-tip="${TIP.noshow}"><input type="checkbox" data-stat="${e.key}" ${e.stat === "R" ? "checked" : ""}> No show</label> <button class="ghost small danger" data-dqedit="${e.key}" title="Disqualify">DQ</button>${e.time ? "" : ` <button class="ghost small" data-dfs="${e.key}" data-tip="${TIP.dfs}">DFS</button>`}`}
         ${(e.stat === "Q" || e.stat === "F" || e.stat === "D") && e.dq ? `<div class="legs" style="color:var(--err)">${esc(dqText(e))}</div>` : ""}</td>
       <td class="act" style="white-space:nowrap">${e.kind === "R" && !e.scr ? `<button class="ghost small" data-legs="${e.key}" title="Change the relay's swimmers">Select swimmers</button> ` : ""}${e.scr ? `<button class="ghost small" data-scr="${e.key}" data-on="0" data-tip="${TIP.putback}">Put back</button>`

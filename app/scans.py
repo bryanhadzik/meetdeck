@@ -219,7 +219,7 @@ def describe(rec: dict) -> str:
                 evs.setdefault(int(h.get("event")), set()).add(int(h.get("heat")))
             except (TypeError, ValueError):
                 pass
-    label = {"referee": "Referee", "timer": "Timer sheet", "blank": "Blank page", "other": "Scan"}
+    label = {"referee": "Referee", "timer": "Timer sheet", "dq": "DQ slip", "blank": "Blank page", "other": "Scan"}
     head = " + ".join(label.get(k, "Scan") for k in kinds if k != "blank" or len(kinds) == 1) or "Scan"
     if not evs:
         return head
@@ -285,6 +285,10 @@ under printed event titles; the three blanks are the lane's timers 1, 2 and 3 (l
 For a timer sheet give each event/heat row as a heat with that lane in "watches": the times exactly as written in each of
 the three blanks (m:ss.hh or ss.hh, "" for a blank left empty) and whether the soft-touch box is checked. Copy digits
 as written; set unsure when a digit is hard to read. A row with nothing written still gets listed with empty times.
+DQ slips (kind "dq") are the stroke and turn judge's disqualification slip for one swimmer or relay: event number, heat,
+lane, the swimmer's name, the infraction and/or code, often initials or a signature. Give it as one heat (the event and
+heat written on the slip) with that lane in dqs - the code and infraction exactly as written. A page holding several
+slips (a sheet of them, or slips scanned together) gets one heat entry per slip.
 Other pages (a note, a blank page) get the matching kind and a short note.
 
 Give your answer only by calling the report_pages tool, once, with every page."""
@@ -298,7 +302,7 @@ TOOL = {
             "type": "object",
             "properties": {
                 "page": {"type": "integer", "description": "1-based page number in the file"},
-                "kind": {"type": "string", "enum": ["referee", "timer", "other", "blank"]},
+                "kind": {"type": "string", "enum": ["referee", "timer", "dq", "other", "blank"]},
                 "note": {"type": "string", "description": "anything else written on the page worth knowing"},
                 "heats": {"type": "array", "items": {
                     "type": "object",

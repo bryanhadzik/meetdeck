@@ -486,6 +486,33 @@ def slide_teams(settings, meet_teams, team_names=None, logos=None):
     return out
 
 
+def slide_start(settings, now=None):
+    """The warm-up slide's start time for today (HH:MM). The meet's first day: the start time set for the slide.
+    A later day of a multi-day meet: that day's first session start from MeetDeck (day 2 starting at 9, not at day 1's 3)."""
+    import datetime as _dt
+    now = now or _dt.datetime.now()
+    day = now.strftime('%Y-%m-%d')
+    meet = settings.get('schedule_meet') or {}
+    first = str(meet.get('date') or '')[:10]
+    typed = (settings.get('warmup_start') or '').strip()
+    if first and day != first:
+        today = sorted(str(s.get('start') or '') for s in (meet.get('sessions') or [])
+                       if isinstance(s, dict) and str(s.get('date') or '')[:10] == day and s.get('start'))
+        if today:
+            return today[0]
+    return typed
+
+
+def slide_day(settings, meet_info, now=None):
+    """The date the slide shows: today when it's one of the meet's session days, else the meet's date."""
+    import datetime as _dt
+    day = (now or _dt.datetime.now()).strftime('%Y-%m-%d')
+    meet = settings.get('schedule_meet') or {}
+    if any(str(s.get('date') or '')[:10] == day for s in (meet.get('sessions') or []) if isinstance(s, dict)):
+        return day
+    return (meet_info or {}).get('date') or ''
+
+
 def slide_payload(settings, meet_info, teams):
     """What the warm-up slide shows. Typed values on Settings win over the
     meet file; the start time is HH:MM (24 h) and is shown in local time."""
@@ -494,8 +521,8 @@ def slide_payload(settings, meet_info, teams):
         'on': bool(settings.get('warmup_slide_on')),
         'title': (settings.get('warmup_title') or settings.get('meet_title') or meet_info.get('name') or '').strip(),
         'subtitle': (settings.get('warmup_subtitle') or meet_info.get('facility') or '').strip(),
-        'start': (settings.get('warmup_start') or '').strip(),
-        'date': meet_info.get('date') or '',
+        'start': slide_start(settings),
+        'date': slide_day(settings, meet_info),
         'teams': teams,
         'speed': slide_speed(settings),
         'hold': slide_hold(settings),

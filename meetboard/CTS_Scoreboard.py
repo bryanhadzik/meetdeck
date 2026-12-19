@@ -2090,16 +2090,19 @@ def warmup_auto_off(now=None):
     global last_event_sent
     if not settings.get('warmup_slide_on'):
         return False
-    m = _HHMM.match(settings.get('warmup_start') or '')
+    now = now or datetime.datetime.now()
+    hm = meet_board.slide_start(settings, now)          # a later day of a multi-day meet: that day's first session
+    m = _HHMM.match(hm or '')
     if not m:
         return False
-    now = now or datetime.datetime.now()
     day = now.strftime('%Y-%m-%d')
-    meet_day = str((settings.get('schedule_meet') or {}).get('date') or '')[:10]
-    if meet_day and meet_day != day:
+    meet = settings.get('schedule_meet') or {}
+    meet_day = str(meet.get('date') or '')[:10]
+    days = {meet_day} | {str(s.get('date') or '')[:10] for s in (meet.get('sessions') or []) if isinstance(s, dict)}
+    if meet_day and day not in days:
         return False
     start = now.replace(hour=int(m.group(1)), minute=int(m.group(2)), second=0, microsecond=0)
-    key = '%s %s' % (day, settings['warmup_start'])
+    key = '%s %s' % (day, hm)
     if now < start or settings.get('warmup_auto_done') == key:
         return False
     settings['warmup_slide_on'] = False
@@ -2110,7 +2113,7 @@ def warmup_auto_off(now=None):
         last_event_sent = order[0]           # the console takes over as soon as it sends a heat
         send_event_info()
     _warmup_broadcast()
-    print('Meet start time %s: warm-up slide off, showing event %s heat %s' % (settings['warmup_start'], *(order[0] if order else ('-', '-'))))
+    print('Meet start time %s: warm-up slide off, showing event %s heat %s' % (hm, *(order[0] if order else ('-', '-'))))
     return True
 
 

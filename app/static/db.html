@@ -2129,7 +2129,8 @@ function renderSwimmers() {
       <td>${es.map(e => { const swum = !!(e.time || (e.stat || "").trim()), rel = e.kind === "R";
         // ✕ takes them out of that one event (or off that relay); the lane just stays empty - nothing is re-seeded
         const x = e.scr || swum ? "" : ` <a href="#" class="chipx" data-rmev="${esc(e.key)}" data-ath="${a.no}" title="${rel ? `Take ${esc(a.first)} off this relay (the leg is left empty)` : `Take ${esc(a.first)} out of event ${evOf(e.event)?.no} (the lane stays empty - no re-seed)`}">&times;</a>`;
-        return `<span class="chip ${e.scr ? "x" : ""}"${e.exh ? ' title="exhibition"' : ""}>#${evOf(e.event)?.no}${rel ? " relay" : ""}${e.exh ? " exh" : ""}${x}</span>`; }).join("") || `<span class="muted">none</span>`}</td>
+        const v = evOf(e.event) || {}, short = `${v.dist || ""} ${{A: "Free", B: "Back", C: "Breast", D: "Fly", E: rel ? "Medley" : "IM"}[v.stroke] || ""}`.trim();
+        return `<span class="chip ${e.scr ? "x" : ""}" title="${esc(v.label || "")}${e.exh ? " (exhibition)" : ""}">#${v.no}${short ? " " + short : ""}${rel ? " relay" : ""}${e.exh ? " exh" : ""}${x}</span>`; }).join("") || `<span class="muted">none</span>`}</td>
       <td style="white-space:nowrap"><button class="ghost small" data-editsw="${a.no}">Edit</button>
         <button class="ghost small" data-relaysw="${a.no}" title="Put this swimmer on one of their team's relays">+ Relay</button>
         ${live.length ? `<button class="ghost small danger" data-scrsw="${a.no}" data-on="1" data-tip="${S.started ? TIP.pull : TIP.pullPre}">Pull from meet</button>`

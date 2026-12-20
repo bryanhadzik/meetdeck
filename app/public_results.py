@@ -78,7 +78,8 @@ def split_points(sp: list, final: float, dist: int) -> list:
     return pts if len(pts) >= 2 else []
 
 
-def build(m: dict, scoring: dict | None = None, store=None, only: set | None = None, splits: dict | None = None) -> dict:
+def build(m: dict, scoring: dict | None = None, store=None, only: set | None = None, splits: dict | None = None,
+          recs: dict | None = None) -> dict:
     """results.json for the public page: meet, team scores and every event's results so far.
     only = the events whose results may go out (scored ones); the rest show their heats as if not swum yet.
     splits = results.splits(db): each finisher's splits go out as "sp" [[distance, cumulative], ...]."""
@@ -100,6 +101,9 @@ def build(m: dict, scoring: dict | None = None, store=None, only: set | None = N
                         "seed": seed, "drop": round(r["seed_v"] - r["time_v"], 2) if ok else None,   # + = faster than seed
                         "heat": r.get("heat") or 0,
                         "st": state_row(store, k, r)})
+            nr = ((recs or {}).get(v["ptr"]) or {}).get("broken", {}).get(r.get("key"))
+            if nr:
+                out[-1]["rec"] = nr
             sp = split_points(splits.get(r.get("key"), []), r["time_v"], v.get("dist") or 0) \
                 if splits and r["time_v"] and not r["result"].startswith(("DQ", "NS")) else []
             if sp:
@@ -118,6 +122,8 @@ def build(m: dict, scoring: dict | None = None, store=None, only: set | None = N
                     classes.append(c)
             lines = [x for x in (store.event_line(k, c) for c in classes) if x]
         ev = {"no": v["no"], "label": v["label"], "rows": out, "sig": sig, "state": lines}
+        if (recs or {}).get(v["ptr"], {}).get("lines"):
+            ev["recs"] = recs[v["ptr"]]["lines"]
         if not out:
             # not swum yet: who's in each heat and lane (seeded entries only)
             heats = {}

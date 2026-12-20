@@ -31,39 +31,6 @@
   <p class="lead">An <b>unofficial reference</b>: a clip of the pool camera (the raw feed, no overlay) for every heat,
     to check a lane where the pad, button and watches disagree. It never changes a time.</p>
 
-  <div class="card">
-    <div class="row"><b>Recording</b> <span id="st" class="pill off">…</span><span class="muted" id="sub"></span></div>
-    <div class="row" style="margin-top:10px">
-      <label><input type="checkbox" id="en"> Record every heat</label>
-      <span class="muted">Keep clips</span> <input type="number" id="kd" min="1" max="365"> <span class="muted">days, at most</span>
-      <input type="number" id="kg" min="1" max="2000"> <span class="muted">GB</span>
-    </div>
-    <div class="muted" style="margin-top:8px">Camera: <span id="cam">–</span></div>
-    <div class="muted" style="margin-top:4px" id="err"></div>
-  </div>
-
-  <div class="card">
-    <div class="row"><b>Lanes</b><span id="gpic" title="Which lane lines you're marking: pick a live/camera picture for the camera's, or a heat cut from the stream recording for OBS's zoomed-in picture" style="color:#fff;border-radius:10px;padding:1px 9px;font-size:12px;background:#2a7a4f">Camera (raw feed)</span><span class="muted" id="gsaved"></span><span style="flex:1"></span>
-      <select id="src" title="The lane ropes are out between meets - use a recorded heat, or a picture you saved during a meet. A heat cut from the stream recording marks OBS's stream picture lanes instead of the camera's."><option value="">Live camera</option></select>
-      <button id="snap">Refresh still</button><button id="upl" title="Use a picture taken from this camera during a meet (a screenshot of the camera in OBS works if it isn't cropped)">Use a picture…</button><input type="file" id="file" accept="image/*" style="display:none"><button id="undo">Undo point</button><button id="clr">Start over</button><button id="save">Save</button></div>
-    <div class="row" style="margin-top:6px"><button id="bMark" title="Mark the lane-time scoreboard in the picture, to see when each lane's time showed up on it">Mark scoreboard</button>
-      <span class="muted" id="bInfo"></span>
-      <span id="bCtl" class="hidden"><span class="muted">top row is lane</span> <select id="bTop"></select> <span class="muted">bottom row is lane</span> <select id="bBot"></select>
-      <button id="bSave">Save scoreboard</button><button id="bCancel">Cancel</button> <button id="bClear" title="Stop using the scoreboard">Remove</button></span></div>
-    <div class="row" style="margin-top:6px"><button id="sMark" title="Mark the starter's strobe, so each heat's start is taken from its flash">Mark strobe</button>
-      <span class="muted" id="sInfo"></span>
-      <span id="sCtl" class="hidden"><button id="sSave">Save strobe</button><button id="sCancel">Cancel</button> <button id="sClear" title="Stop using the strobe">Remove</button></span></div>
-    <p class="steps muted" style="margin:8px 0">Click the <b id="s1">finish wall</b> then the <b id="s2">turn wall</b>: on each, click where the 9 lane lines meet the wall —
-      the lane-1 pool edge first, then each lane rope in order, then the lane-8 edge. Use the
-      <a href="#" id="zoomTip">mouse wheel</a> to zoom in for the far lanes. <span id="cnt"></span></p>
-    <p class="muted hidden" id="bHelp" style="margin:4px 0 8px;background:#fff7d6;padding:6px 10px;border-radius:6px">Scoreboard: click the <b>top-left corner of the top row's time</b>, then the
-      <b>bottom-right corner of the bottom row's time</b> (just the time digits, not the lane numbers). Zoom in with the mouse wheel. Then say which lanes the top and bottom rows are -
-      rows cut off by the edge of the picture don't count.</p>
-    <p class="muted hidden" id="sHelp" style="margin:4px 0 8px;background:#fff7d6;padding:6px 10px;border-radius:6px">Strobe: click two corners of a small box around the starter's strobe light
-      (where it flashes). Keep the box tight so people walking past don't set it off. Best done on a recording paused on the flash.</p>
-    <div class="wrap"><canvas id="cv" width="1920" height="1080"></canvas></div>
-  </div>
-
   <div class="card" id="chk">
     <div class="row"><b>Check the detection</b><span class="muted" id="ckSub"></span><span style="flex:1"></span>
       <select id="ckClip"><option value="">Pick a heat…</option></select>
@@ -93,8 +60,40 @@
     </div>
   </div>
   <div class="card">
+    <div class="row"><b>Recording</b> <span id="st" class="pill off">…</span><span class="muted" id="sub"></span></div>
+    <div class="row" style="margin-top:10px">
+      <label><input type="checkbox" id="en"> Record every heat</label>
+      <span class="muted">Keep clips</span> <input type="number" id="kd" min="1" max="365"> <span class="muted">days, at most</span>
+      <input type="number" id="kg" min="1" max="2000"> <span class="muted">GB</span>
+    </div>
+    <div class="muted" style="margin-top:8px">Camera: <span id="cam">–</span></div>
+    <div class="muted" style="margin-top:4px" id="err"></div>
+  </div>
+
+  <div class="card">
     <b>Recent clips</b>
     <table style="margin-top:8px"><thead><tr><th>Heat</th><th>Recorded</th><th>Length</th><th>Size</th><th></th></tr></thead><tbody id="clips"></tbody></table>
+  </div>
+  <div class="card">
+    <div class="row"><b>Lanes</b><span id="gpic" title="Which lane lines you're marking: pick a live/camera picture for the camera's, or a heat cut from the stream recording for OBS's zoomed-in picture" style="color:#fff;border-radius:10px;padding:1px 9px;font-size:12px;background:#2a7a4f">Camera (raw feed)</span><span class="muted" id="gsaved"></span><span style="flex:1"></span>
+      <select id="src" title="The lane ropes are out between meets - use a recorded heat, or a picture you saved during a meet. A heat cut from the stream recording marks OBS's stream picture lanes instead of the camera's."><option value="">Live camera</option></select>
+      <button id="snap">Refresh still</button><button id="upl" title="Use a picture taken from this camera during a meet (a screenshot of the camera in OBS works if it isn't cropped)">Use a picture…</button><input type="file" id="file" accept="image/*" style="display:none"><button id="undo">Undo point</button><button id="clr">Start over</button><button id="save">Save</button></div>
+    <div class="row" style="margin-top:6px"><button id="bMark" title="Mark the lane-time scoreboard in the picture, to see when each lane's time showed up on it">Mark scoreboard</button>
+      <span class="muted" id="bInfo"></span>
+      <span id="bCtl" class="hidden"><span class="muted">top row is lane</span> <select id="bTop"></select> <span class="muted">bottom row is lane</span> <select id="bBot"></select>
+      <button id="bSave">Save scoreboard</button><button id="bCancel">Cancel</button> <button id="bClear" title="Stop using the scoreboard">Remove</button></span></div>
+    <div class="row" style="margin-top:6px"><button id="sMark" title="Mark the starter's strobe, so each heat's start is taken from its flash">Mark strobe</button>
+      <span class="muted" id="sInfo"></span>
+      <span id="sCtl" class="hidden"><button id="sSave">Save strobe</button><button id="sCancel">Cancel</button> <button id="sClear" title="Stop using the strobe">Remove</button></span></div>
+    <p class="steps muted" style="margin:8px 0">Click the <b id="s1">finish wall</b> then the <b id="s2">turn wall</b>: on each, click where the 9 lane lines meet the wall —
+      the lane-1 pool edge first, then each lane rope in order, then the lane-8 edge. Use the
+      <a href="#" id="zoomTip">mouse wheel</a> to zoom in for the far lanes. <span id="cnt"></span></p>
+    <p class="muted hidden" id="bHelp" style="margin:4px 0 8px;background:#fff7d6;padding:6px 10px;border-radius:6px">Scoreboard: click the <b>top-left corner of the top row's time</b>, then the
+      <b>bottom-right corner of the bottom row's time</b> (just the time digits, not the lane numbers). Zoom in with the mouse wheel. Then say which lanes the top and bottom rows are -
+      rows cut off by the edge of the picture don't count.</p>
+    <p class="muted hidden" id="sHelp" style="margin:4px 0 8px;background:#fff7d6;padding:6px 10px;border-radius:6px">Strobe: click two corners of a small box around the starter's strobe light
+      (where it flashes). Keep the box tight so people walking past don't set it off. Best done on a recording paused on the flash.</p>
+    <div class="wrap"><canvas id="cv" width="1920" height="1080"></canvas></div>
   </div>
 </div>
 <script>

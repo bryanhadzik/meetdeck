@@ -72,6 +72,10 @@ def install(app, socketio, flask_socketio, hello):
     socketio.emit = emit
     flask_socketio.emit = ctx_emit
     _hello.update(hello, pid=os.getpid())
+
+
+def connect(app):
+    """Join the core - once the app is ready (settings loaded, reader running): the screens' connects come in then."""
     threading.Thread(target=_link_worker, args=(app,), daemon=True, name="core-link").start()
 
 

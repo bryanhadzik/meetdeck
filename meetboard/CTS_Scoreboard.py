@@ -6013,6 +6013,7 @@ def main():
         wiim_player.ann_volume = float(settings.get('wiim_ann_volume', 0.7) or 0)
         wiim_player.configure(_music_output_wiim(), settings.get('wiim_host', ''))
         if core_link.ON:               # the core is the front door; this app listens on this PC only
+            core_link.connect(app)
             socketio.run(app, host='127.0.0.1', port=int(os.environ.get('MEETBOARD_BACKEND_PORT', '5002')), allow_unsafe_werkzeug=True)
         else:
             socketio.run(app, host=os.environ.get("MEETBOARD_HOST", "0.0.0.0"), port=port, allow_unsafe_werkzeug=True)

@@ -43,3 +43,6 @@
 21:10:26 {"done":34,"running":true,"todo":35}
 21:10:56 {"done":34,"running":true,"todo":35}
 21:11:26 {"done":35,"running":false,"todo":35}
+V=2026.12.19.25
+{"ok":true,"version":"2026.12.19.25"}
+ pool running 2026.12.19.25

@@ -2748,11 +2748,7 @@ async function checkUpdate(force) {
 async function installUpdate() {
   if (!confirm(`Install MeetDeck ${UPD.latest.version}? MeetDeck restarts (about 10 seconds); your meets aren't touched.`)) return;
   $("#updMsg").textContent = "Downloading…"; $("#updBanner").innerHTML = "<b>Updating MeetDeck…</b> this page reloads when it's back.";
-  try { await api("/api/update/install", {method: "POST"}); }
-  catch (e) {
-    if (!/race started/.test(e.message) || !confirm(e.message + "\n\nInstall anyway?")) { $("#updMsg").textContent = e.message; $("#updBanner").textContent = e.message; return; }
-    try { await api("/api/update/install?force=1", {method: "POST"}); } catch (e2) { $("#updMsg").textContent = e2.message; $("#updBanner").textContent = e2.message; return; }
-  }
+  try { await api("/api/update/install", {method: "POST"}); } catch (e) { $("#updMsg").textContent = e.message; $("#updBanner").textContent = e.message; return; }
   await new Promise(r => setTimeout(r, 4000));
   for (let i = 0; i < 60; i++) {
     try { const v = await (await fetch("/api/version", {cache: "no-store"})).json(); if (v.version === UPD.latest.version) { location.reload(); return; } } catch (e) {}

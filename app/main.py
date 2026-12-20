@@ -749,7 +749,7 @@ def put_settings(body: dict):
         st["drive_url"] = u
     _write_settings(st)
     if mb_turned is not None and mbmanager.available():      # Experimental > Meet-board: start or stop this PC's meet-board
-        threading.Thread(target=mbmanager.start if mb_turned else mbmanager.stop, daemon=True).start()
+        threading.Thread(target=mbmanager.start if mb_turned else mbmanager.stop_all, daemon=True).start()
     return get_settings()
 
 
@@ -5675,29 +5675,8 @@ def update_check(fresh: int = 0):
     return updater.check(bool(fresh))
 
 
-def _last_race_ago():
-    """Seconds since the meet board last saw a race start (None: no meet board, or it doesn't say)."""
-    url = (_settings().get("meetboard_url") or "").rstrip("/")
-    if not url:
-        return None
-    try:
-        import urllib.request
-        with urllib.request.urlopen(url + "/api/stream/log", timeout=3) as r:
-            races = json.loads(r.read()).get("races") or []
-        return time.time() - max(float(x.get("t") or 0) for x in races) if races else None
-    except Exception:
-        return None
-
-
 @app.post("/api/update/install")
 def update_install(force: int = 0):
-    # an update restarts MeetDeck and the meet board, which drops the stream overlay and the scoreboards mid-race:
-    # not while a session is going (a race in the last 15 minutes) unless the operator says so
-    ago = _last_race_ago()
-    if not force and ago is not None and ago < 15 * 60:
-        raise HTTPException(409, f"A race started {max(1, int(ago // 60))} minute(s) ago. Updating restarts the meet board, "
-                                 "so the stream overlay and the scoreboards drop out mid-race. Wait until the session is "
-                                 "over (15 minutes with no race), or install anyway.")
     try:
         return updater.install()
     except RuntimeError as e:
@@ -5883,7 +5862,7 @@ def remote_set(body: dict):
     if on and winfw.lets_in(Path(sys.executable), fresh=True) is not True:
         asked = winfw.allow(Path(sys.executable))
     if mbmanager.available() and mbmanager.running():
-        threading.Thread(target=lambda: (mbmanager.stop(), mbmanager.autostart(SETTINGS)), daemon=True).start()
+        threading.Thread(target=lambda: (mbmanager.stop_all(), mbmanager.autostart(SETTINGS)), daemon=True).start()
     threading.Thread(target=updater.restart, args=(3.0,), daemon=True).start()
     return {"ok": True, "on": on, "firewall_asked": asked}
 
@@ -6817,7 +6796,8 @@ def _tunnel_stop():
 updater.BEFORE_EXIT.append(_tunnel_stop)
 # meet-board runs from app\meetboard: its Python holds files there open, so the update can't swap the app folder
 # while it runs - stop it first (MeetDeck starts it again when it comes back up, if it's turned on)
-updater.BEFORE_EXIT.append(mbmanager.stop)
+updater.BEFORE_FULL_EXIT.append(mbmanager.stop_all)
+updater.ON_PATCHED.append(mbmanager.after_update)
 
 
 @app.on_event("startup")

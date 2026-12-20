@@ -146,6 +146,37 @@ socketio = flask_socketio.SocketIO(app)
 # Changes on every start: pages that reconnect to a different boot (restart,
 # update) reload themselves, so TVs pick up new code with nobody touching them.
 BOOT_ID = '%x' % int(time.time() * 1000)
+# Templates are read fresh when they change on disk, so an update that only changes pages (HTML, JS, CSS) needs no
+# restart: MeetDeck copies the files in and calls /api/pages_updated, and the screens reload between races.
+app.jinja_env.auto_reload = True
+app.config['TEMPLATES_AUTO_RELOAD'] = True
+
+
+def _pages_id():
+    """A fingerprint of this meet-board's page files (templates and static): screens reload when it changes."""
+    import hashlib
+    h = hashlib.sha1()
+    base = os.path.dirname(os.path.abspath(__file__))
+    for sub in ('templates', 'static'):
+        for root, dirs, files in os.walk(os.path.join(base, sub)):
+            dirs.sort()
+            for f in sorted(files):
+                p = os.path.join(root, f)
+                try:
+                    st = os.stat(p)
+                    h.update(('%s|%d|%d' % (os.path.relpath(p, base), st.st_size, int(st.st_mtime))).encode())
+                except OSError:
+                    pass
+    return h.hexdigest()[:12]
+
+
+PAGES = {'id': _pages_id()}
+
+# Behind the console core (core.py, MEETBOARD_CORE=1): the screens and the console's serial port belong to the core,
+# and this app talks to them through it - so this app can restart without the screens dropping out.
+import core_link
+if core_link.ON:
+    core_link.install(app, socketio, flask_socketio, {'version': __version__, 'boot': BOOT_ID})
 
 # Remember the live race fields (clock, lane times/places) so a page that
 # connects mid-race or during results - a TV rebooting, OBS reloading its
@@ -690,7 +721,13 @@ def main_thread_worker():
             try:
                 if not port:
                     raise serial.SerialException('no serial port selected')
-                with serial.Serial(port, timeout=0, **serial_params(fmt)) as f:
+                if core_link.ON:                 # the core has the port: read its copy of the bytes
+                    if not core_link.tell_serial(port, fmt):
+                        raise serial.SerialException('the console core is not answering')
+                    opener = lambda: serial.serial_for_url(core_link.RAW_URL, timeout=0)
+                else:
+                    opener = lambda: serial.Serial(port, timeout=0, **serial_params(fmt))
+                with opener() as f:
                     print("Reading CTS data from %s (%s)" % (port, fmt))
                     serial_mon.opened(port, dict(serial_params(fmt), format=fmt))
                     rf = cts_signal.Reframer(cts_signal.is_inverted(fmt))
@@ -1358,7 +1395,7 @@ def ws_scoreboard():
     if _live_race:
         flask_socketio.emit('update_scoreboard', dict(_live_race))   # just this client
     flask_socketio.emit('board_race', _race_book_payload())        # held results survive a refresh
-    flask_socketio.emit('server_info', {'version': __version__, 'boot': BOOT_ID})
+    flask_socketio.emit('server_info', {'version': __version__, 'boot': BOOT_ID, 'pages': PAGES['id']})
     if screens_black:
         flask_socketio.emit('blackout', screens_black.status())
     flask_socketio.emit('warmup_slide', _warmup_slide())
@@ -4912,6 +4949,17 @@ def route_api_serial_reset():
     return flask.jsonify({'ok': True})
 
 
+@app.route('/api/pages_updated', methods=['POST'])
+def route_pages_updated():
+    """MeetDeck put new page files in place (an update with no code change): tell the screens, which reload
+    between races. This PC only."""
+    if flask.request.remote_addr not in ('127.0.0.1', '::1'):
+        return flask.jsonify({'error': 'this PC only'}), 403
+    PAGES['id'] = _pages_id()
+    socketio.emit('server_info', {'version': __version__, 'boot': BOOT_ID, 'pages': PAGES['id']}, namespace='/scoreboard')
+    return flask.jsonify({'ok': True, 'pages': PAGES['id']})
+
+
 @app.route('/api/health')
 def route_health():
     return flask.jsonify({
@@ -5955,15 +6003,19 @@ def main():
             main_thread = socketio.start_background_task(target=main_thread_worker)
         socketio.start_background_task(target=scb_watch_worker)
         seed_builtin_logos()
-        # phones need https for their mic (/listen); 0 in settings turns it off
-        https_server.start(app, int(settings.get('https_port', 5443) or 0), app_paths.data_path('https'))
+        # phones need https for their mic (/listen); 0 in settings turns it off (behind the core, the core serves it)
+        if not core_link.ON:
+            https_server.start(app, int(settings.get('https_port', 5443) or 0), app_paths.data_path('https'))
         obs.start()   # connects in the background; retries every 5 s until OBS is up
         socketio.start_background_task(target=stream_mute_worker)
         socketio.start_background_task(target=blackout_worker)
         TVW.start()
         wiim_player.ann_volume = float(settings.get('wiim_ann_volume', 0.7) or 0)
         wiim_player.configure(_music_output_wiim(), settings.get('wiim_host', ''))
-        socketio.run(app, host=os.environ.get("MEETBOARD_HOST", "0.0.0.0"), port=port, allow_unsafe_werkzeug=True)
+        if core_link.ON:               # the core is the front door; this app listens on this PC only
+            socketio.run(app, host='127.0.0.1', port=int(os.environ.get('MEETBOARD_BACKEND_PORT', '5002')), allow_unsafe_werkzeug=True)
+        else:
+            socketio.run(app, host=os.environ.get("MEETBOARD_HOST", "0.0.0.0"), port=port, allow_unsafe_werkzeug=True)
     except:
         traceback.print_exc()
     finally:

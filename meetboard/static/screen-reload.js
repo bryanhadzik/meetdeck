@@ -4,21 +4,35 @@
      and reload themselves, so they always run the current page code.
    Only reloads once the server answers, so a TV never lands on an error page. */
 window.mbAutoReload = function (socket) {
-  var boot = null, pending = false;
-  function safeReload() {
-    if (pending) return; pending = true;
+  // Reload when this page's files changed (d.pages), not on every server restart: the page keeps running and gets its
+  // state again on reconnect. Not in the middle of a race - it waits until the race is over (at most 10 minutes).
+  var pages = null, boot = null, pending = false, racing = false, waitSince = 0;
+  function go() {
     (function tryIt() {
       fetch('/api/health', {cache: 'no-store'})
         .then(function (r) { if (r.ok) location.reload(); else throw 0; })
         .catch(function () { setTimeout(tryIt, 5000); });
     })();
   }
-  socket.on('server_info', function (d) {
-    if (!d || !d.boot) return;
-    if (boot && d.boot !== boot) safeReload();
-    boot = d.boot;
+  function safeReload(now) {
+    if (pending && !now) return; pending = true;
+    if (!waitSince) waitSince = Date.now();
+    if (now || !racing || Date.now() - waitSince > 600000) go();
+    else setTimeout(go, 600000);                             // a race that never ends on the console
+  }
+  socket.on('update_scoreboard', function (u) {
+    if (!u || !u.race_state) return;
+    racing = u.race_state === 'Running';
+    if (pending && !racing) go();
   });
-  socket.on('reload', safeReload);
+  socket.on('server_info', function (d) {
+    if (!d) return;
+    var changed = d.pages ? (pages && d.pages !== pages) : (boot && d.boot && d.boot !== boot);
+    if (changed) safeReload();
+    if (d.pages) pages = d.pages;
+    if (d.boot) boot = d.boot;
+  });
+  socket.on('reload', function () { safeReload(true); });   // Settings > Refresh all screens: right away
 };
 
 /* Go black: a full-screen black cover on the TV pages (meet board, scoreboard)

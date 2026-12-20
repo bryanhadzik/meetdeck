@@ -23,7 +23,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent           # the MeetDeck folder (app\.. )
 APP = Path(__file__).resolve().parent
 RUN = APP / "meetboard" / "run.py"
+RUN_CORE = APP / "meetboard" / "run_core.py"   # the console core: owns the serial port and the screens (port 5000)
 PORT = 5000
+BACKEND_PORT = 5002                            # the meet board itself, behind the core
+LINK_PORT = 5004
 LOCAL_URL = f"http://127.0.0.1:{PORT}"
 _NOWIN = 0x08000000                                       # CREATE_NO_WINDOW
 _lock = threading.Lock()
@@ -92,10 +95,29 @@ def data_dir() -> Path:
     return _data() / "meet-board"
 
 
-def running() -> bool:
+def _listening(port) -> bool:
     with socket.socket() as s:
         s.settimeout(1)
-        return s.connect_ex(("127.0.0.1", PORT)) == 0
+        return s.connect_ex(("127.0.0.1", port)) == 0
+
+
+def running() -> bool:
+    return _listening(PORT)
+
+
+def core_running() -> bool:
+    return _listening(LINK_PORT)
+
+
+def _python():
+    srv = ROOT / "python" / "MeetDeck Server.exe"
+    return srv if srv.exists() else ROOT / "python" / "pythonw.exe"
+
+
+def _launch(script, env, data):
+    subprocess.Popen([str(_python()), "-X", "utf8", str(script)], cwd=str(data), env=env,
+                     creationflags=_NOWIN | 0x00000200, stdin=subprocess.DEVNULL,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True)
 
 
 def _ps(cmd: str) -> str:
@@ -144,6 +166,8 @@ def start():
         STATE["error"] = ""
         try:
             _retire_old()
+            if RUN_CORE.exists():
+                return _start_with_core()
             if running():
                 if _stamp() == _version():
                     return
@@ -183,11 +207,86 @@ def start():
             STATE["busy"] = ""
 
 
-def _version() -> str:
+def _env(data):
     try:
-        return (APP / "VERSION").read_text().strip()
-    except OSError:
-        return ""
+        st = json.loads((_data() / "settings.json").read_text())
+    except (OSError, ValueError):
+        st = {}
+    import winfw          # this PC only, unless Setup > Other devices is on (then the TVs can connect)
+    return dict(os.environ, MEETBOARD_DATA=str(data), MEETBOARD_HOST=winfw.host(st))
+
+
+def _start_with_core():
+    """The console core first (it stays up across updates), then the meet board behind it - restarted only when
+    its code changed."""
+    data = data_dir()
+    data.mkdir(parents=True, exist_ok=True)
+    if not core_running():
+        if running():                         # a meet board from before the core holds port 5000: stop it
+            stop()
+            for _ in range(40):
+                if not running():
+                    break
+                time.sleep(0.25)
+        STATE["busy"] = "starting the console core"
+        _launch(RUN_CORE, _env(data), data)
+        for _ in range(60):
+            if core_running() and running():
+                break
+            time.sleep(0.5)
+        else:                                 # no core: run the meet board the old way (it takes port 5000 itself)
+            print("meet-board: the console core didn't start - see meet-board-core.log; running without it")
+            _ps("Get-CimInstance Win32_Process -Filter \"Name='pythonw.exe' OR Name='python.exe' OR Name='MeetDeck Server.exe'\" | "
+                "Where-Object { $_.CommandLine -like '*meetboard*run_core.py*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }")
+            _launch(RUN, _env(data), data)
+            return
+    if _listening(BACKEND_PORT) and _stamp() == _version():
+        return
+    if _listening(BACKEND_PORT):
+        stop()                                # its code changed: restart just the meet board
+        for _ in range(40):
+            if not _listening(BACKEND_PORT):
+                break
+            time.sleep(0.25)
+    STATE["busy"] = "starting meet-board"
+    _launch(RUN, dict(_env(data), MEETBOARD_CORE="1", MEETBOARD_BACKEND_PORT=str(BACKEND_PORT)), data)
+    for _ in range(120):
+        if _listening(BACKEND_PORT):
+            try:
+                (data / "started_by.txt").write_text(_version())
+            except OSError:
+                pass
+            return
+        time.sleep(0.5)
+    STATE["error"] = "it didn't answer - see meet-board.log in " + str(data)
+
+
+def _version() -> str:
+    """Which meet-board code this is: a fingerprint of its Python files (not MeetDeck's version, so an update that
+    doesn't change the meet board's code doesn't restart it)."""
+    import hashlib
+    h = hashlib.sha1()
+    for p in sorted((APP / "meetboard").glob("*.py")):
+        try:
+            h.update(p.name.encode() + b"|" + p.read_bytes())
+        except OSError:
+            pass
+    return "code-" + h.hexdigest()[:12]
+
+
+def after_update(kinds):
+    """An update was copied in (updater.ON_PATCHED): restart the meet board if its code changed, else tell its screens
+    about new page files (they reload between races)."""
+    if not (available() and running()):
+        return
+    if "meetboard" in kinds and "meetdeck" not in kinds:     # (a MeetDeck restart starts it again by itself)
+        threading.Thread(target=start, daemon=True).start()
+    elif "mbpage" in kinds:
+        try:
+            import urllib.request
+            urllib.request.urlopen(urllib.request.Request(LOCAL_URL + "/api/pages_updated", data=b"", method="POST"), timeout=5)
+        except Exception as x:
+            print("meet-board pages_updated:", x)
 
 
 def _stamp() -> str:
@@ -198,8 +297,17 @@ def _stamp() -> str:
         return ""
 
 
+def stop_all():
+    """Stop meet-board and its console core (Quit, or an update that swaps the whole program folder)."""
+    stop()
+    if not available():
+        return
+    _ps("Get-CimInstance Win32_Process -Filter \"Name='pythonw.exe' OR Name='python.exe' OR Name='MeetDeck Server.exe'\" | "
+        "Where-Object { $_.CommandLine -like '*meetboard*run_core.py*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }")
+
+
 def stop():
-    """Stop meet-board on this PC (Quit MeetDeck, or Meet-board turned off)."""
+    """Stop meet-board on this PC (Meet-board turned off, or its code changed). Its console core keeps running."""
     if not available():
         return
     _ps("Get-CimInstance Win32_Process -Filter \"Name='pythonw.exe' OR Name='python.exe' OR Name='MeetDeck Server.exe'\" | "

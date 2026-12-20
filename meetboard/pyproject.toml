@@ -58,6 +58,9 @@ only-include = ["run.py",
     "obs_client.py",
     "serial_monitor.py",
     "team_logos.py",
+    "core.py",
+    "core_link.py",
+    "run_core.py",
 ]
 
 [dependency-groups]

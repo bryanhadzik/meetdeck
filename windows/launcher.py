@@ -276,7 +276,7 @@ def allow_lan():
         (DATA / "settings.json").write_text(json.dumps(st, indent=1))
         if winfw.lets_in(Path(sys.executable)) is not True:
             log(f"firewall allow asked ({winfw.allow(Path(sys.executable))})")
-        mbmanager.stop()
+        mbmanager.stop_all()
         updater.restart(2.0)
     except Exception:
         log("firewall allow: " + traceback.format_exc())
@@ -315,7 +315,7 @@ def tray(stop):
                                 ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", str(tools)],
                                 creationflags=0x08000000))] if st.get("debug_tools") and tools.exists() else []),
                             pystray.MenuItem("Quit MeetDeck" + (" and meet board" if mb else ""),
-                                             lambda icon: (icon.stop(), mbmanager.stop() if mb else None, stop())))
+                                             lambda icon: (icon.stop(), mbmanager.stop_all() if mb else None, stop())))
         pystray.Icon("MeetDeck", img, "MeetDeck", menu).run()
     except Exception:
         log("tray: " + traceback.format_exc())

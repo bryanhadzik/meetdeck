@@ -67,7 +67,8 @@
   <div class="card" id="chk">
     <div class="row"><b>Check the detection</b><span class="muted" id="ckSub"></span><span style="flex:1"></span>
       <select id="ckClip"><option value="">Pick a heat…</option></select>
-      <button id="ckRun">Find touches</button></div>
+      <button id="ckRun">Find touches</button>
+      <button id="ckDay" title="Find the touches in every heat recorded today that hasn't been checked yet, one at a time. This also happens by itself about 90 s after the meet's last heat.">Find touches in all of today's heats</button></div>
     <p class="muted" style="margin:8px 0">Pick a heat, then click a lane's touch time to jump there in the video. The shaded boxes are where it
       watches for the touch; a lane's box flashes when the video reaches that lane's touch. When the guess is off, step to the
       first frame the hand is on the wall and click that lane's <b>Set touch</b> - your marks are kept and used to tune the detection. Step frame by frame (1/30 s) to see the hand on the wall - or use the keys: ← → one frame, Shift+← → one second, space to play/pause. If the clip starts after the race did, step to the first frame the scoreboard in the picture changes to a new second (1.0 if the clip has it), click <b>Board time here</b> and enter what it reads. Zoom in on the wall with the mouse wheel, drag to move around, double-click to zoom back out.</p>
@@ -523,6 +524,19 @@ document.addEventListener("keydown", e => {
 $("#ckSpd").onchange = () => { ckV.playbackRate = +$("#ckSpd").value; };
 $("#ckZones").onchange = ckDraw;
 $("#ckClip").onchange = () => { ck.lane = null; ckLoad(); };
+async function dayPoll() {
+  let j; try { j = await api("/api/video/detect-day"); } catch (e) { return; }
+  const b = $("#ckDay");
+  b.disabled = j.running;
+  b.textContent = j.running ? `Finding touches… ${j.done} of ${j.todo} heats` : "Find touches in all of today's heats";
+  if (j.running) setTimeout(dayPoll, 3000); else if (dayPoll.was) api("/api/video").then(x => { S = x; show(); });
+  dayPoll.was = j.running;
+}
+$("#ckDay").onclick = async () => {
+  try { const j = await api("/api/video/detect-day", {}); if (!j.todo) return alert("Every heat recorded today has been checked already."); } catch (e) { return alert(e.message); }
+  dayPoll();
+};
+dayPoll();
 $("#ckRun").onclick = async () => {
   const f = $("#ckClip").value; if (!f) return;
   try { await api("/api/video/detect", {file: f}); } catch (e) { return alert(e.message); }

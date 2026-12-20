@@ -2404,19 +2404,23 @@ def _break_set(on, final=False):
         _warmup_broadcast()
 
 
+def _meet_last_heat(e, h):
+    """True for the last heat of the meet's last event - or a race on an event number past the meet's last event
+    (the console was advanced to the next event instead of the next heat, as with the last relay heat at the South
+    Region Invite: 22/2 ran as 23/1). Event 99 is the console's test race."""
+    order = meet_board.heat_order(event_info)
+    if not order:
+        return False
+    last_e = int(order[-1][0])
+    return (e, h) == tuple(order[-1]) or last_e < e < 99
+
+
 def _final_race_over(e, h):
     """After the last heat of the meet's last event: final results scrolling on the meet boards."""
     b = _break_cfg()
     if not b.get('final_auto', True) or BREAK['on'] or BREAK['fired_for'] == ('final', e, h):
         return False
-    order = meet_board.heat_order(event_info)
-    if not order:
-        return False
-    last_e = int(order[-1][0])
-    # the last heat of the meet - or a race on an event number past the meet's last event (the console was
-    # advanced to the next event instead of the next heat, as with the last relay heat at the South Region
-    # Invite: 22/2 ran as 23/1). Event 99 is the console's test race.
-    if (e, h) != tuple(order[-1]) and not (last_e < e < 99):
+    if not _meet_last_heat(e, h):
         return False
     BREAK['fired_for'] = ('final', e, h)
 
@@ -3126,6 +3130,10 @@ def _race_over(event, heat):
         VIDEO.race_over(event, heat)
     except Exception as e:
         print('video:', e)
+    try:
+        _video_after_meet(event, heat)
+    except Exception as e:
+        print('video after meet:', e)
     _ann_race_over(event, heat)
     try:
         _break_race_over(event, heat)
@@ -5420,6 +5428,65 @@ def route_video_detect():
     except Exception as e:
         return flask.jsonify({'error': str(e)}), 400
     return flask.jsonify({'ok': True})
+
+
+VIDEO_AFTER_MEET_S = 90         # wait after the meet's last heat: its clip is cut and the console's times are in
+_VIDEO_DAY = {'fired': None, 'running': False, 'done': 0, 'todo': 0}
+
+
+def _video_after_meet(event, heat):
+    """After the meet's last heat, find the touches in every heat recorded today that hasn't been checked yet."""
+    if not VIDEO.enabled:
+        return
+    try:
+        e, h = int(event), int(heat)
+    except (TypeError, ValueError):
+        return
+    day = time.strftime('%Y%m%d')
+    if _VIDEO_DAY['fired'] == day or not _meet_last_heat(e, h):
+        return
+    _VIDEO_DAY['fired'] = day
+    print('Video: meet over (event %d heat %d) - finding the touches in today\'s heats in %d s' % (e, h, VIDEO_AFTER_MEET_S))
+    t = threading.Timer(VIDEO_AFTER_MEET_S, _video_detect_day, args=(day,))
+    t.daemon = True
+    t.start()
+
+
+def _video_detect_day(day=None):
+    """Find the touches, one heat at a time, in every clip recorded on `day` (YYYYMMDD, default today) that has no
+    detection yet. Starts set by hand are kept. Returns how many heats were run."""
+    day = day or time.strftime('%Y%m%d')
+    if _VIDEO_DAY['running']:
+        return 0
+    todo = [c for c in list(VIDEO.index) if c.get('ok') and not c.get('detect') and not c.get('imported')
+            and not VIDEO._stub(c) and time.strftime('%Y%m%d', time.localtime(c.get('rec_start') or 0)) == day]
+    _VIDEO_DAY.update(running=True, done=0, todo=len(todo))
+    try:
+        for c in todo:
+            try:
+                VIDEO.run_detect(c['file'], None if c.get('refs') else _video_refs(c['event'], c['heat'], c))
+            except Exception as x:
+                print('video: E%s H%s not checked: %s' % (c.get('event'), c.get('heat'), x))
+                _VIDEO_DAY['done'] += 1
+                continue
+            for _ in range(900):
+                if c['file'] not in VIDEO._detecting:
+                    break
+                time.sleep(1)
+            _VIDEO_DAY['done'] += 1
+        print('Video: found the touches in %d heats from %s' % (len(todo), day))
+    finally:
+        _VIDEO_DAY['running'] = False
+    return len(todo)
+
+
+@app.route('/api/video/detect-day', methods=['GET', 'POST'])
+def route_video_detect_day():
+    """POST: find the touches in today's unchecked heats now (in the background). GET: progress."""
+    if flask.request.method == 'POST' and not _VIDEO_DAY['running']:
+        threading.Thread(target=_video_detect_day, daemon=True).start()
+        time.sleep(0.2)
+    return flask.jsonify({k: _VIDEO_DAY[k] for k in ('running', 'done', 'todo')})
 
 
 @app.route('/api/video/start', methods=['POST'])

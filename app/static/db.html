@@ -1590,6 +1590,16 @@ document.addEventListener("mouseover", async ev => {
   if (!WHY[k]) WHY[k] = fetch(`${API}/stale-why/${p}`).then(r => r.ok ? r.json() : null).then(j => j && j.text).catch(() => null);
   const t = await WHY[k]; if (t) document.querySelectorAll(`[data-stalewhy="${p}"]`).forEach(x => x.title = t);
 });
+// right-click a red Rescore: undo the changes made since the event was scored
+document.addEventListener("contextmenu", async ev => {
+  const el = ev.target.closest && ev.target.closest("[data-stalewhy]"); if (!el) return;
+  const p = +el.dataset.stalewhy, v = M.events.find(x => x.ptr === p);
+  if (!v || eventState(v).status !== "stale") return;
+  ev.preventDefault();
+  let why = ""; try { const j = await (await fetch(`${API}/stale-why/${p}`)).json(); why = j.text || ""; } catch (x) {}
+  if (!confirm(`Undo the changes to #${v.no} ${v.label} since it was scored?\n\n${why}\n\nIts times, DQs and scratches go back to how they were when it was scored, and it shows Scored again.`)) return;
+  try { S = await api(`${API}/unchange/${p}`, J({})); toast(S.log[0]?.msg || "Put back"); show(); } catch (e) { alert(e.message); }
+});
 function heatState(ents) {
   const n = ents.length, r = ents.filter(resolved).length;
   return {n, r, cls: !n ? "none" : r === n ? "done" : r ? "part" : "none"};
@@ -2083,7 +2093,7 @@ function scoreBtn(v) {
   const st = eventState(v), name = (S.scoring_methods[S.scoring_default] || {}).name || "";
   const un = `<button class="ghost small" data-unscore="${v.ptr}" title="Take this event's points back off the team scores (score it again later)">Unscore</button> `;
   if (st.status === "scored") return `<button class="ghost small" data-score="${v.ptr}" title="Scored. Score again (e.g. after a correction)">Rescore</button> ` + un;
-  if (st.status === "stale") return `<button class="small" data-score="${v.ptr}" style="background:var(--err);color:#fff" data-stalewhy="${v.ptr}" title="Times, DQs or scratches changed since this race was scored">Rescore event</button> ` + un;
+  if (st.status === "stale") return `<button class="small" data-score="${v.ptr}" style="background:var(--err);color:#fff" data-stalewhy="${v.ptr}" title="Times, DQs or scratches changed since this race was scored (right-click to undo those changes)">Rescore event</button> ` + un;
   if (st.status === "timed") return `<button class="small" data-score="${v.ptr}" title="${esc(name)}">Score event</button> `;
   const why = scoreMissing(v);
   return `<span title="${esc(why)}" style="cursor:help;display:inline-block"><button class="ghost small" disabled style="pointer-events:none">Score event</button></span> `;

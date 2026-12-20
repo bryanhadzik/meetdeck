@@ -403,7 +403,7 @@ document.addEventListener("click", e => {
     const s0 = (((ck.info || {}).detect || {}).start_in_clip);
     if (s0 == null) return;
     pend = 0; ckStopAt = null; ckFreeze = null; ck.lane = "S";
-    if (sj.dataset.play) { ckV.currentTime = Math.max(0, s0 - 1.5); ckV.playbackRate = +$("#ckSpd").value; ckStopAt = s0; ckFreeze = s0 + FD / 2; ckV.play(); }   // play up to the start and hold that frame (is the strobe lit?)
+    if (sj.dataset.play) { ckV.pause(); ckV.currentTime = s0 + FD / 2; }   // straight to the start frame and hold it (is the strobe lit?)
     else { ckV.pause(); ckV.currentTime = Math.max(0, s0); }
     ckShow(); $("#chk").scrollIntoView({behavior: "smooth", block: "start"});
     return;

@@ -3829,11 +3829,11 @@ def db_stale_why(mid: str, ptr: int):
     else:       # scored before MeetDeck kept the scored rows: name the logged changes since its last scoring
         logf = _dbdir(d) / "log.jsonl"
         log = [json.loads(x) for x in logf.read_text().splitlines() if x.strip()] if logf.exists() else []
-        tag = f"#{v['no']} "
+        tag = f"#{v['no']} {v['label']}"
         last = max((i for i, l in enumerate(log) if l.get("kind") == "score" and l["msg"].startswith("Scored")
                     and v["no"] in [int(x) for x in re.findall(r"#(\d+)", l["msg"])]), default=-1)
         for l in log[last + 1:]:
-            if l.get("kind") in ("change", "scan") and tag in l["msg"] + " ":
+            if l.get("kind") in ("change", "scan") and tag in l["msg"]:
                 lines.append(f'{l["when"][11:16]}  {l["msg"]}')
         head = (f"Changed since it was scored ({log[last]['when'][5:16]}):" if last >= 0 else "Changes logged:")
     if not lines:

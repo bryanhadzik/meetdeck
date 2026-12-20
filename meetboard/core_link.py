@@ -6,7 +6,6 @@
   @socketio.on handlers as before, with flask.request.sid / remote_addr / Referer set as if the screen were here.
 - The console's bytes come from the core too (socket://127.0.0.1:5003) - see CTS_Scoreboard.main_thread_worker.
 """
-# (meet-board-only update check)
 import contextvars
 import json
 import os

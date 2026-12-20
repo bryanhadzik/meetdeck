@@ -707,7 +707,7 @@ def qr_sign_pdf(m, url: str, stream: bool = True, licensee="") -> bytes:
             align="c", w=W - 60)
     # the code: big enough to scan from a few steps away
     size = 330.0
-    w = qr.QrCodeWidget(url, barLevel="M")
+    w = qr.QrCodeWidget(url + ("&" if "?" in url else "?") + "ref=sign", barLevel="M")   # ref=sign: visit stats tell the printed sign's scans apart
     b = w.getBounds()
     bw, bh = b[2] - b[0], b[3] - b[1]
     dr = Drawing(size, size, transform=[size / bw, 0, 0, size / bh, 0, 0])

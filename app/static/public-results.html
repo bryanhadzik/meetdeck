@@ -209,6 +209,9 @@ function stats() {
   GC = document.createElement("script");
   GC.async = true; GC.src = "https://gc.zgo.at/count.js";
   GC.dataset.goatcounter = `https://${code}.goatcounter.com/count`;     // counts this visit when it loads
+  // where the visit came from: ?ref=tv (meet board QR), ?ref=sign (printed sign), ?ref=email - GoatCounter files it under
+  // Referrers; the page counts as "/" either way
+  GC.dataset.goatcounterSettings = JSON.stringify({path: location.pathname || "/"});
   document.head.appendChild(GC);
 }
 function track(path, title) {

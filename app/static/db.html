@@ -1582,6 +1582,14 @@ setTimeout(renderScans, 1500);
 function evEntries(ptr) { return M.entries.filter(e => e.event === ptr); }
 // an entry is "resolved" once it has a time, a DQ or a no-show
 const resolved = e => !!(e.time || ["Q", "F", "D", "R"].includes((e.stat || "").trim()));
+// hovering a Rescore button or pill shows what changed in the event since it was scored
+const WHY = {};
+document.addEventListener("mouseover", async ev => {
+  const el = ev.target.closest && ev.target.closest("[data-stalewhy]"); if (!el) return;
+  const p = el.dataset.stalewhy, k = p + "|" + ((S.event_sigs || {})[p] || "");
+  if (!WHY[k]) WHY[k] = fetch(`${API}/stale-why/${p}`).then(r => r.ok ? r.json() : null).then(j => j && j.text).catch(() => null);
+  const t = await WHY[k]; if (t) document.querySelectorAll(`[data-stalewhy="${p}"]`).forEach(x => x.title = t);
+});
 function heatState(ents) {
   const n = ents.length, r = ents.filter(resolved).length;
   return {n, r, cls: !n ? "none" : r === n ? "done" : r ? "part" : "none"};
@@ -1618,7 +1626,7 @@ function renderEvents0() {
     M.events.map((v, i) => {
       const st = states[i];
       const extra = [SC_EV[v.no] ? `<b style="color:var(--warn)" title="Referee sheet: DQs or finish order to check">&#128196; ${SC_EV[v.no]}</b>` : "", st.bad ? `<b style="color:var(--err)" title="A relay has a scratched swimmer">&#9888; relay</b>` : st.rwarn ? `<b style="color:var(--warn)" title="A relay has an open leg - fine until the race">&#9888; relay</b>` : "", st.dq ? `${st.dq} DQ` : "", st.ns ? `${st.ns} NS` : ""].filter(Boolean).join(" · ");
-      return `<button data-ev="${v.ptr}" class="${v.ptr === EV ? "on" : ""}" title="${esc(st.label)}${st.status === "timed" ? " - places set; points come from Meet Manager's scoring" : ""}">
+      return `<button data-ev="${v.ptr}" ${st.status === "stale" ? `data-stalewhy="${v.ptr}"` : ""} class="${v.ptr === EV ? "on" : ""}" title="${esc(st.label)}${st.status === "timed" ? " - places set; points come from Meet Manager's scoring" : ""}">
         <b>${v.no}</b> ${esc(v.label)}
         ${st.heats.length ? `<span class="hrow">${st.heats.map(x => `<i class="${x.cls}" data-goheat="${x.h}" title="Heat ${x.h}: ${x.r} of ${x.n} done - click to go to it"></i>`).join("")}</span>` : ""}
         <span class="st"><span class="pill ${st.status}">${st.label}</span>${extra ? `<span>${extra}</span>` : ""}</span></button>`;
@@ -2021,7 +2029,7 @@ function renderEvent() {
   const head = `<tr><th></th><th>${v.ind_rel === "R" ? "Relay" : "Swimmer"}</th><th>Team</th><th class="seedc" title="Entry time (the time the swimmer was entered with)">Entry</th>${MOVING ? "<th>Heat · lane</th>" : ""}<th>Pad</th><th>Button</th><th>Timer 1</th><th>Timer 2</th>${T3() ? "<th>Timer 3</th>" : ""}${hasVid() ? '<th title="Touch time read off the pool camera - a reference only, it never changes a time">Video</th>' : ""}<th>Official time</th><th>Source</th><th class="plc">Place</th><th>Status</th><th></th></tr>`;
   const unseeded = act.filter(e => !e.heat || !e.lane);
   let html = `<div class="row" style="justify-content:flex-end;margin-bottom:6px;font-size:13px"><label>Timers per lane <select id="timersSel" title="How many timers work each lane at this meet"><option value="1" ${TIMERS() === 1 ? "selected" : ""}>1 timer</option><option value="2" ${TIMERS() === 2 ? "selected" : ""}>2 timers</option></select></label></div>
-    <div class="row evhead" style="margin-bottom:4px"><h2 style="margin:0">Event ${v.no} &nbsp;${esc(v.label)}</h2><span class="pill ${eventState(v).status}">${eventState(v).label}</span><span class="muted">${act.length} entered${scr.length ? ` · ${scr.length} scratched` : ""}${v.day > 1 ? ` · day ${v.day}` : ""}</span>
+    <div class="row evhead" style="margin-bottom:4px"><h2 style="margin:0">Event ${v.no} &nbsp;${esc(v.label)}</h2><span class="pill ${eventState(v).status}" ${eventState(v).status === "stale" ? `data-stalewhy="${v.ptr}"` : ""}>${eventState(v).label}</span><span class="muted">${act.length} entered${scr.length ? ` · ${scr.length} scratched` : ""}${v.day > 1 ? ` · day ${v.day}` : ""}</span>
     <span class="grow"></span>${scoreBtn(v)}<button class="ghost small${MOVING ? " on" : ""}" id="moveBtn" title="Heats and lanes are locked so they can't be changed by accident">${MOVING ? "Done moving" : "Move swimmers"}</button><button class="ghost small" id="addEntryBtn">Add entry</button></div><div id="addEntry" class="hidden"></div>`;
   if (unseeded.length && !S.started) {
     const n = unseeded.filter(e => !e.heat).length, what = v.ind_rel === "R" ? `relay${n !== 1 ? "s" : ""}` : `swimmer${n !== 1 ? "s" : ""}`;
@@ -2075,7 +2083,7 @@ function scoreBtn(v) {
   const st = eventState(v), name = (S.scoring_methods[S.scoring_default] || {}).name || "";
   const un = `<button class="ghost small" data-unscore="${v.ptr}" title="Take this event's points back off the team scores (score it again later)">Unscore</button> `;
   if (st.status === "scored") return `<button class="ghost small" data-score="${v.ptr}" title="Scored. Score again (e.g. after a correction)">Rescore</button> ` + un;
-  if (st.status === "stale") return `<button class="small" data-score="${v.ptr}" style="background:var(--err);color:#fff" title="Times, DQs or scratches changed since this race was scored">Rescore event</button> ` + un;
+  if (st.status === "stale") return `<button class="small" data-score="${v.ptr}" style="background:var(--err);color:#fff" data-stalewhy="${v.ptr}" title="Times, DQs or scratches changed since this race was scored">Rescore event</button> ` + un;
   if (st.status === "timed") return `<button class="small" data-score="${v.ptr}" title="${esc(name)}">Score event</button> `;
   const why = scoreMissing(v);
   return `<span title="${esc(why)}" style="cursor:help;display:inline-block"><button class="ghost small" disabled style="pointer-events:none">Score event</button></span> `;
@@ -3116,7 +3124,7 @@ function wtShow() {
       <td style="background:${bg}"><input class="t" data-wk="${esc(e.key)}" data-wn="2" inputmode="numeric" placeholder="watch 2" style="width:92px;font-size:16px" value="${e.watch2 ? fmt(e.watch2) : ""}"></td>
       <td style="background:${bg};white-space:nowrap">${(e.stat || "").trim() === "R" ? `<span class="badge dq">No show</span> <button class="ghost small" data-wtns="${esc(e.key)}" data-on="0" title="Undo the no-show">Undo</button>`
         : `<b class="mono">${t ? fmt(t) : "&ndash;"}</b> <span class="muted" style="font-size:12px">${src}</span> <button class="ghost small" data-wtns="${esc(e.key)}" data-on="1" title="Nobody swam in this lane: mark it a no-show (no time)">No show</button>`}
-        ${changed && stale ? `<div><button class="small" data-score="${v.ptr}" style="background:var(--err);color:#fff">Rescore E${v.no}</button></div>` : changed ? `<div class="muted" style="font-size:11.5px">changed from the pad</div>` : ""}</td></tr>`;
+        ${changed && stale ? `<div><button class="small" data-score="${v.ptr}" data-stalewhy="${v.ptr}" style="background:var(--err);color:#fff">Rescore E${v.no}</button></div>` : changed ? `<div class="muted" style="font-size:11.5px">changed from the pad</div>` : ""}</td></tr>`;
   }).join("");
   $("#wtTable").innerHTML = `<table style="font-size:13.5px"><tr><th>Lane</th><th>Event</th><th>Heat</th><th>Swimmer / relay</th><th>Pad</th><th>Button</th><th>Why</th><th>Watch 1</th><th>Watch 2</th><th>Official</th></tr>${body}</table>`;
   $("#wtRescore").innerHTML = rescore.size ? `<button class="small" style="background:var(--err);color:#fff" data-wtrescore="${[...rescore].join(",")}">Rescore ${rescore.size} event${rescore.size > 1 ? "s" : ""}</button>` : "";

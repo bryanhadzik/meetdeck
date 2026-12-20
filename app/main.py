@@ -3766,10 +3766,81 @@ def db_score(mid: str, body: dict):
     info = _dbinfo(d)
     info["scoring_stack"] = (info.get("scoring_stack", []) + [prev])[-40:]   # for undo
     info["scoring"] = summary
+    rows = dict(info.get("score_rows") or {}) if same else {}
+    for p in scored:
+        rows[str(p)] = {"at": time.strftime("%Y-%m-%d %H:%M"), "rows": meetdb.event_rows(m_now, p)}
+    info["score_rows"] = {k: v for k, v in rows.items() if int(k) in set(summary["events"])}
     (_dbdir(d) / "info.json").write_text(json.dumps(info))
     _dblog(d, msg, "score")
     _public_auto(mid)
     return db_get(mid)
+
+
+def _who(m, e) -> str:
+    if e.get("kind") == "R":
+        t = m["teams"].get(e["team"]) or {}
+        return f'{t.get("abbr") or t.get("name") or "?"} "{e.get("ltr") or ""}" relay'
+    a = m["athletes"].get(e.get("ath")) or {}
+    return f'{a.get("first", "")} {a.get("last", "")}'.strip() or "?"
+
+
+def _row_txt(r) -> str:
+    t, stat, scr, exh, dq = r
+    if scr:
+        return "scratched"
+    bits = [meetdb.fmt_time(t) if t else "no time"]
+    if stat == "R":
+        bits = ["no-show"]
+    elif stat in ("Q", "D", "F"):
+        bits.append("DQ" + (f" {dq}" if dq else ""))
+    if exh:
+        bits.append("exhibition")
+    return ", ".join(bits)
+
+
+@app.get("/api/meets/{mid}/db/stale-why/{ptr}")
+def db_stale_why(mid: str, ptr: int):
+    """Why an event needs rescoring: what changed in it since it was scored."""
+    d = _dir(mid)
+    m = meetdb.load(_dbfile(d))
+    v = next((x for x in m["events"] if x["ptr"] == ptr), None)
+    if not v:
+        raise HTTPException(404)
+    info = _dbinfo(d)
+    snap = (info.get("score_rows") or {}).get(str(ptr))
+    lines = []
+    if snap:
+        old, new = snap["rows"], meetdb.event_rows(m, ptr)
+        ents = {e["key"]: e for e in m["entries"]}
+        for k in sorted(set(old) | set(new), key=lambda k: ((ents.get(k) or {}).get("heat") or 0, (ents.get(k) or {}).get("lane") or 0)):
+            a, b = old.get(k), new.get(k)
+            if a == b:
+                continue
+            e = ents.get(k)
+            who = _who(m, e) if e else "an entry now removed"
+            where = f' (H{e.get("heat")} L{e.get("lane")})' if e and e.get("heat") else ""
+            if a is None:
+                lines.append(f"{who}{where}: added ({_row_txt(b)})")
+            elif b is None:
+                lines.append(f"{who}: removed (was {_row_txt(a)})")
+            else:
+                lines.append(f"{who}{where}: {_row_txt(a)} -> {_row_txt(b)}")
+        head = f"Changed since it was scored at {snap['at']}:"
+    else:       # scored before MeetDeck kept the scored rows: name the logged changes since its last scoring
+        logf = _dbdir(d) / "log.jsonl"
+        log = [json.loads(x) for x in logf.read_text().splitlines() if x.strip()] if logf.exists() else []
+        tag = f"#{v['no']} "
+        last = max((i for i, l in enumerate(log) if l.get("kind") == "score" and l["msg"].startswith("Scored")
+                    and v["no"] in [int(x) for x in re.findall(r"#(\d+)", l["msg"])]), default=-1)
+        for l in log[last + 1:]:
+            if l.get("kind") in ("change", "scan") and tag in l["msg"] + " ":
+                lines.append(f'{l["when"][11:16]}  {l["msg"]}')
+        head = (f"Changed since it was scored ({log[last]['when'][5:16]}):" if last >= 0 else "Changes logged:")
+    if not lines:
+        lines = ["(nothing logged - a time or DQ was changed some other way)"]
+    if len(lines) > 25:
+        lines = lines[:25] + [f"... and {len(lines) - 25} more"]
+    return {"ptr": ptr, "text": head + "\n" + "\n".join(lines)}
 
 
 @app.post("/api/meets/{mid}/db/unscore")
@@ -5111,6 +5182,9 @@ def send_status(mid: str):
         out["events"] = {"total": len(evs), "done": sum(1 for a, b in evs.values() if a and b == a),
                          "started": sum(1 for a, b in evs.values() if b)}
         out["dqs"] = sum(1 for e in m["entries"] if (e["stat"] or "").strip() in ("Q", "F", "D"))
+        out["teams"] = [{"no": t["no"], "name": t.get("name") or t.get("abbr"), "abbr": t.get("abbr") or ""}
+                        for t in sorted(m["teams"].values(), key=lambda t: t.get("name") or "")
+                        if any(e["team"] == t["no"] and not e["scr"] for e in m["entries"])]
     return out
 
 
@@ -5293,6 +5367,14 @@ def send_zip(mid: str, group: str):
             data, name = results_mod.hy3_zip(m, _dbfile(d), lic, int(_dbinfo(d).get("result_exports", 0)) or 1)
             for n in zipfile.ZipFile(io.BytesIO(data)).namelist():
                 z.writestr(n, zipfile.ZipFile(io.BytesIO(data)).read(n))
+        if group == "teams":        # each team's own Team Manager results zip, all in one download
+            counts = _dbinfo(d).get("result_exports_team") or {}
+            for t in sorted(m["teams"].values(), key=lambda t: t.get("name") or ""):
+                if not any(e["team"] == t["no"] and not e["scr"] for e in m["entries"]):
+                    continue
+                data, name = results_mod.hy3_zip(m, _dbfile(d), lic, int(counts.get(str(t["no"]), 0)) or 1, t["no"])
+                tn = re.sub(r'[^A-Za-z0-9 ._-]', '', t.get("name") or t.get("abbr") or str(t["no"])).strip()
+                z.writestr(name if t.get("name", "") in name else f"{tn} - {name}", data)
         if group == "final":
             f = _fmr(d)
             if f:
@@ -5306,7 +5388,8 @@ def send_zip(mid: str, group: str):
                 z.writestr(f"{stem} change log.txt", "\r\n".join(f"{l['when']}  {l['msg']}" for l in lines))
             for f in (d / "docs").iterdir() if (d / "docs").exists() else []:
                 z.write(f, f"documents/{f.name}")
-    label = {"coaches": "results for coaches", "final": "final results (48-hour)", "keep": "meet records"}.get(group, group)
+    label = {"coaches": "results for coaches", "final": "final results (48-hour)", "keep": "meet records",
+             "teams": "Team Manager results by team"}.get(group, group)
     return Response(buf.getvalue(), media_type="application/zip",
                     headers={"Content-Disposition": f'attachment; filename="{stem} {label}.zip"'})
 

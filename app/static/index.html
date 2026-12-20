@@ -2602,7 +2602,13 @@ async function sendRender() {
       file("<b>Meet Manager backup</b> (File &rarr; Restore)", `<button class="ghost small" ${dis} onclick="location='${base}/db/backup'">Download</button>`) + pdf +
       file("<b>Change log</b> &mdash; every time, DQ and scratch change, with when", "", "in the zip") +
       file("<b>Timer sheets and DQ slips</b> &mdash; the paper ones", "", "File them with the Final Meet Report"),
-      `<button ${dis} onclick="location='${base}/send/keep.zip'">Download records (zip)</button><span class="grow"></span>${mark("keep", "Saved")}`);
+      `<button ${dis} onclick="location='${base}/send/keep.zip'">Download records (zip)</button><span class="grow"></span>${mark("keep", "Saved")}`) +
+    card(4, "Team Manager results for each team", "one zip per team, for each coach",
+      (S.teams || []).map(t => file(`<b>${esc(t.name)}</b>${t.abbr ? ` <span class="muted">(${esc(t.abbr)})</span>` : ""}`,
+        `<button class="ghost small" ${dis} onclick="location='${base}/db/export/hy3?team=${encodeURIComponent(t.no)}'">Download</button>`)).join("")
+        || `<div class="muted" style="font-size:13px">No teams yet.</div>`,
+      `<button ${dis} onclick="location='${base}/send/teams.zip'" title="One zip holding every team's own Team Manager results zip (.hy3 + .cl2), named by team">Download every team (one zip)</button>
+       <span class="muted" style="font-size:12.5px">${(S.teams || []).length} team${(S.teams || []).length === 1 ? "" : "s"} &middot; each coach imports their own zip into Team Manager / SwimTopia</span>`);
 }
 document.addEventListener("click", async ev => {
   const d = ev.target.dataset || {};

@@ -982,6 +982,12 @@ def default_scoring(m, kind: str = "dual") -> str:
     return "dual3" if n <= 2 else "doubledual" if n == 3 else "champ"
 
 
+def event_rows(m, ptr) -> dict:
+    """What scoring looked at for one event, per entry - kept so a later change can be named (why Rescore)."""
+    return {e["key"]: [round(e["time"] or 0, 2), (e["stat"] or "").strip(), bool(e["scr"]), bool(e["exh"]), e["dq"] or ""]
+            for e in m["entries"] if e["event"] == ptr}
+
+
 def event_sig(m, ptr) -> str:
     import hashlib
     rows = sorted((e["key"], round(e["time"] or 0, 2), (e["stat"] or "").strip(), e["scr"], e["exh"], e["dq"])

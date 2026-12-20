@@ -26,3 +26,6 @@ timing/tap-capture.json
 app/google_client.json
 windows/.pool-auto
 app/meetdeck_app.json
+
+# copies of pool meet backups (swimmer data) - never in the repo
+pool-backups/

@@ -55,6 +55,13 @@ socketio = flask_socketio.SocketIO(app, async_mode="threading", max_http_buffer_
 
 STATE = {"port": "", "format": "", "open": False, "error": "", "bytes": 0, "since": 0.0,
          "backend": False, "backend_since": 0.0, "pages": 0}
+EVENTS = []                                     # the last link and serial happenings, for /_core/status
+
+
+def note(msg):
+    print("core: " + msg)
+    EVENTS.append(time.strftime("%H:%M:%S ") + msg)
+    del EVENTS[:-30]
 
 
 # ---------------------------------------------------------------- serial port -> raw clients (+ our own decode)
@@ -113,7 +120,7 @@ def serial_worker():
                     dec.feed(chunk)
                 continue
             with serial.Serial(port, timeout=0, **_serial_params(fmt)) as f:
-                print("core: reading the console on %s (%s)" % (port, fmt))
+                note("reading the console on %s (%s)" % (port, fmt))
                 STATE.update(open=True, error="", since=time.time())
                 last_err = None
                 while port == WANT["port"] and fmt == WANT["format"]:
@@ -127,7 +134,7 @@ def serial_worker():
         except Exception as e:
             STATE.update(open=False, error=str(e))
             if str(e) != last_err:
-                print("core: serial port %s unavailable (%s); retrying" % (port, e))
+                note("serial port %s unavailable (%s); retrying" % (port, e))
                 last_err = str(e)
             for _ in range(20):                 # 5 s, or sooner when the meet board asks for another port
                 if (port, fmt) != (WANT["port"], WANT["format"]):
@@ -281,41 +288,46 @@ def link_server():
     s.bind(("127.0.0.1", LINK_PORT))
     s.listen(2)
     while True:
-        c, _ = s.accept()
+        c, peer = s.accept()
         c.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-        old, _link["sock"] = _link["sock"], c
-        if old:
-            try:
-                old.close()
-            except OSError:
-                pass
-        threading.Thread(target=_link_reader, args=(c,), daemon=True).start()
+        threading.Thread(target=_link_reader, args=(c,), daemon=True).start()   # it counts once it says hello
 
 
 def _link_reader(c):
-    buf = b""
+    n = 0
     try:
         f = c.makefile("rb")
         for line in f:
+            n += 1
             try:
                 msg = json.loads(line)
             except ValueError:
                 continue
             if msg.get("t") == "hello":
+                old, _link["sock"] = _link["sock"], c           # the newest meet board wins
+                if old is not None and old is not c:
+                    try:
+                        old.close()
+                    except OSError:
+                        pass
                 STATE.update(backend=True, backend_since=time.time())
-                print("core: the meet board is up (%s)" % msg.get("version", "?"))
+                note("the meet board is up (%s, pid %s)" % (msg.get("version", "?"), msg.get("pid", "?")))
                 dec.take()                            # it sends the live race itself from here on
                 for sid, cl in list(CLIENTS.items()):  # everyone is "connecting" to the new meet board
                     _to_backend({"t": "client", "kind": "connect", "sid": sid, "ns": cl["ns"], "env": cl["env"]})
                 continue
             _from_backend(msg)
-    except OSError:
-        pass
+    except Exception as e:
+        note("link read error: %r" % e)
     finally:
+        try:
+            c.close()
+        except OSError:
+            pass
         if _link["sock"] is c:
             _link["sock"] = None
             STATE.update(backend=False, backend_since=time.time())
-            print("core: the meet board went away - keeping the screens going")
+            note("the meet board went away (%d lines from it) - keeping the screens going" % n)
 
 
 def _env():
@@ -366,7 +378,7 @@ HOP = {"connection", "keep-alive", "proxy-authenticate", "proxy-authorization", 
 
 @app.route("/_core/status")
 def core_status():
-    return flask.jsonify({**STATE, "boot": BOOT, "raw_clients": len(_raw_clients)})
+    return flask.jsonify({**STATE, "boot": BOOT, "raw_clients": len(_raw_clients), "events": EVENTS[-30:]})
 
 
 @app.route("/_core/serial", methods=["POST"])
@@ -375,6 +387,8 @@ def core_serial():
     if flask.request.remote_addr not in ("127.0.0.1", "::1"):
         return flask.jsonify({"error": "this PC only"}), 403
     d = flask.request.get_json(silent=True) or {}
+    if (d.get("port"), d.get("format")) != (WANT["port"], WANT["format"]):
+        note("the meet board asks for %s (%s)" % (d.get("port"), d.get("format")))
     WANT.update(port=str(d.get("port") or ""), format=str(d.get("format") or "9600-8N1"))
     return flask.jsonify({"ok": True, **STATE})
 

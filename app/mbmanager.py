@@ -106,7 +106,13 @@ def running() -> bool:
 
 
 def core_running() -> bool:
-    return _listening(LINK_PORT)
+    """The console core answers (asked over HTTP: a bare connection to its link port would look like a meet board)."""
+    import urllib.request
+    try:
+        with urllib.request.urlopen(LOCAL_URL + "/_core/status", timeout=3) as r:
+            return r.status == 200
+    except Exception:
+        return False
 
 
 def _python():

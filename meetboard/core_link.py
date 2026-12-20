@@ -72,7 +72,7 @@ def install(app, socketio, flask_socketio, hello):
     socketio.on = on
     socketio.emit = emit
     flask_socketio.emit = ctx_emit
-    _hello.update(hello)
+    _hello.update(hello, pid=os.getpid())
     threading.Thread(target=_link_worker, args=(app,), daemon=True, name="core-link").start()
 
 
@@ -145,8 +145,9 @@ def _link_worker(app):
                     continue
                 if msg.get("t") == "client":
                     _queue_for(app, msg.get("sid")).put(msg)
-        except OSError:
-            pass
+        except Exception as x:              # whatever happens, try again in a second
+            if not isinstance(x, OSError):
+                traceback.print_exc()
         _sock["s"] = None
         time.sleep(1.0)
 

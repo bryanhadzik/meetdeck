@@ -80,3 +80,38 @@ def test_build_with_splits():
     r1, r2 = d["events"][0]["rows"]
     assert r1["sp"] == [[50, 30.0], [100, 61.0]] and "sp" not in r2
     assert "sp" not in pr.build(m, {"events": [1]})["events"][0]["rows"][0]          # no splits passed: same as before
+
+
+def test_md_publish_sends_only_changed(monkeypatch):
+    sent = []
+    monkeypatch.setattr(pr, "_md", lambda path, body=None, **k: sent.append(body) or {"ok": True})
+    pr._MD_SENT.clear()
+    d = pr.build(meet(), {"events": [1]})
+    adoc = dict(d, archive=True)
+    out = pr.md_publish(d, "pratt", "k", archive=("2026-11-05-test", adoc))
+    assert out["sent"] == 4 and set(sent[-1]["files"]) == {"index.html", "results.json", "m/2026-11-05-test/index.html", "m/2026-11-05-test/results.json"}
+    assert sent[-1]["archive"]["slug"] == "2026-11-05-test"
+    # rebuilt with nothing new (only the build time differs): nothing goes out, no request at all
+    d2 = dict(d, updated="2030-01-01T00:00:00+00:00")
+    n = len(sent)
+    assert pr.md_publish(d2, "pratt", "k", archive=("2026-11-05-test", dict(d2, archive=True)))["sent"] == 0 and len(sent) == n
+    # a result changes: the two results.json files go, the page and the kept-meet list don't
+    d3 = dict(d, scored=99)
+    assert pr.md_publish(d3, "pratt", "k", archive=("2026-11-05-test", dict(d3, archive=True)))["sent"] == 2
+    assert set(sent[-1]["files"]) == {"results.json", "m/2026-11-05-test/results.json"} and sent[-1]["archive"]
+    # a test meet (no kept copy): only the top results.json
+    d4 = dict(d, scored=100)
+    assert pr.md_publish(d4, "pratt", "k")["sent"] == 1 and set(sent[-1]["files"]) == {"results.json"} and "archive" not in sent[-1]
+    # a failed send isn't remembered: the next publish tries again
+    monkeypatch.setattr(pr, "_md", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("down")))
+    d5 = dict(d, scored=101)
+    try:
+        pr.md_publish(d5, "pratt", "k")
+    except RuntimeError:
+        pass
+    monkeypatch.setattr(pr, "_md", lambda path, body=None, **k: sent.append(body) or {"ok": True})
+    assert pr.md_publish(d5, "pratt", "k")["sent"] == 1
+    # after MD_FULL_EVERY everything goes again (heals anything the site lost); full=True does it now
+    assert pr.md_publish(d5, "pratt", "k", full=True)["sent"] == 2
+    pr._MD_SENT["pratt"]["at"] -= pr.MD_FULL_EVERY + 1
+    assert pr.md_publish(d5, "pratt", "k")["sent"] == 2

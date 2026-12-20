@@ -4058,7 +4058,7 @@ def _public_doc(mid: str, stream: bool = True) -> dict:
     return doc
 
 
-def _public_job(mid: str, top: bool = True):
+def _public_job(mid: str, top: bool = True, full: bool = False):
     st = _settings()
     if not _pub_ready(st):
         raise RuntimeError("Turn on phone results in Setup > Phone results first")
@@ -4077,7 +4077,7 @@ def _public_job(mid: str, top: bool = True):
     if not top and not arch:
         raise RuntimeError("A test meet doesn't get a kept copy")
     if _pub_md(st):
-        out = public_results.md_publish(doc, st["md_site"], st["md_key"], archive=arch, top=top)
+        out = public_results.md_publish(doc, st["md_site"], st["md_key"], archive=arch, top=top, full=full)
     else:
         out = public_results.publish(doc, _pub_repo(st), st["public_token"], _pub_domain(st), archive=arch, top=top)
     if not top:
@@ -4091,7 +4091,8 @@ def _public_job(mid: str, top: bool = True):
         meta["pub_slug"], meta["archive_url"] = arch[0], out.get("archive_url")
     meta["pub_sig"] = _doc_sig(doc, PUB_VOLATILE)
     _save(_dir(mid), meta)
-    _dblog(_dir(mid), f"Published phone results ({sum(1 for e in doc['events'] if e['rows'])} events) to {out['url']}", "export")
+    sent = f", {out['sent']} changed file{'s' if out['sent'] != 1 else ''} sent" if "sent" in out else ""
+    _dblog(_dir(mid), f"Published phone results ({sum(1 for e in doc['events'] if e['rows'])} events{sent}) to {out['url']}", "export")
     return out
 
 

@@ -321,17 +321,49 @@ def md_claim(name: str, school: str = "", version: str = "") -> dict:
     return _md("claim", {"name": name, "school": school, "version": version})
 
 
-def md_publish(doc: dict, site: str, key: str, archive: tuple | None = None, top: bool = True) -> dict:
+# What meetdeck.org holds for each site, as this run of MeetDeck sent it: {site: {"at": time, "files": {path: hash}}}.
+# A publish sends only the files whose content changed, so a meet day stays far under Cloudflare's daily KV
+# write allowance. In memory only: after a restart, and every MD_FULL_EVERY seconds, everything goes out again.
+_MD_SENT: dict = {}
+MD_FULL_EVERY = 2 * 3600
+
+
+def _md_hash(path: str, text: str) -> str:
+    """A file's content, for 'has it changed?'. results.json leaves out its build time ("updated"), which differs
+    on every build even when the results don't."""
+    if path.endswith("results.json"):
+        try:
+            d = json.loads(text)
+            d.pop("updated", None)
+            text = json.dumps(d, sort_keys=True, separators=(",", ":"))
+        except ValueError:
+            pass
+    return hashlib.sha1(text.encode("utf-8")).hexdigest()
+
+
+def md_publish(doc: dict, site: str, key: str, archive: tuple | None = None, top: bool = True, full: bool = False) -> dict:
     fl = {k: v for k, v in files(doc).items() if k in ("index.html", "results.json")}
-    body = {"files": fl if top else {}}
+    allf = dict(fl) if top else {}
+    meta = None
     if archive:
         slug, adoc = archive
-        body["files"][f"m/{slug}/index.html"] = fl["index.html"]
-        body["files"][f"m/{slug}/results.json"] = json.dumps(adoc, separators=(",", ":"))
+        allf[f"m/{slug}/index.html"] = fl["index.html"]
+        allf[f"m/{slug}/results.json"] = json.dumps(adoc, separators=(",", ":"))
         m_ = adoc.get("meet") or {}
-        body["archive"] = {"slug": slug, "id": m_.get("id", ""), "name": m_.get("name", ""), "date": m_.get("date", ""), "iso": slug[:10]}
-    _md("publish", body, key=key, site=site, timeout=120)
-    out = {"url": md_url(site), "commit": "", "updated": doc["updated"]}
+        meta = {"slug": slug, "id": m_.get("id", ""), "name": m_.get("name", ""), "date": m_.get("date", ""), "iso": slug[:10]}
+    hashes = {p: _md_hash(p, v) for p, v in allf.items()}
+    held = _MD_SENT.get(site)
+    if full or not held or time.time() - held["at"] > MD_FULL_EVERY:
+        held = {"at": time.time(), "files": {}}
+    send = {p: v for p, v in allf.items() if held["files"].get(p) != hashes[p]}
+    out = {"url": md_url(site), "commit": "", "updated": doc["updated"], "sent": len(send)}
+    if send:
+        body = {"files": send}
+        if meta and any(p.startswith("m/") for p in send):     # the kept meets' list changes only with the copy
+            body["archive"] = meta
+        _md("publish", body, key=key, site=site, timeout=120)
+        held["files"].update({p: hashes[p] for p in send})
+    _MD_SENT[site] = held
     if archive:
         out["archive_url"] = out["url"] + f"m/{archive[0]}/"
     return out

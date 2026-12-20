@@ -2,7 +2,7 @@ import io
 import os
 import json
 from urllib.parse import quote
-import re
+import re  # (meetdeck-only update check)
 import secrets
 import time
 import zipfile

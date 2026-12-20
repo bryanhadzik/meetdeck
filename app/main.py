@@ -5675,8 +5675,29 @@ def update_check(fresh: int = 0):
     return updater.check(bool(fresh))
 
 
+def _last_race_ago():
+    """Seconds since the meet board last saw a race start (None: no meet board, or it doesn't say)."""
+    url = (_settings().get("meetboard_url") or "").rstrip("/")
+    if not url:
+        return None
+    try:
+        import urllib.request
+        with urllib.request.urlopen(url + "/api/stream/log", timeout=3) as r:
+            races = json.loads(r.read()).get("races") or []
+        return time.time() - max(float(x.get("t") or 0) for x in races) if races else None
+    except Exception:
+        return None
+
+
 @app.post("/api/update/install")
-def update_install():
+def update_install(force: int = 0):
+    # an update restarts MeetDeck and the meet board, which drops the stream overlay and the scoreboards mid-race:
+    # not while a session is going (a race in the last 15 minutes) unless the operator says so
+    ago = _last_race_ago()
+    if not force and ago is not None and ago < 15 * 60:
+        raise HTTPException(409, f"A race started {max(1, int(ago // 60))} minute(s) ago. Updating restarts the meet board, "
+                                 "so the stream overlay and the scoreboards drop out mid-race. Wait until the session is "
+                                 "over (15 minutes with no race), or install anyway.")
     try:
         return updater.install()
     except RuntimeError as e:

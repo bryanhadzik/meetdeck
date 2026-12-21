@@ -207,7 +207,15 @@ a{color:var(--accent)}a:visited{color:var(--accent)}mark{background:#ffe066;colo
       <div class="muted" id="setupSum" style="font-size:13.5px"></div>
       <div class="row setupFoot" style="margin-top:12px"><button class="ghost small" id="bkNow" title="Save everything for this meet (setup, entry files, meet database, results and change history) in one backup file, and copy it to Google Drive">Back up this meet now</button>
         <span class="muted" id="bkMsg" style="font-size:13px;flex:1"></span>
+        <button class="ghost small" id="rmOld" title="Pick old or test meets to take off the list - each one is backed up first">Remove old meets…</button>
         <button class="ghost small" id="delMeet" title="A backup is saved first, so a deleted meet can be restored from Setup &rarr; Meet backups">Delete this meet</button></div>
+      <div id="rmBox" class="hidden" style="margin-top:12px;border:1px solid var(--line);border-radius:8px;padding:10px 12px">
+        <div class="row" style="gap:10px;align-items:center"><b>Remove old meets</b>
+          <span class="muted" style="font-size:12.5px">Each one is backed up first - bring it back any time from Setup &rarr; Meet backups.</span>
+          <span class="grow"></span><a href="#" id="rmTests">Check the test meets</a><a href="#" id="rmPast">Check meets before this one</a><a href="#" id="rmNone">Uncheck all</a></div>
+        <div id="rmList" style="margin-top:8px;max-height:340px;overflow:auto"></div>
+        <div class="row" style="margin-top:8px;gap:10px"><button id="rmGo" disabled>Remove checked meets</button><button class="ghost" id="rmClose">Close</button>
+          <span class="muted" id="rmMsg" style="font-size:13px"></span></div></div>
     </section>
 
     <section>
@@ -2229,6 +2237,45 @@ $("#openFileIn").onchange = async e => {
     $("#openFileMsg").textContent = "";
     await goOpened(r.id);                          // straight to Run the meet
   } catch (x) { $("#openFileMsg").textContent = x.message; }
+};
+// ---- remove old meets (each backed up first) ----
+let RM = [];
+async function rmRender() {
+  RM = (await api("/api/meets")).sort((a, b) => String(a.season).localeCompare(String(b.season)) || String(a.date || "").localeCompare(String(b.date || "")) || String(a.name).localeCompare(String(b.name)));
+  let season = null;
+  $("#rmList").innerHTML = RM.map(m => {
+    const head = m.season !== season ? `<div class="muted" style="font-size:12px;font-weight:700;margin:8px 0 2px">${esc(m.season)} season</div>` : ""; season = m.season;
+    return head + `<label class="row" style="gap:8px;padding:3px 0;font-size:13.5px;${M && m.id === M.id ? "font-weight:700" : ""}"><input type="checkbox" data-rm="${m.id}">
+      <span style="min-width:90px" class="muted">${esc(m.date || "no date")}</span><span>${esc(m.name)}</span>${m.test ? ` <span class="badge no" style="font-size:11px">test</span>` : ""}${M && m.id === M.id ? ` <span class="muted" style="font-size:12px">(open now)</span>` : ""}</label>`;
+  }).join("");
+  rmCount();
+}
+function rmCount() {
+  const n = document.querySelectorAll("#rmList [data-rm]:checked").length;
+  $("#rmGo").disabled = !n; $("#rmGo").textContent = n ? `Remove ${n} meet${n === 1 ? "" : "s"}` : "Remove checked meets";
+}
+$("#rmOld").onclick = async () => { $("#rmBox").classList.toggle("hidden"); $("#rmMsg").textContent = ""; if (!$("#rmBox").classList.contains("hidden")) await rmRender(); };
+$("#rmClose").onclick = () => $("#rmBox").classList.add("hidden");
+$("#rmList").addEventListener("change", rmCount);
+const rmCheck = test => { document.querySelectorAll("#rmList [data-rm]").forEach(b => { const m = RM.find(x => x.id === b.dataset.rm); b.checked = !!(m && test(m)); }); rmCount(); };
+$("#rmTests").onclick = e => { e.preventDefault(); rmCheck(m => m.test); };
+$("#rmPast").onclick = e => { e.preventDefault(); const cut = (M && M.date) || new Date().toISOString().slice(0, 10); rmCheck(m => m.date && m.date < cut && (!M || m.id !== M.id)); };
+$("#rmNone").onclick = e => { e.preventDefault(); rmCheck(() => false); };
+$("#rmGo").onclick = async () => {
+  const ids = [...document.querySelectorAll("#rmList [data-rm]:checked")].map(b => b.dataset.rm);
+  const names = ids.map(id => (RM.find(m => m.id === id) || {}).name || id);
+  if (!ids.length || !confirm(`Remove ${ids.length} meet${ids.length === 1 ? "" : "s"}?\n\n${names.join("\n")}\n\nEach one is backed up first - you can bring it back from Setup → Meet backups.`)) return;
+  $("#rmGo").disabled = true;
+  let done = 0, failed = [];
+  for (const id of ids) {
+    $("#rmMsg").textContent = `Backing up and removing ${done + 1} of ${ids.length}…`;
+    try { await api(`/api/meets/${id}`, {method: "DELETE"}); done++; } catch (e) { failed.push(`${(RM.find(m => m.id === id) || {}).name}: ${e.message}`); }
+  }
+  $("#rmMsg").textContent = `Removed ${done} meet${done === 1 ? "" : "s"}.` + (failed.length ? " Not removed: " + failed.join("; ") : "");
+  const keep = M && !ids.includes(M.id) ? M.id : undefined;
+  if (!keep) store("meet");
+  await loadMeets(keep);
+  if (!$("#rmBox").classList.contains("hidden")) await rmRender();
 };
 $("#delMeet").onclick = async () => {
   if (!confirm(`Delete "${M.name}"?\n\nA backup is saved first - you can bring it back from Setup → Meet backups.`)) return;

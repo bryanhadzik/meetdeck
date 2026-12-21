@@ -572,7 +572,7 @@ def list_meets():
             m = _meta(d)
             out.append({"id": d.name, "name": m["name"], "date": m.get("date", ""), "host": m.get("host", "THS"),
                         "season": _meet_season(m),
-                        "created": m.get("created", 0),
+                        "created": m.get("created", 0), "test": _is_test(m),
                         "files": len(_hy3s(d))})
     return sorted(out, key=lambda m: m["created"], reverse=True)
 

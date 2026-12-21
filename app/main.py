@@ -3484,18 +3484,36 @@ def db_video(mid: str, body: dict):
     return {"ok": True, "lanes": len(cur)}
 
 
+def _meet_days(m: dict, meta: dict) -> list:
+    """The meet's dates (YYYY-MM-DD) from its start to its end, at most 7 days."""
+    import datetime as _dt
+    mm = m.get("meet") or {}
+    first = str(mm.get("start") or meta.get("date") or "")[:10]
+    try:
+        a = _dt.date.fromisoformat(first)
+    except ValueError:
+        return [first] if first else []
+    try:
+        b = _dt.date.fromisoformat(str(mm.get("end") or "")[:10])
+    except ValueError:
+        b = a
+    n = max(0, min((b - a).days, 6))
+    return [(a + _dt.timedelta(days=i)).isoformat() for i in range(n + 1)]
+
+
 @app.post("/api/meets/{mid}/db/video/sync")
 def db_video_sync(mid: str):
-    """Pull the video times from meet-board for this meet's date: each lane's detected touch, or the touch marked
+    """Pull the video times from meet-board for every day of this meet: each lane's detected touch, or the touch marked
     by hand on meet-board's video page (Set touch here) - the hand mark wins. A reference only, like any video time."""
     d = _dir(mid)
     url = _settings().get("meetboard_url")
     if not url or not _dbfile(d).exists():
         return {"changed": 0}
     m = meetdb.load(_dbfile(d))
-    date = (m.get("meet") or {}).get("start") or _meta(d).get("date") or ""
+    clips = []
     try:
-        clips = meetboard.video_times(url, str(date)[:10])
+        for date in _meet_days(m, _meta(d)):          # every day of the meet, not just the first
+            clips += meetboard.video_times(url, date)
     except (OSError, RuntimeError) as e:
         return {"changed": 0, "error": str(getattr(e, "reason", e))}
     evno = {v["ptr"]: v["no"] for v in m["events"]}

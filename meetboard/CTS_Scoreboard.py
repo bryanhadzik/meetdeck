@@ -5371,6 +5371,8 @@ def route_video_api():
         d = flask.request.get_json(silent=True) or {}
         if 'enabled' in d:
             settings['video_record'] = bool(d['enabled'])
+        if 'live_detect' in d:
+            settings['video_live_detect'] = bool(d['live_detect'])
         for k, lo, hi in (('keep_days', 1, 365), ('keep_gb', 1, 2000)):
             if k in d:
                 try:
@@ -5507,7 +5509,8 @@ def _video_detect_day(day=None):
     day = day or time.strftime('%Y%m%d')
     if _VIDEO_DAY['running']:
         return 0
-    todo = [c for c in list(VIDEO.index) if c.get('ok') and not c.get('detect') and not c.get('imported')
+    todo = [c for c in list(VIDEO.index) if c.get('ok') and not c.get('imported')
+            and (not c.get('detect') or (c['detect'] or {}).get('quick_failed'))
             and not VIDEO._stub(c) and time.strftime('%Y%m%d', time.localtime(c.get('rec_start') or 0)) == day]
     _VIDEO_DAY.update(running=True, done=0, todo=len(todo))
     try:

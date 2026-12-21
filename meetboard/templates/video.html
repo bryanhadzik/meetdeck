@@ -63,6 +63,7 @@
     <div class="row"><b>Recording</b> <span id="st" class="pill off">…</span><span class="muted" id="sub"></span></div>
     <div class="row" style="margin-top:10px">
       <label><input type="checkbox" id="en"> Record every heat</label>
+      <label title="As soon as each heat's clip is saved, find the touches (only the start and a few seconds around each lane's touch, at low priority so the stream isn't slowed). Heats it can't do quickly get the full check after the meet's last heat."><input type="checkbox" id="ld"> Find touches right after each heat</label>
       <span class="muted">Keep clips</span> <input type="number" id="kd" min="1" max="365"> <span class="muted">days, at most</span>
       <input type="number" id="kg" min="1" max="2000"> <span class="muted">GB</span>
     </div>
@@ -247,6 +248,7 @@ function fillSrc() {
 }
 $("#snap").onclick = snap;
 $("#en").onchange = () => api("/api/video", {enabled: $("#en").checked}).then(j => { S = j; show(); });
+$("#ld").onchange = () => api("/api/video", {live_detect: $("#ld").checked}).then(j => { S = j; show(); });
 $("#kd").onchange = () => api("/api/video", {keep_days: +$("#kd").value}).then(j => { S = j; show(); });
 $("#kg").onchange = () => api("/api/video", {keep_gb: +$("#kg").value}).then(j => { S = j; show(); });
 const tm = t => t ? new Date(t * 1000).toLocaleTimeString([], {hour: "numeric", minute: "2-digit", second: "2-digit"}) : "";
@@ -268,7 +270,7 @@ function show() {
   st.title = S.installing ? "Downloading the recorder (ffmpeg, about a 170 MB download) - one time only" : "";
   if (S.ffmpeg && S.camera && !img) snap();
   $("#sub").textContent = `${S.clips} clip${S.clips === 1 ? "" : "s"} · ${S.gb} GB`;
-  $("#en").checked = S.enabled; $("#kd").value = S.keep_days; $("#kg").value = S.keep_gb;
+  $("#ld").checked = S.live_detect !== false; $("#en").checked = S.enabled; $("#kd").value = S.keep_days; $("#kg").value = S.keep_gb;
   $("#cam").textContent = S.camera ? `${S.camera} (${S.camera_from})` : "not found - connect OBS (Stream page), or its camera source isn't an RTSP address";
   $("#err").textContent = S.error || ""; fillSrc(); ckFill();
   if (!bm.on) bShow();

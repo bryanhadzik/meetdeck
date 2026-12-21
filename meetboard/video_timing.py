@@ -50,6 +50,9 @@ class VideoTiming:
         self.ring_dir = os.path.join(self.dir, 'ring')
         self._ring = None           # the rolling recorder: {'proc', 'url', 'prefix', 't0', 'started'}
         self.refs_fn = None         # clip -> {lane: {times, name}}: the heat's console times, kept with the clip
+        self._live_q = []           # heats waiting for the quick check right after the race
+        self._live_ev = threading.Event()
+        threading.Thread(target=self._live_worker, daemon=True).start()
         os.makedirs(self.clips_dir, exist_ok=True)
         try:
             with open(self.index_file) as f:
@@ -278,6 +281,7 @@ class VideoTiming:
         self.index.append(cur)
         self._prune()
         self._save_index()
+        self._live_add(cur)
 
     # ------------------------------------------------------------ rolling buffer
     def ring_tick(self):
@@ -410,6 +414,7 @@ class VideoTiming:
             self.index.append(cur)
             self._prune()
             self._save_index()
+        self._live_add(cur)
 
     def _prune(self):
         keep_days = float(self.settings.get('video_keep_days') or 14)
@@ -693,7 +698,7 @@ class VideoTiming:
             pcs = self._ring_pieces(rg) if rg.get('t0') else []
             buf = {'running': rg['proc'].poll() is None, 'started': rg.get('started'), 'connected': bool(rg.get('t0')),
                    'seconds': round(pcs[-1][2] - pcs[0][1], 1) if pcs else 0, 'last_piece': pcs[-1][2] if pcs else None}
-        return {'enabled': self.enabled, 'ffmpeg': bool(self.ffmpeg()), 'installing': self.installing, 'camera': mask(url) if url else '',
+        return {'enabled': self.enabled, 'live_detect': self.live_detect, 'live_queue': len(self._live_q), 'ffmpeg': bool(self.ffmpeg()), 'installing': self.installing, 'camera': mask(url) if url else '',
                 'buffer': buf,
                 'camera_from': src, 'recording': cur, 'clips': len(self.index),
                 'gb': round(sum(c.get('bytes') or 0 for c in self.index) / 1e9, 2),
@@ -728,7 +733,42 @@ class VideoTiming:
             self._save_index()
         return c
 
-    def run_detect(self, rel, refs=None):
+    @property
+    def live_detect(self):
+        return bool(self.settings.get('video_live_detect', True))
+
+    def _live_add(self, c):
+        """A heat's clip was just saved: find its touches right away (quick check), if that's turned on."""
+        if c.get('ok') and self.live_detect and not self._stub(c):
+            self._live_q.append(c['file'])
+            self._live_ev.set()
+
+    def _live_worker(self):
+        """One heat at a time, at low priority, so the stream and the console never wait on it."""
+        while True:
+            self._live_ev.wait()
+            self._live_ev.clear()
+            while self._live_q:
+                rel = self._live_q.pop(0)
+                c = self.entry(rel)
+                if not c or c.get('detect'):
+                    continue
+                try:
+                    for _ in range(6):          # the console's times for the last lanes can come a moment late
+                        if c.get('refs'):
+                            break
+                        time.sleep(5)
+                        self._freeze_refs(c)
+                    self.run_detect(rel, quick=True)
+                except Exception as e:
+                    self.log('video quick check %s: %s' % (rel, e))
+                    continue
+                for _ in range(600):
+                    if rel not in self._detecting:
+                        break
+                    time.sleep(0.5)
+
+    def run_detect(self, rel, refs=None, quick=False):
         """Find the touches in one clip, in the background. refs: {lane: {'times': {...}, 'name': ...}};
         an imported clip brings its own."""
         import video_detect
@@ -760,7 +800,7 @@ class VideoTiming:
         def go():
             try:
                 r = video_detect.detect(ff, os.path.join(self.clips_dir, rel), geom, refs, guess, c.get('start_fixed'),
-                                        wall_scale=self._wall_scale(c))
+                                        wall_scale=self._wall_scale(c), quick=quick)
             except Exception as e:
                 r = {'error': str(e)}
             r['at'] = time.time()

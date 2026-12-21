@@ -79,11 +79,15 @@ def _read_frames(ffmpeg, path, vf, size, windows=None, fps=30.0, low=False):
     for a, b in spans:
         args = [ffmpeg, '-v', 'error']
         if a is not None:
-            args += ['-ss', '%.3f' % a]
+            a = round(a * fps) / fps               # on the frame grid, so frame k of the window is frame i0 + k of the clip
+            args += ['-ss', '%.4f' % a, '-copyts']
+            # keep the clip's own timestamps and start the output exactly at the window, the same frame grid as
+            # reading the whole clip
+            vf = vf.replace('fps=%d,' % fps, 'fps=%d:start_time=%.4f,' % (fps, a)).replace(',fps=%d,' % fps, ',fps=%d:start_time=%.4f,' % (fps, a))
         args += ['-threads', '2'] if low else []
         args += ['-i', path]
         if a is not None:
-            args += ['-t', '%.3f' % (b - a)]
+            args += ['-to', '%.3f' % b]         # clip time: the timestamps are the clip's own (-copyts)
         args += ['-an', '-vf', vf, '-f', 'rawvideo', '-']
         p = subprocess.Popen(args, stdout=subprocess.PIPE, creationflags=_flags(low))
         i0 = int(round((a or 0.0) * fps))
@@ -186,9 +190,11 @@ def strobe_flash(ffmpeg, path, box, guess, span=12.0, fps=30.0, min_jump=25.0, l
     """The starter's strobe: the clip time of the biggest jump in brightness inside `box` (fractions
     [x0, y0, x1, y1]) within `span` s of the guess. Returns (time, jump) - time is None when no flash shows."""
     x0, y0, x1, y1 = [float(v) for v in box]
-    t0 = max(0.0, guess - span)
-    vf = 'crop=w=iw*%.5f:h=ih*%.5f:x=iw*%.5f:y=ih*%.5f,scale=24:24,fps=%d,format=gray' % (x1 - x0, y1 - y0, x0, y0, fps)
-    p = subprocess.run([ffmpeg, '-v', 'error', '-ss', '%.2f' % t0, '-i', path, '-t', '%.2f' % (2 * span), '-an', '-vf', vf,
+    # on the clip's own frame grid (same frames the motion is read from), so the start doesn't shift a frame or two
+    # with where the search window happens to begin
+    t0 = round(max(0.0, guess - span) * fps) / fps
+    vf = 'crop=w=iw*%.5f:h=ih*%.5f:x=iw*%.5f:y=ih*%.5f,scale=24:24,fps=%d:start_time=%.4f,format=gray' % (x1 - x0, y1 - y0, x0, y0, fps, t0)
+    p = subprocess.run([ffmpeg, '-v', 'error', '-ss', '%.4f' % t0, '-copyts', '-i', path, '-to', '%.3f' % (t0 + 2 * span), '-an', '-vf', vf,
                         '-f', 'rawvideo', '-'], capture_output=True, creationflags=_flags(low))
     a = np.frombuffer(p.stdout, np.uint8)
     n = len(a) // 576
@@ -216,7 +222,10 @@ def detect(ffmpeg, path, geom, refs, start_guess, start_fixed=None, wall_scale=N
         if wall_scale and 0.9 < float(wall_scale) < 1.1:
             scale, scale_src = float(wall_scale), 'recording length'
         if start_fixed is None and (geom.get('strobe') or {}).get('box'):
-            ft, _ = strobe_flash(ffmpeg, path, geom['strobe']['box'], start_guess if start_guess is not None else 0.0, low=True)
+            g = start_guess if start_guess is not None else 0.0
+            ft, _ = strobe_flash(ffmpeg, path, geom['strobe']['box'], g, span=4.0, low=True)     # the console's start is close
+            if ft is None:
+                ft, _ = strobe_flash(ffmpeg, path, geom['strobe']['box'], g, low=True)
             if ft is not None:
                 start_fixed, start_label = ft, 'strobe'
         if start_fixed is None:

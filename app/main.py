@@ -6273,6 +6273,28 @@ async def scans_upload(mid: str, file: UploadFile = File(...)):
     return scans_list(mid)
 
 
+@app.post("/api/meets/{mid}/scans/orient")
+def scans_orient(mid: str, body: dict = None):
+    """Turn already-read scans upright (read before MeetDeck turned pages): asks Claude only how each page is turned.
+    body: {ids: [...]} or nothing for every DQ slip / other page that has no QR code and wasn't turned yet."""
+    d = _dir(mid)
+    st = _settings()
+    if not _ckey(st):
+        raise HTTPException(400, "No Claude API key set up")
+    ids = (body or {}).get("ids")
+    todo = [s for s in scans.load(d)["scans"] if (s["id"] in ids if ids else
+            (s.get("status") == "done" and not s.get("turned") and not s.get("qr")
+             and any(p.get("kind") in ("dq", "other") for p in s.get("pages") or [])))]
+    out = []
+    for s in todo:
+        try:
+            r = scans.orient(d, s["id"], st["claude_key"], st.get("claude_model") or "")
+            out.append({"id": s["id"], "name": s.get("name"), **r})
+        except Exception as x:
+            out.append({"id": s["id"], "name": s.get("name"), "error": str(x)})
+    return {"checked": len(todo), "turned": sum(1 for o in out if o.get("turned")), "scans": out}
+
+
 @app.post("/api/meets/{mid}/scans/{sid}/read")
 def scans_read(mid: str, sid: str):
     d = _dir(mid)
@@ -6307,7 +6329,7 @@ def scans_page_png(mid: str, sid: str, n: int):
     rec = next((s for s in scans.load(d)["scans"] if s["id"] == sid), None)
     if not rec:
         raise HTTPException(404)
-    k = (mid, sid, int(n))
+    k = (mid, sid, int(n), json.dumps(rec.get("turned") or {}, sort_keys=True))
     if k not in _SCAN_PNG:
         import io as _io
         for i, im in enumerate(scans._page_images(scans.path_of(d, rec).read_bytes(), rec["ext"], dpi=130), 1):
@@ -6320,7 +6342,7 @@ def scans_page_png(mid: str, sid: str, n: int):
             raise HTTPException(404)
         while len(_SCAN_PNG) > 80:
             _SCAN_PNG.pop(next(iter(_SCAN_PNG)))
-    return Response(_SCAN_PNG[k], media_type="image/png", headers={"Cache-Control": "max-age=3600"})
+    return Response(_SCAN_PNG[k], media_type="image/png", headers={"Cache-Control": "no-cache"})
 
 
 @app.post("/api/meets/{mid}/scans/mark")

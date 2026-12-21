@@ -178,10 +178,14 @@ class _Ref3:
         aths, teams = self.m["athletes"], self.m["teams"]
         x, rh, nc, xi = self.x0, (self.row_r if relay else self.row_i), self.ncodes(v), self.inf_x(v)
         self.text(x, self.y + 1.0, f"Heat {hi + 1} of {nheats}", bold=True, size=self.heat_size)
-        self.layout.setdefault(self.page, []).append({"event": v["no"], "heat": hi + 1,
-                                                      "lanes": {str(ln + 1): e["key"] for ln, e in enumerate(lanes) if e}})
+        # where it went on the page (points from the top left), so a scan of it can mark the heat and each lane
+        ent = {"event": v["no"], "heat": hi + 1, "lanes": {str(ln + 1): e["key"] for ln, e in enumerate(lanes) if e},
+               "fmt": 2, "y": round(self.y, 1), "x": round(x, 1), "w": round(self.cw, 1), "rh": round(rh, 1),
+               "pw": round(self.W, 1), "ph": round(self.H, 1), "relay": relay, "ly": {}}
+        self.layout.setdefault(self.page, []).append(ent)
         y = self.y + self.heat_lbl
         for j, e in enumerate(lanes):
+            ent["ly"][str(j + 1)] = round(y, 1)
             bh = rh - 3.0
             self.c.setStrokeGray(0.8)
             self.c.setLineWidth(0.35)
@@ -224,6 +228,7 @@ class _Ref3:
         for k in range(n):
             self.box(bx + k * (bw + 3.0), y, bw, self.fin_h, lw=0.9)
             self.text(bx + k * (bw + 3.0) + 1.5, y + 1.2, ("1st", "2nd", "3rd")[k] if k < 3 else f"{k + 1}th", size=5.0 * self.k)
+        ent["fy"], ent["h"] = round(y, 1), round(y + self.fin_h - ent["y"], 1)
         self.y = y + self.fin_h + GAP
 
     def render(self):

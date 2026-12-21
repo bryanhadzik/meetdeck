@@ -1195,7 +1195,8 @@ function dqScanAttrs(e) {
   const rs = scReads(v.no, e.heat).filter(r => (r.h.dqs || []).some(q => +q.lane === +e.lane));
   if (!rs.length) return "";
   const r = rs.find(scIsDq) || rs[0];
-  return ` data-scprev="${r.sid}" data-ext="${esc(r.ext || "")}" data-page="${r.page || 1}" style="cursor:zoom-in"`
+  const pos = r.h && r.h.pos ? ` data-pos="${esc(JSON.stringify(r.h.pos))}" data-ln="${esc(String(e.lane))}" data-what="${esc(`Event ${r.h.event} heat ${r.h.heat} lane ${e.lane}`)}"` : "";
+  return ` data-scprev="${r.sid}" data-ext="${esc(r.ext || "")}" data-page="${r.page || 1}"${pos} style="cursor:zoom-in"`
     + ` data-dqscan="1" title="${esc(scIsDq(r) ? "DQ slip " + r.sheet : scLabel(r))} - hover to see it, click to keep it open (${esc(dqText(e))})"`;
 }
 function scLabel(r) {
@@ -1299,8 +1300,10 @@ function scHeatAll(hn, reads) {
   if (!wrote.length) return "";                           // nothing written on any sheet for this heat (or no such heat)
   const n = reads.length, row = (inner, bad) => `<div style="font-size:13px;margin:4px 0;padding:4px 8px;border-radius:6px;${bad ? "background:var(--err-bg)" : ""}">${inner}</div>`;
   // the sheets for this heat, by kind: Referee, then Timer (then anything else), each as "Sheet N" (hover: preview)
-  const link = r => `<a class="scprev" data-scprev="${r.sid}" data-ext="${esc(r.ext || "")}" data-page="${r.page || 1}" href="/api/meets/${MID}/scans/${r.sid}/file"
-      target="_blank" rel="noopener" title="${esc(r.name)} - sheet ${esc(r.sheet)}" style="font-size:12px;margin-right:8px">${esc(scLabel(r))}</a>`;
+  const link = r => { const ln = r.kind === "timer" && r.lane ? r.lane : "";
+    const pos = r.h && r.h.pos ? ` data-pos="${esc(JSON.stringify(r.h.pos))}" data-ln="${esc(String(ln))}" data-what="${esc(`Event ${r.h.event} heat ${r.h.heat}${ln ? " lane " + ln : ""}`)}"` : "";
+    return `<a class="scprev" data-scprev="${r.sid}" data-ext="${esc(r.ext || "")}" data-page="${r.page || 1}"${pos} href="/api/meets/${MID}/scans/${r.sid}/file"
+      target="_blank" rel="noopener" title="${esc(r.name)} - sheet ${esc(r.sheet)}" style="font-size:12px;margin-right:8px">${esc(scLabel(r))}</a>`; };
   const seen = new Set(), uniq = reads.filter(r => { const k = r.sid + ":" + r.page; if (seen.has(k)) return false; seen.add(k); return true; });
   const col = (lab, rs, w) => `<div style="width:${w}px"><span class="muted" style="font-size:11.5px;margin-right:6px">${lab}</span>${rs.length ? rs.map(link).join("") : `<span class="muted" style="font-size:12px">&ndash;</span>`}</div>`;
   const other = uniq.filter(r => r.kind !== "referee" && r.kind !== "timer" && !scIsDq(r)), dqSlips = uniq.filter(scIsDq);
@@ -1356,7 +1359,7 @@ function scPrevShow(a, pin) {
   let url = `/api/meets/${MID}/scans/${a.dataset.scprev}/file`, pdf = (a.dataset.ext || "").toLowerCase() === ".pdf";
   // pinned from a heat or lane whose place on the printed sheet is known: show the page as a picture and mark it
   let pos = null;
-  try { pos = pin && a.dataset.pos ? JSON.parse(a.dataset.pos) : null; } catch (x) { pos = null; }
+  try { pos = a.dataset.pos ? JSON.parse(a.dataset.pos) : null; } catch (x) { pos = null; }
   const file = url;
   if (pos) { url = `/api/meets/${MID}/scans/${a.dataset.scprev}/page/${a.dataset.page || 1}.png`; pdf = false; }
   const want = url + "|" + (pin ? 1 : 0) + "|" + (a.dataset.ln || "") + "|" + (a.dataset.what || "");
@@ -1369,7 +1372,7 @@ function scPrevShow(a, pin) {
         <button type="button" data-scclose style="background:#555;color:#fff;border:0;border-radius:4px;padding:2px 10px;cursor:pointer;font-size:15px">&times;</button></div>` : "";
     const body = pdf
       ? `<iframe src="${url}#page=${a.dataset.page}&toolbar=0&navpanes=0&view=Fit" style="flex:1;width:100%;border:0"></iframe>`
-      : (pin ? `<div data-scimg style="flex:1;overflow:auto;cursor:grab;background:#ddd"><div data-scwrap style="position:relative;width:100%"><img src="${url}" draggable="false" style="display:block;width:100%">${pos ? scMarks(pos, a.dataset.ln) : ""}</div></div>`
+      : (pin || pos ? `<div data-scimg style="flex:1;overflow:auto;cursor:grab;background:#ddd"><div data-scwrap style="position:relative;width:100%"><img src="${url}" draggable="false" style="display:block;width:100%">${pos ? scMarks(pos, a.dataset.ln) : ""}</div></div>`
              : `<img src="${url}" style="flex:1;width:100%;min-height:0;object-fit:contain">`);
     box.innerHTML = bar + body + (pin ? `<div data-scrsz="l" title="Drag to resize" style="position:absolute;left:0;top:0;bottom:0;width:8px;cursor:ew-resize"></div>
       <div data-scrsz="r" title="Drag to resize" style="position:absolute;right:0;top:0;bottom:0;width:8px;cursor:ew-resize"></div>
@@ -1429,6 +1432,14 @@ document.addEventListener("click", e => {
 document.addEventListener("keydown", e => { if (e.key === "Escape" && scPinned) scPrevHide(true); });
 // yellow bands on the sheet: the heat (light) and the lane (strong), from where they were printed
 function scMarks(pos, ln) {
+  if (pos.fmt === 2) {             // referee program: the heat's own column, its rows and its finish boxes
+    const pw = pos.pw || 612, ph = pos.ph || 792, px = v => (100 * v / pw).toFixed(2) + "%", py = v => (100 * v / ph).toFixed(2) + "%";
+    const l = px(pos.x - 3), w = px(pos.w + 6);
+    let out = `<div style="position:absolute;left:${l};width:${w};top:${py(pos.y - 2)};height:${py((pos.h || 0) + 4)};background:rgba(255,224,102,.22);border:1px solid rgba(220,170,0,.7);pointer-events:none"></div>`;
+    const y = (pos.ly || {})[String(ln)];
+    if (y != null) out += `<div data-scmark-lane style="position:absolute;left:${l};width:${w};top:${py(y)};height:${py(pos.rh || 14)};background:rgba(255,200,0,.42);outline:2px solid #e0a800;pointer-events:none"></div>`;
+    return out;
+  }
   const ph = pos.ph || 792, ys = Object.values(pos.ly || {}).map(Number), pc = v => (100 * v / ph).toFixed(2) + "%";
   const rowH = pos.relay ? 23 : 12.5;
   let out = "";

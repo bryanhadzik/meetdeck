@@ -7,6 +7,7 @@ never races the meet's meta.json)."""
 import base64
 import io
 import json
+import os
 import re
 import secrets
 import threading
@@ -173,6 +174,51 @@ def meet_of(data: bytes, name: str) -> str:
     return meets.pop() if len(meets) == 1 else ""
 
 
+def turn_pages(d: Path, sid: str, turn: dict) -> bool:
+    """Turn pages of a stored scan upright ({page: degrees it's turned clockwise}); the first original is kept."""
+    turn = {int(k): int(v) % 360 for k, v in (turn or {}).items() if int(v) % 360}
+    rec = next((s for s in load(d)["scans"] if s["id"] == sid), None)
+    if not rec or not turn:
+        return False
+    p = path_of(d, rec)
+    data = p.read_bytes()
+    up = upright(data, rec["ext"], turn)
+    orig = _dir(d) / f"{sid}.orig{rec['ext']}"
+    if not orig.exists():
+        orig.write_bytes(data)
+    tmp = p.with_name(p.name + ".turning")
+    tmp.write_bytes(up)
+    os.replace(tmp, p)
+
+    def fn(idx):
+        for s in idx["scans"]:
+            if s["id"] == sid:
+                t = {str(k): v for k, v in (s.get("turned") or {}).items()}
+                for k, v in turn.items():
+                    t[str(k)] = (int(t.get(str(k), 0)) + v) % 360
+                s["turned"] = t
+                s["bytes"] = len(up)
+    update(d, fn)
+    return True
+
+
+def orient(d: Path, sid: str, key: str, model: str = "") -> dict:
+    """Ask Claude just how the pages are turned (for scans read before MeetDeck turned them), and turn them upright."""
+    rec = next((s for s in load(d)["scans"] if s["id"] == sid), None)
+    if not rec:
+        return {}
+    tool = {"name": "report_orientation", "description": "How each scanned page is turned.",
+            "input_schema": {"type": "object", "properties": {"pages": {"type": "array", "items": {
+                "type": "object", "properties": {"page": {"type": "integer", "description": "1-based page number"},
+                                                 "turned": TOOL["input_schema"]["properties"]["pages"]["items"]["properties"]["turned"]},
+                "required": ["page", "turned"]}}}, "required": ["pages"]}}
+    content = _content(path_of(d, rec), rec["ext"]) + [{"type": "text", "text": "Report how every page of this scan is turned."}]
+    r = claude_api.call(key, content, model=model, max_tokens=1000, system="You look at scanned paper forms.", timeout=120, tool=tool)
+    turn = {int(p["page"]): int(p.get("turned") or 0) for p in (r.get("data") or {}).get("pages") or [] if p.get("page")}
+    done = turn_pages(d, sid, turn)
+    return {"turn": turn, "turned": done}
+
+
 def add(d: Path, data: bytes, name: str, source: str) -> dict:
     ext = Path(name).suffix.lower()
     if ext not in EXTS:
@@ -303,6 +349,10 @@ TOOL = {
             "properties": {
                 "page": {"type": "integer", "description": "1-based page number in the file"},
                 "kind": {"type": "string", "enum": ["referee", "timer", "dq", "other", "blank"]},
+                "turned": {"type": "integer", "enum": [0, 90, 180, 270],
+                           "description": "how the page's printing is turned as scanned: 0 upright; 90 turned clockwise "
+                                          "(lines of text run top to bottom); 180 upside down; 270 turned counter-clockwise "
+                                          "(lines of text run bottom to top)"},
                 "note": {"type": "string", "description": "anything else written on the page worth knowing"},
                 "heats": {"type": "array", "items": {
                     "type": "object",
@@ -396,6 +446,12 @@ def read(d: Path, sid: str, key: str, model: str = ""):
         pages = (r.get("data") or {}).get("pages") or []
         mark(status="done", pages=pages, model=r.get("model"), read_at=time.strftime("%Y-%m-%d %H:%M:%S"),
              usage=r.get("usage"), ms=r.get("ms"))
+        try:                       # sideways or upside-down pages (a DQ slip scanned crosswise): stored upright
+            turn = {int(p["page"]): int(p.get("turned") or 0) for p in pages if p.get("page") and int(p.get("turned") or 0) % 360}
+            if turn:
+                turn_pages(d, sid, turn)
+        except Exception as x:
+            print("scan turn:", x)
         try:
             tidy(d, sid)
         except Exception as x:
@@ -470,6 +526,9 @@ def check(m: dict, idx: dict, d: Path | None = None) -> list:
                 pr = next((x for x in printed if str(x["event"]) == str(h.get("event")) and x["heat"] == h.get("heat")), None)
                 if pr and pr.get("ly"):         # where the heat and its lanes were printed (points from the top)
                     hh["pos"] = {"y": pr.get("y"), "ly": pr["ly"], "ph": pr.get("ph") or 792, "relay": bool(pr.get("relay"))}
+                    for k_ in ("fmt", "x", "w", "rh", "pw", "h", "fy"):     # referee programs: the heat's column and rows
+                        if pr.get(k_) is not None:
+                            hh["pos"][k_] = pr[k_]
                 if pr:                      # lanes as they were printed: the swimmer the referee saw in that lane
                     keyed = {e["key"]: e for e in m["entries"] if e["event"] == v["ptr"] and not e.get("scr")}
                     moved = {int(ln): keyed[k] for ln, k in pr["lanes"].items() if k in keyed}

@@ -52,34 +52,79 @@ def lane_zones(geom, AW=AW, AH=AH):
     return zones
 
 
-def motion(ffmpeg, path, zones, fps_out=30, parts=False):
+LOW = 0x00004000        # BELOW_NORMAL_PRIORITY_CLASS: a quick check during a meet must never slow the stream down
+
+
+def _flags(low=False):
+    if os.name != 'nt':
+        return 0
+    return 0x08000000 | (LOW if low else 0)
+
+
+def _merge(windows):
+    """Overlapping or nearly touching (t0, t1) windows joined, in order."""
+    out = []
+    for a, b in sorted((max(0.0, float(a)), float(b)) for a, b in windows if b > a):
+        if out and a <= out[-1][1] + 1.0:
+            out[-1] = (out[-1][0], max(out[-1][1], b))
+        else:
+            out.append((a, b))
+    return out
+
+
+def _read_frames(ffmpeg, path, vf, size, windows=None, fps=30.0, low=False):
+    """Yield (frame index in the clip, raw frame) for the whole clip, or only inside `windows` (clip seconds) - each
+    window decoded on its own from just before it (much less work than the whole clip)."""
+    spans = _merge(windows) if windows else [(None, None)]
+    for a, b in spans:
+        args = [ffmpeg, '-v', 'error']
+        if a is not None:
+            args += ['-ss', '%.3f' % a]
+        args += ['-threads', '2'] if low else []
+        args += ['-i', path]
+        if a is not None:
+            args += ['-t', '%.3f' % (b - a)]
+        args += ['-an', '-vf', vf, '-f', 'rawvideo', '-']
+        p = subprocess.Popen(args, stdout=subprocess.PIPE, creationflags=_flags(low))
+        i0 = int(round((a or 0.0) * fps))
+        k = 0
+        while True:
+            buf = p.stdout.read(size)
+            if len(buf) < size:
+                break
+            yield i0 + k, buf, k
+            k += 1
+        p.wait()
+
+
+def motion(ffmpeg, path, zones, fps_out=30, parts=False, windows=None, low=False):
     """Per-frame motion per lane: {lane: array}, and the frame rate. parts=True also returns the near-wall
-    zone on its own: (sum, near, fps)."""
-    p = subprocess.Popen([ffmpeg, '-v', 'error', '-i', path, '-an', '-vf',
-                          'fps=%d,scale=%d:%d,format=gray' % (fps_out, AW, AH), '-f', 'rawvideo', '-'],
-                         stdout=subprocess.PIPE, creationflags=0x08000000 if __import__('os').name == 'nt' else 0)
+    zone on its own: (sum, near, fps). windows: only these stretches of the clip (seconds); the rest stays 0."""
     n = AW * AH
-    hist, out, nr = [], {lane: [] for lane in zones}, {lane: [] for lane in zones}
-    while True:
-        buf = p.stdout.read(n)
-        if len(buf) < n:
-            break
+    out, nr = {lane: {} for lane in zones}, {lane: {} for lane in zones}
+    hist, last = [], 0
+    vf = 'fps=%d,scale=%d:%d,format=gray' % (fps_out, AW, AH)
+    for i, buf, k in _read_frames(ffmpeg, path, vf, n, windows, fps_out, low):
+        if k == 0:
+            hist = []                  # a new window: no history across the gap
         f = np.frombuffer(buf, np.uint8).reshape(AH, AW).astype(np.int16)
         hist.append(f)
+        last = max(last, i + 1)
         if len(hist) > LAG:
             d = np.abs(f - hist.pop(0))
             for lane, (mn, mw, _) in zones.items():
                 a = float(d[mn].mean())
-                out[lane].append(a + float(d[mw].mean()))
-                nr[lane].append(a)
-        else:
-            for lane in zones:
-                out[lane].append(0.0)
-                nr[lane].append(0.0)
-    p.wait()
+                out[lane][i] = a + float(d[mw].mean())
+                nr[lane][i] = a
+
+    def arr(dd):
+        x = np.zeros(last)
+        for i, v in dd.items():
+            x[i] = v
+        return x
     if parts:
-        return {lane: np.array(v) for lane, v in out.items()}, {lane: np.array(v) for lane, v in nr.items()}, float(fps_out)
-    return {lane: np.array(v) for lane, v in out.items()}, float(fps_out)
+        return {lane: arr(v) for lane, v in out.items()}, {lane: arr(v) for lane, v in nr.items()}, float(fps_out)
+    return {lane: arr(v) for lane, v in out.items()}, float(fps_out)
 
 
 TOUCH_BIAS = 0.10      # the rise shows a few frames after the hand reaches the wall (fit to hand marks, Nov 2026)
@@ -137,15 +182,14 @@ def _onset(x, t, lo, hi, qlo, qhi, frac=0.5):
     return float(t[i[0]]) if len(i) else None
 
 
-def strobe_flash(ffmpeg, path, box, guess, span=12.0, fps=30.0, min_jump=25.0):
+def strobe_flash(ffmpeg, path, box, guess, span=12.0, fps=30.0, min_jump=25.0, low=False):
     """The starter's strobe: the clip time of the biggest jump in brightness inside `box` (fractions
     [x0, y0, x1, y1]) within `span` s of the guess. Returns (time, jump) - time is None when no flash shows."""
     x0, y0, x1, y1 = [float(v) for v in box]
     t0 = max(0.0, guess - span)
     vf = 'crop=w=iw*%.5f:h=ih*%.5f:x=iw*%.5f:y=ih*%.5f,scale=24:24,fps=%d,format=gray' % (x1 - x0, y1 - y0, x0, y0, fps)
     p = subprocess.run([ffmpeg, '-v', 'error', '-ss', '%.2f' % t0, '-i', path, '-t', '%.2f' % (2 * span), '-an', '-vf', vf,
-                        '-f', 'rawvideo', '-'], capture_output=True,
-                       creationflags=0x08000000 if __import__('os').name == 'nt' else 0)
+                        '-f', 'rawvideo', '-'], capture_output=True, creationflags=_flags(low))
     a = np.frombuffer(p.stdout, np.uint8)
     n = len(a) // 576
     if n < 3:
@@ -158,14 +202,34 @@ def strobe_flash(ffmpeg, path, box, guess, span=12.0, fps=30.0, min_jump=25.0):
     return round(t0 + i / fps, 3), float(jump[i])
 
 
-def detect(ffmpeg, path, geom, refs, start_guess, start_fixed=None, wall_scale=None):
+def detect(ffmpeg, path, geom, refs, start_guess, start_fixed=None, wall_scale=None, quick=False):
     """refs: {lane: {'times': {name: seconds}, ...}}; start_guess: clip time (s) where the race started, roughly.
     wall_scale: real seconds per clip second from the recording's own start/stop times (a clip that dropped
     frames runs short). Everything is worked out in real (race) seconds; clip_t / start_in_clip stay clip seconds.
     Returns {'start_in_clip', 'scale', 'lanes': {lane: {...}}, 'zones': {lane: quad}}."""
     zones = lane_zones(geom)
     scale, scale_src, bph = 1.0, 'none', None
-    if (geom.get('board') or {}).get('box'):
+    start_label, windows = 'set by hand', None
+    if quick:
+        # right after the heat, during the meet: only the start (a hand mark or the strobe) and a few seconds around
+        # each lane's expected touch are decoded, at low priority. No start found: left for the full check later.
+        if wall_scale and 0.9 < float(wall_scale) < 1.1:
+            scale, scale_src = float(wall_scale), 'recording length'
+        if start_fixed is None and (geom.get('strobe') or {}).get('box'):
+            ft, _ = strobe_flash(ffmpeg, path, geom['strobe']['box'], start_guess if start_guess is not None else 0.0, low=True)
+            if ft is not None:
+                start_fixed, start_label = ft, 'strobe'
+        if start_fixed is None:
+            return {'error': 'no strobe flash found right after the heat - it gets a full check after the meet',
+                    'quick_failed': True, 'zones': {l: z[2] for l, z in zones.items()}}
+        windows = []
+        for r in refs.values():
+            for v in (r.get('times') or {}).values():
+                if v:
+                    windows.append((float(start_fixed) + (float(v) - 10.0) / scale, float(start_fixed) + (float(v) + 4.0) / scale))
+        if not windows:
+            return {'error': 'no reference times for this heat', 'quick_failed': True}
+    if not quick and (geom.get('board') or {}).get('box'):
         try:
             br = board_rate(ffmpeg, path, geom['board'])
         except Exception:
@@ -174,7 +238,7 @@ def detect(ffmpeg, path, geom, refs, start_guess, start_fixed=None, wall_scale=N
             scale, bph, scale_src = 1.0 / br[0], br[1], 'scoreboard clock (%d s)' % br[2]
     if scale_src == 'none' and wall_scale and 0.9 < float(wall_scale) < 1.1:
         scale, scale_src = float(wall_scale), 'recording length'
-    sig, near, fps = motion(ffmpeg, path, zones, parts=True)
+    sig, near, fps = motion(ffmpeg, path, zones, parts=True, windows=windows, low=quick)
     n = len(next(iter(sig.values()))) if sig else 0
     t = np.arange(n) / fps * scale            # real seconds from the clip's first frame
     if start_guess is not None:
@@ -197,7 +261,7 @@ def detect(ffmpeg, path, geom, refs, start_guess, start_fixed=None, wall_scale=N
     board_start = None
     src = 'lanes'
     if start_fixed is not None:
-        best, src = (None, float(start_fixed)), 'set by hand'
+        best, src = (None, float(start_fixed)), start_label
     elif (geom.get('strobe') or {}).get('box'):
         ft, _ = strobe_flash(ffmpeg, path, geom['strobe']['box'], start_guess / scale if start_guess is not None else 0.0)
         if ft is not None:
@@ -257,7 +321,7 @@ def detect(ffmpeg, path, geom, refs, start_guess, start_fixed=None, wall_scale=N
         # when each lane's time showed up on the scoreboard in the picture (for checking the pad, not the clock:
         # the board shows a time 0.1-0.7 s after the console takes it)
         try:
-            rows, bfps = board_rows(ffmpeg, path, board)
+            rows, bfps = board_rows(ffmpeg, path, board, windows=windows, low=quick)
             holds = board_holds(rows, bfps)
         except Exception:
             holds = {}
@@ -272,7 +336,7 @@ def detect(ffmpeg, path, geom, refs, start_guess, start_fixed=None, wall_scale=N
                 h = min(near)
                 R['board_clip_t'] = h
                 R['board_lag'] = round(h * scale - off - p, 2)
-    return {'start_in_clip': round(off / scale, 3), 'start_src': src, 'scale': round(scale, 5), 'scale_src': scale_src, 'lanes': res, 'board': board, 'zones': {l: z[2] for l, z in zones.items()},
+    return {'start_in_clip': round(off / scale, 3), 'start_src': src, 'quick': bool(quick), 'scale': round(scale, 5), 'scale_src': scale_src, 'lanes': res, 'board': board, 'zones': {l: z[2] for l, z in zones.items()},
             'motion': {l: [round(float(v), 1) for v in sig[l][::3]] for l in sig}, 'motion_fps': fps / 3}
 
 
@@ -283,20 +347,36 @@ def detect(ffmpeg, path, geom, refs, start_guess, start_fixed=None, wall_scale=N
 # needs no strobe and no guessing. board = {'box': [x0, y0, x1, y1] (fractions of the frame; the time digits from
 # the top row to the bottom row), 'top': first lane shown in the box, 'bottom': last lane shown}.
 
-def board_rows(ffmpeg, path, board):
-    """Per-frame change in each lane's row of the board: ({lane: array}, fps)."""
+def board_rows(ffmpeg, path, board, windows=None, low=False):
+    """Per-frame change in each lane's row of the board: ({lane: array}, fps). windows: only these stretches."""
     x0, y0, x1, y1 = [float(v) for v in board['box']]
     top, bot = int(board.get('top', 1)), int(board.get('bottom', 8))
     lanes = list(range(top, bot + 1)) if bot >= top else list(range(top, bot - 1, -1))
     n, RH, RW = len(lanes), 12, 64
     fps = 30.0
     vf = 'crop=w=iw*%.5f:h=ih*%.5f:x=iw*%.5f:y=ih*%.5f,scale=%d:%d,fps=%d,format=gray' % (x1 - x0, y1 - y0, x0, y0, RW, RH * n, fps)
+    size = RW * RH * n
+    if windows:
+        frames = {}
+        for i, buf, k in _read_frames(ffmpeg, path, vf, size, windows, fps, low):
+            frames[i] = (np.frombuffer(buf, np.uint8).reshape(RH * n, RW).astype(np.int16), k)
+        if len(frames) < 2:
+            return {}, fps
+        last = max(frames) + 1
+        out = {lane: np.zeros(last) for lane in lanes}
+        for i, (f, k) in frames.items():
+            if k == 0 or (i - 1) not in frames:
+                continue
+            d = np.abs(f - frames[i - 1][0])
+            for j, lane in enumerate(lanes):
+                out[lane][i] = d[j * RH + 2:(j + 1) * RH - 2, :].mean()
+        return out, fps
     p = subprocess.Popen([ffmpeg, '-v', 'error', '-i', path, '-an', '-vf', vf, '-f', 'rawvideo', '-'], stdout=subprocess.PIPE,
-                         creationflags=0x08000000 if __import__('os').name == 'nt' else 0)
+                         creationflags=_flags(low))
     raw = p.stdout.read()
     p.wait()
     fr = np.frombuffer(raw, np.uint8)
-    fr = fr[:len(fr) // (RW * RH * n) * RW * RH * n].reshape(-1, RH * n, RW).astype(np.int16)
+    fr = fr[:len(fr) // size * size].reshape(-1, RH * n, RW).astype(np.int16)
     if len(fr) < 2:
         return {}, fps
     d = np.abs(np.diff(fr, axis=0))

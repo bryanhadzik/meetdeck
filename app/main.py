@@ -6295,6 +6295,23 @@ def scans_orient(mid: str, body: dict = None):
     return {"checked": len(todo), "turned": sum(1 for o in out if o.get("turned")), "scans": out}
 
 
+@app.post("/api/meets/{mid}/scans/crop")
+def scans_crop(mid: str, body: dict = None):
+    """Cut the bare scanner glass off DQ slips already read (body {ids: [...]}, or every DQ slip not cropped yet)."""
+    d = _dir(mid)
+    ids = (body or {}).get("ids")
+    out = []
+    for s in scans.load(d)["scans"]:
+        if (s["id"] in ids) if ids else (s.get("status") == "done" and not s.get("cropped")):
+            dq = [int(p["page"]) for p in s.get("pages") or [] if p.get("kind") == "dq" and p.get("page")]
+            if dq:
+                try:
+                    out.append({"id": s["id"], "name": s.get("name"), "cropped": scans.crop_pages(d, s["id"], dq)})
+                except Exception as x:
+                    out.append({"id": s["id"], "name": s.get("name"), "error": str(x)})
+    return {"checked": len(out), "cropped": sum(1 for o in out if o.get("cropped")), "scans": out}
+
+
 @app.post("/api/meets/{mid}/scans/{sid}/read")
 def scans_read(mid: str, sid: str):
     d = _dir(mid)
@@ -6329,7 +6346,7 @@ def scans_page_png(mid: str, sid: str, n: int):
     rec = next((s for s in scans.load(d)["scans"] if s["id"] == sid), None)
     if not rec:
         raise HTTPException(404)
-    k = (mid, sid, int(n), json.dumps(rec.get("turned") or {}, sort_keys=True))
+    k = (mid, sid, int(n), json.dumps([rec.get("turned"), rec.get("cropped")], sort_keys=True))
     if k not in _SCAN_PNG:
         import io as _io
         for i, im in enumerate(scans._page_images(scans.path_of(d, rec).read_bytes(), rec["ext"], dpi=130), 1):

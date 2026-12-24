@@ -672,7 +672,7 @@ def op_add_entry(m, ptr, ath=None, team=None, ltr=None, seed="", heat=0, lane=0)
 def op_athlete(m, ath, fields):
     a = m["athletes"][int(ath)]
     cols = {"first": "First_name", "last": "Last_name", "pref": "Pref_name", "sex": "Ath_Sex", "age": "Ath_age",
-            "yr": "Schl_yr", "team": "Team_no", "initial": "Initial"}
+            "yr": "Schl_yr", "team": "Team_no", "initial": "Initial", "birth": "Birth_date", "reg": "Reg_no"}
     s = {cols[k]: (int(v) if k in ("age", "team") else v) for k, v in fields.items() if k in cols}
     return [{"op": "update", "table": "Athlete", "match": {"Ath_no": int(ath)}, "set": s}], \
         f"Updated {a['first']} {a['last']}: " + ", ".join(f"{k} → {v}" for k, v in fields.items())
@@ -681,7 +681,8 @@ def op_athlete(m, ath, fields):
 def op_add_athlete(m, fields):
     row = {"First_name": fields["first"], "Last_name": fields["last"], "Ath_Sex": fields.get("sex", "F"),
            "Team_no": int(fields["team"]), "Ath_age": int(fields.get("age") or 0), "Schl_yr": fields.get("yr") or None,
-           "Pref_name": fields.get("pref") or None,
+           "Pref_name": fields.get("pref") or None, "Initial": fields.get("initial") or None,
+           "Birth_date": fields.get("birth") or None, "Reg_no": fields.get("reg") or None,
            "Comp_no": max([a.get("comp") or 0 for a in m["athletes"].values()] + [0]) + 1}
     return [{"op": "insert", "table": "Athlete", "row": row}], f"Added swimmer {fields['first']} {fields['last']}"
 

@@ -27,5 +27,18 @@ app/google_client.json
 windows/.pool-auto
 app/meetdeck_app.json
 
-# copies of pool meet backups (swimmer data) - never in the repo
+# swimmer data (names, birth dates) - never in the repo; windows/check_private.py refuses these too
 pool-backups/
+pool-copy/
+_incoming/
+queue/
+*.[hH][yY]3
+*.[cC][lL]2
+*.[sS][dD]3
+*.[hH][yY][vV]
+*.[mM][dD][bB]
+*.[zZ][iI][pP]
+!meetboard/samples/*.hy3
+
+# logs and scratch
+*.log

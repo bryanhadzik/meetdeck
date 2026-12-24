@@ -515,7 +515,7 @@ def build(tpl, spec, out_path) -> dict:
                 r["Ath_no"] = no
                 r["Comp_no"] = no
                 for f, k in (("Last_name", "last"), ("First_name", "first"), ("Initial", "initial"), ("Pref_name", "pref"),
-                             ("Ath_Sex", "sex"), ("Schl_yr", "class")):
+                             ("Ath_Sex", "sex"), ("Schl_yr", "class"), ("Reg_no", "reg")):
                     put_text(p, "Athlete", r, f, s.get(k, ""))
                 r["Team_no"] = tn
                 if int(s.get("age") or 0) > 0:

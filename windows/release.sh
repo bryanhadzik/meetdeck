@@ -21,6 +21,7 @@ fi
 echo "$V" > app/VERSION
 windows/build.sh --with-meets          # also refreshes the server's Windows download
 git add -A
+python3 windows/check_private.py || { echo "Not released"; exit 1; }   # no swimmer data in the public repo
 if [ -n "$COMMIT_TRAILER" ]; then git commit -q -m "MeetDeck $V" -m "$NOTES" -m "$COMMIT_TRAILER"
 else git commit -q -m "MeetDeck $V" -m "$NOTES"; fi
 git push -q origin HEAD

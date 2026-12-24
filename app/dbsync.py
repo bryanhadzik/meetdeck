@@ -73,7 +73,8 @@ def plan(st: dict, m: dict, base: dict | None) -> dict:
             out["skipped"].append(f"{s.get('first')} {s.get('last')}: team {s.get('team')} isn't in the meet database")
             return
         out["add_ath"].append({"who": w, "first": s.get("first", ""), "last": s.get("last", ""), "sex": "F" if s.get("gender") == "F" else "M",
-                               "team": t, "age": s.get("age") or 0, "yr": s.get("class") or "", "pref": s.get("pref") or ""})
+                               "team": t, "age": s.get("age") or 0, "yr": s.get("class") or "", "pref": s.get("pref") or "",
+                               "initial": s.get("initial") or "", "birth": s.get("dob") or "", "reg": s.get("reg") or ""})
 
     # individual entries added in the files (all of them when there's no baseline)
     for sig, x in sigs["ind"].items():
@@ -127,6 +128,41 @@ def plan(st: dict, m: dict, base: dict | None) -> dict:
             if e and not e["scr"] and not (e["time"] or (e["stat"] or "").strip()):
                 out["scr"].append((e["key"], True))
     return out
+
+
+DETAILS = {"birth": "dob", "initial": "initial", "pref": "pref", "reg": "reg"}      # database model -> entry file
+
+
+def missing_details(st: dict, m: dict) -> dict:
+    """{athlete number: {detail: value}} for details the entry files have and the database leaves blank. Swimmers are
+    matched by team and full name; two swimmers with the same name on one team are left alone."""
+    code = {no: {(t["abbr"] or "").upper(), f"{t['abbr']}{no}".upper()} for no, t in m["teams"].items()}
+    mine, theirs = {}, {}
+    for no, a in m["athletes"].items():
+        k = "%s|%s" % ((a["last"] or "").strip().lower(), (a["first"] or "").strip().lower())
+        for c in code.get(a["team"], ()):
+            mine.setdefault((c, k), []).append(no)
+    for key, s in st["swimmers"].items():
+        theirs.setdefault(((s.get("team") or "").upper(), _who(st["swimmers"], key)), []).append(s)
+    out = {}
+    for k, ss in theirs.items():
+        if len(ss) != 1 or len(mine.get(k, ())) != 1:
+            continue
+        a = m["athletes"][mine[k][0]]
+        new = {f: ss[0][src] for f, src in DETAILS.items() if ss[0].get(src) and not a.get(f)}
+        if new:
+            out[a["no"]] = new
+    return out
+
+
+def detail_ops(fill: dict) -> list:
+    cols = {"birth": "Birth_date", "initial": "Initial", "pref": "Pref_name", "reg": "Reg_no"}
+    return [{"op": "update", "table": "Athlete", "match": {"Ath_no": no}, "set": {cols[k]: v for k, v in f.items()}}
+            for no, f in fill.items()]
+
+
+def with_details(m: dict, fill: dict) -> dict:
+    return {**m, "athletes": {no: {**a, **fill.get(no, {})} for no, a in m["athletes"].items()}}
 
 
 def missing_teams(st: dict, m: dict) -> list:

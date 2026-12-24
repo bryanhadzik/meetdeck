@@ -116,6 +116,7 @@ public class Builder {
                 put(r, ath, "Pref_name", s.optString("pref"));
                 put(r, ath, "Ath_Sex", s.optString("sex"));
                 put(r, ath, "Schl_yr", s.optString("class"));
+                put(r, ath, "Reg_no", s.optString("reg"));
                 r.put("Team_no", tn);
                 if (s.optInt("age", 0) > 0) r.put("Ath_age", s.getInt("age"));
                 if (!s.optString("dob").isEmpty())

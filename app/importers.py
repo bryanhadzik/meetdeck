@@ -26,7 +26,7 @@ from hy3 import make_line
 # ---------------------------------------------------------------- model helpers
 # A normalized team:
 # {"code","name","lsc","city","state","zip",
-#  "swimmers": {key: {"first","last","gender","age","dob","class"}},
+#  "swimmers": {key: {"first","last","gender","age","dob","class", optional "initial","pref","reg"}},
 #  "entries": [{"swimmer": key, "gender", "dist", "stroke", "seed", "course"}],
 #  "relays":  [{"gender","dist","stroke","letter","legs":[key,...],"seed","course"}]}
 # strokes: A free, B back, C breast, D fly, E IM / medley relay
@@ -72,6 +72,13 @@ def split_name(full: str):
         parts = full.split(" ")
         first, last = parts[0], " ".join(parts[1:])
     return first, last
+
+
+def split_initial(full: str):
+    """SDIF names carry the middle initial last: 'Doe, Jane Q' -> ('Jane', 'Doe', 'Q')."""
+    first, last = split_name(full)
+    m = re.fullmatch(r"(.*\S)\s+([A-Za-z])\.?", first) if "," in full else None
+    return (m.group(1), last, m.group(2).upper()) if m else (first, last, "")
 
 
 def name_key(team: str, first: str, last: str) -> str:
@@ -376,7 +383,7 @@ def _sdif_date(s: str) -> str:
 
 def parse_sdif(data: bytes, used_codes: set | None = None) -> dict:
     used = used_codes if used_codes is not None else set()
-    teams, warnings, cur, relay = {}, [], None, None
+    teams, warnings, cur, relay, sw = {}, [], None, None, None
     for lineno, raw in enumerate(data.decode("latin-1").splitlines(), 1):
         rt = raw[:2]
         if rt == "C1":
@@ -385,22 +392,27 @@ def parse_sdif(data: bytes, used_codes: set | None = None) -> dict:
                                           "city": _f(raw, 108, 20), "state": _f(raw, 128, 2), "zip": _f(raw, 130, 10),
                                           "swimmers": {}, "entries": [], "relays": []})
             used.add(code)
-            relay = None
+            relay = sw = None
         elif rt == "D0" and cur is not None:
-            first, last = split_name(_f(raw, 12, 28))
+            first, last, initial = split_initial(_f(raw, 12, 28))
             g = _f(raw, 66, 1) or "F"
             key = name_key(cur["code"], first, last)
             age = _f(raw, 64, 2)
-            cur["swimmers"].setdefault(key, {"first": first, "last": last, "gender": "F" if g in "FW" else "M",
-                                             "age": int(age) if age.isdigit() else 0, "dob": _sdif_date(_f(raw, 56, 8)),
-                                             "class": "" if age.isdigit() else age})
+            sw = cur["swimmers"].setdefault(key, {"first": first, "last": last, "gender": "F" if g in "FW" else "M",
+                                                  "age": int(age) if age.isdigit() else 0, "dob": _sdif_date(_f(raw, 56, 8)),
+                                                  "class": "" if age.isdigit() else age,
+                                                  "initial": initial, "pref": "", "reg": _f(raw, 40, 12)})
             dist, stroke = _f(raw, 68, 4), _f(raw, 72, 1)
             if dist.isdigit() and stroke in SDIF_STROKE:
                 esex = _f(raw, 67, 1) or g
                 cur["entries"].append({"swimmer": key, "gender": "F" if esex in "FW" else ("X" if esex == "X" else "M"),
                                        "dist": int(dist), "stroke": SDIF_STROKE[stroke], "seed": _sdif_time(_f(raw, 89, 8)),
                                        "course": SDIF_COURSE.get(_f(raw, 97, 1), "Y")})
+        elif rt == "D3" and sw is not None:           # the D0's swimmer: full member ID and preferred name
+            sw["reg"] = _f(raw, 3, 14) or sw.get("reg", "")
+            sw["pref"] = _f(raw, 17, 15) or sw.get("pref", "")
         elif rt == "E0" and cur is not None:
+            sw = None
             esex, dist, stroke = _f(raw, 21, 1), _f(raw, 22, 4), _f(raw, 26, 1)
             if not dist.isdigit() or stroke not in SDIF_STROKE:
                 warnings.append(f"line {lineno}: relay record without distance/stroke skipped")
@@ -411,13 +423,14 @@ def parse_sdif(data: bytes, used_codes: set | None = None) -> dict:
                      "course": SDIF_COURSE.get(_f(raw, 54, 1), "Y"), "_order": []}
             cur["relays"].append(relay)
         elif rt == "F0" and cur is not None and relay is not None:
-            first, last = split_name(_f(raw, 23, 28))
+            first, last, initial = split_initial(_f(raw, 23, 28))
             g = _f(raw, 76, 1) or relay["gender"]
             key = name_key(cur["code"], first, last)
             if key not in cur["swimmers"]:
                 age = _f(raw, 74, 2)
                 cur["swimmers"][key] = {"first": first, "last": last, "gender": "F" if g in "FW" else "M",
-                                        "age": int(age) if age.isdigit() else 0, "dob": _sdif_date(_f(raw, 66, 8)), "class": ""}
+                                        "age": int(age) if age.isdigit() else 0, "dob": _sdif_date(_f(raw, 66, 8)), "class": "",
+                                        "initial": initial, "pref": _f(raw, 107, 15), "reg": _f(raw, 93, 14) or _f(raw, 51, 12)}
             order = _f(raw, 79, 1)
             relay["_order"].append((int(order) if order.isdigit() and order != "0" else 9, key))
     for t in teams.values():
@@ -459,7 +472,8 @@ def to_hy3(parsed: dict, events: list[dict], meet_name: str = "") -> tuple[bytes
             dob = s.get("dob") or ""
             dob_s = f"{dob[5:7]}{dob[8:10]}{dob[0:4]}" if len(dob) == 10 else ""
             lines.append(_rec("D1", [(3, s["gender"]), (4, f"{mid:5d}"), (9, s["last"][:20].ljust(20)), (29, s["first"][:20].ljust(20)),
-                                     (89, dob_s.ljust(8)), (97, f"{s['age']:3d}" if s.get("age") else "   "),
+                                     (49, (s.get("pref") or "")[:20].ljust(20)), (69, (s.get("initial") or " ")[:1]),
+                                     (70, (s.get("reg") or "")[:14].ljust(14)), (89, dob_s.ljust(8)), (97, f"{s['age']:3d}" if s.get("age") else "   "),
                                      (100, (s.get("class") or "")[:2])]))
             for e in by_sw.get(key, []):
                 g = e["gender"] if e["gender"] in "FM" else s["gender"]

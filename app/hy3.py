@@ -112,7 +112,7 @@ def parse_hy3(data: bytes, source: str) -> dict:
                 "key": swimmer_key, "team": team, "meet_id": mid,
                 "gender": _x(line, 3, 1), "last": _x(line, 9, 20), "first": _x(line, 29, 20),
                 "pref": _x(line, 49, 20), "age": int(age) if age.isdigit() else None,
-                "class": _x(line, 100, 2), "initial": _x(line, 69, 1), "dob": _dob(_x(line, 89, 8)),
+                "class": _x(line, 100, 2), "initial": _x(line, 69, 1), "reg": _x(line, 70, 14), "dob": _dob(_x(line, 89, 8)),
             }
             cur = None
         elif rt[0] == "D":

@@ -1421,6 +1421,30 @@ def _table_view(d: Path) -> dict:
             "rules": rules, "lanes": {"order": order}, "events": events}
 
 
+def _fill_details(d: Path, m: dict) -> dict:
+    """Birth dates, initials, preferred names and member IDs the coaches' entry files have but the meet database
+    doesn't: Team Manager matches swimmers on them when a coach imports the results. Only blanks are filled. A locked
+    meet (or a file that can't be written) gets them in the export only. Returns the meet to export."""
+    import dbsync
+    try:
+        fill = dbsync.missing_details(_state(d), m)
+        if not fill:
+            return m
+    except Exception as x:          # never block an export over this
+        print("swimmer details:", x)
+        return m
+    if _meta(d).get("locked") or _jet3(_dbfile(d)):
+        return dbsync.with_details(m, fill)
+    try:
+        _snapshot(d, "before: filling in swimmer details")
+        meetdb.apply(_dbfile(d), dbsync.detail_ops(fill))
+        _dblog(d, f"Filled in birth dates, initials or member IDs from the entry files for {len(fill)} swimmer(s)")
+        return meetdb.load(_dbfile(d))
+    except Exception as x:          # couldn't write them: the export still gets them
+        print("swimmer details:", x)
+        return dbsync.with_details(m, fill)
+
+
 def _sync_db(d: Path) -> str | None:
     """A database built from the team entries picks up what changed in the entries since (see dbsync)."""
     import dbsync
@@ -1443,6 +1467,7 @@ def _sync_db(d: Path) -> str | None:
             if done:
                 msg = "Brought the latest entry changes into the meet database: " + ", ".join(done)
                 _dblog(d, msg)
+        _fill_details(d, meetdb.load(_dbfile(d)) if msg else m)
     except Exception as x:          # never block the table over a sync problem
         print("db sync:", x)
         return None
@@ -2391,7 +2416,8 @@ def _spec(d: Path) -> dict:
     sw = sorted(st["swimmers"].values(), key=lambda s: (s["team"], s["last"], s["first"]))
     athletes = [{"key": s["key"], "team": s["team"], "last": s["last"], "first": s["first"],
                  "initial": s.get("initial", ""), "pref": s.get("pref", ""), "sex": s["gender"],
-                 "class": s.get("class", ""), "age": s.get("age") or 0, "dob": s.get("dob", "")} for s in sw]
+                 "class": s.get("class", ""), "age": s.get("age") or 0, "dob": s.get("dob", ""),
+                 "reg": s.get("reg", "")} for s in sw]
 
     def who(e):
         s = st["swimmers"].get(e["swimmers"][0]) if e["swimmers"] else None
@@ -4038,6 +4064,7 @@ def db_backup(mid: str):
     d = _dir(mid)
     info = _dbinfo(d)
     _mm_event_status(d, info)
+    _fill_details(d, meetdb.load(_dbfile(d)))
     meetdb.close(_dbfile(d))
     mdb = _dbfile(d).read_bytes()
     name = info.get("mdb_name") or f"{_stem(_meta(d)['name'])}.mdb"
@@ -4074,6 +4101,7 @@ def db_export(mid: str, fmt: str, team: str | None = None):
     m = meetdb.load(db)
     _activity(d, f"export_{fmt}")
     if fmt == "hy3":
+        m = _fill_details(d, m)
         info = _dbinfo(d)
         tq, team = team, None
         if tq not in (None, ""):
@@ -5479,7 +5507,7 @@ def send_zip(mid: str, group: str):
     if not _dbfile(d).exists():
         raise HTTPException(400, "No meet database yet - open Run the meet first")
     import heatsheet
-    m = meetdb.load(_dbfile(d))
+    m = _fill_details(d, meetdb.load(_dbfile(d)))
     lic = (_dbinfo(d).get("hyb") or "")[28:78].strip() or _any_licensee()
     stem = _stem(m["meet"]["name"])
     m["score_limits"] = _dbinfo(d).get("scoring") or {}
